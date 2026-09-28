@@ -14,7 +14,7 @@ import type { CouncilSeat } from "../openrouter";
 /** Bump on any change to the vectors below — carried onto paper_accounts.policy_version
  *  and paper_runs.policy_version so a NAV series can always be read against the
  *  policy that produced it. */
-export const PAPER_POLICY_VERSION = "v1";
+export const PAPER_POLICY_VERSION = "v2";
 
 /**
  * `paper_accounts.account`'s own values (schema §5) — lowercase, distinct
