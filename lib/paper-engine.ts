@@ -37,7 +37,7 @@
 import { randomUUID } from "node:crypto";
 import sql from "@/lib/db";
 import { latestCardBarDate } from "@/lib/ticker-cards-db";
-import { getLivePricesWithAge } from "@/lib/live-price-db";
+import { getPriorCloses, type PriorClose } from "@/lib/paper-prior-close-db";
 import {
   getAccount,
   getPositions,
@@ -79,13 +79,6 @@ import { reconcileAccount } from "@/lib/paper-reconcile";
 import { computeMetricsForAccount } from "@/lib/paper-metrics";
 import type { Horizon } from "@/lib/grounding/taxonomy";
 
-/** A reference price older than this is not trusted for a fill
- *  (docs/paper-trading-v3.md F7/§5.1.2). 30 minutes for the four trading
- *  slots — long enough to absorb the price-push step's own latency, short
- *  enough that a genuinely stale feed (a missed refresh, a dead cron) is
- *  caught before it fills at yesterday's number. Settle never trades, so it
- *  has no analogous risk and is not gated by this at all. */
-const MAX_PRICE_AGE_MINUTES = 30;
 
 /** Shared, mutable across every account in one route call — the
  *  ≤36-calls-per-run-across-all-accounts ceiling (§4.2) has to be enforced
@@ -238,13 +231,13 @@ export async function runAccountSlot(
 
   const allTickers = [...new Set([...positions.map((p) => p.ticker), ...activeWatchlist])];
 
-  // F7 (docs/paper-trading-v3.md): getLivePrices() ignored traded_at
-  // entirely, so a missed refresh could fill at a stale price with nothing
-  // recording it. Rethrows on a genuine query failure (paper-db.ts's F12
+  // Reference prices are the last completed daily close strictly before the
+  // trade date (paper-prior-close-db.ts), so every slot decides and fills on
+  // yesterday's close. Rethrows on a genuine query failure (paper-db.ts's F12
   // convention) rather than degrading to "no prices" silently.
-  let pricesWithAge: Map<string, { price: number; tradedAt: string }>;
+  let priorCloses: Map<string, PriorClose>;
   try {
-    pricesWithAge = await getLivePricesWithAge(allTickers);
+    priorCloses = await getPriorCloses(allTickers, tradeDate);
   } catch (err) {
     return persistSkippedRun(
       runId,
@@ -255,23 +248,12 @@ export async function runAccountSlot(
       `price_error: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  const now = Date.now();
-  const isFresh = (tradedAt: string): boolean => now - Date.parse(tradedAt) <= MAX_PRICE_AGE_MINUTES * 60_000;
-  // Used for MARK/valuation (every price this run knows about, stale or not —
-  // valuing an existing position against its last known price is still more
-  // accurate than falling back to avgCost). `prices` keeps the original
-  // Map<string, number> shape every downstream call below already expects.
-  const prices = new Map<string, number>([...pricesWithAge].map(([t, v]) => [t, v.price]));
-  // Used for trading (planRun's `prices` input) — only prices fresh enough to
-  // trust for a fill. A stale price must mean "no reference price this slot"
-  // to the planner, same as a genuinely missing one, never a real fill price.
-  const tradeablePrices = new Map<string, number>(
-    [...pricesWithAge].filter(([, v]) => isFresh(v.tradedAt)).map(([t, v]) => [t, v.price]),
-  );
-  const stalePrices = allTickers.filter((t) => {
-    const row = pricesWithAge.get(t);
-    return row == null || !isFresh(row.tradedAt);
-  });
+  // Used for MARK/valuation and trading alike: a completed-session close is
+  // the reference price for both. A ticker with no prior close is "no
+  // reference price this run" to the planner, never a zero fill.
+  const prices = new Map<string, number>([...priorCloses].map(([t, v]) => [t, v.price]));
+  const tradeablePrices = new Map<string, number>(prices);
+  const stalePrices = allTickers.filter((t) => !prices.has(t));
 
   // MARK — update each held position's high-water mark against this slot's
   // reference price before CLIP reads it for the trailing-stop check.

@@ -117,6 +117,7 @@ export default async function Dashboard({
           <Link href="/dashboard/holdfold">Hold/Fold</Link>
           <Link href="/dashboard/nuai">Nu AI</Link>
           <Link href="/dashboard/portfolio">Portfolio</Link>
+          <Link href="/dashboard/paper-agents">Paper Agents</Link>
           <Link href="/dashboard/followed-tickers">Followed</Link>
           <Link href="/dashboard/share">Share</Link>
           <Link href="/dashboard/billing">Billing</Link>
