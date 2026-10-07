@@ -35,7 +35,6 @@ const OR_BASE = 'https://openrouter.ai/api/v1';
 // Every entry must be truly free-tier (:free suffix, confirmed $0 quota).
 // Maintained by scripts/refresh-free-models.mjs (weekly GitHub Action).
 export const FREE_MODEL_CHAIN = [
-  'qwen/qwen3.8-27b:free',
   'nvidia/nemotron-3-ultra-550b-a55b:free',
   'nvidia/nemotron-3-super-120b-a12b:free',
   'liquid/lfm-2.5-2.6b:free',
