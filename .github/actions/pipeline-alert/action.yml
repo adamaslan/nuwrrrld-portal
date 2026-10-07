@@ -1,0 +1,41 @@
+name: Pipeline alert
+description: >
+  One deduplicated GitHub issue per pipeline. Opens on first failure, comments on
+  repeats, closes on recovery, and optionally pings ntfy. Replaces the
+  per-workflow "gh issue create with a dated title" step, which opened a new
+  issue on every failed run and never closed any.
+
+inputs:
+  mode:
+    description: failure | recovery
+    required: true
+  pipeline:
+    description: Stable pipeline name; becomes the issue title "[pipeline] <name>".
+    required: true
+  detail:
+    description: Optional extra line for the issue or comment body.
+    required: false
+    default: ''
+  github-token:
+    description: Token with issues:write.
+    required: true
+  ntfy-topic:
+    description: Private ntfy topic. Empty disables the phone push.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    # Inputs go through env, never interpolated into the script body: `detail`
+    # can carry workflow outputs, and a quote in one would otherwise break out
+    # of the shell string.
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        NTFY_TOPIC: ${{ inputs.ntfy-topic }}
+        ALERT_MODE: ${{ inputs.mode }}
+        ALERT_PIPELINE: ${{ inputs.pipeline }}
+        ALERT_DETAIL: ${{ inputs.detail }}
+        ALERT_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      run: bash scripts/pipeline-alert.sh "$ALERT_MODE" "$ALERT_PIPELINE" "$ALERT_RUN_URL" "$ALERT_DETAIL"

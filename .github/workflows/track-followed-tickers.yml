@@ -120,7 +120,7 @@ jobs:
           echo "track HTTP $STATUS"
           jq . /tmp/track.json 2>/dev/null || cat /tmp/track.json
           if [[ "$STATUS" != 2* ]]; then
-            echo "::error::followed-tickers returned HTTP $STATUS (route not built yet — see docs/tickers-followed.md)"
+            echo "::error::followed-tickers returned HTTP $STATUS (504 = Vercel FUNCTION_INVOCATION_TIMEOUT at maxDuration; see docs/tickers-followed.md)"
             exit 1
           fi
 
@@ -180,19 +180,39 @@ jobs:
     if: failure()
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: write
     steps:
-      - name: Open failure issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          gh issue create \
-            --repo "${{ github.repository }}" \
-            --title "Followed-tickers daily tracking failed $(date -u '+%Y-%m-%d')" \
-            --body "**Run:** ${RUN_URL}
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/actions
+            scripts/pipeline-alert.sh
+      # One issue per pipeline: opens once, comments on repeats, closes on recovery.
+      - uses: ./.github/actions/pipeline-alert
+        with:
+          mode: failure
+          pipeline: followed-tickers-track
+          detail: "Daily followed-tickers tracking failed. Track HTTP: ${{ needs.track.outputs.track_status || 'skipped' }}"
+          github-token: ${{ github.token }}
+          ntfy-topic: ${{ secrets.NTFY_TOPIC }}
 
-          **Track:** ${{ needs.track.outputs.track_status || 'skipped' }}
-
-          Expected while \`/api/pipeline/followed-tickers\` is unbuilt — see docs/tickers-followed.md." \
-            --label "pipeline-failure"
+  recover:
+    name: Close the failure issue
+    needs: [gate, track]
+    if: needs.track.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/actions
+            scripts/pipeline-alert.sh
+      - uses: ./.github/actions/pipeline-alert
+        with:
+          mode: recovery
+          pipeline: followed-tickers-track
+          github-token: ${{ github.token }}

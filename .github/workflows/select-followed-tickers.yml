@@ -116,7 +116,7 @@ jobs:
           echo "select HTTP $STATUS"
           jq . /tmp/cohort.json 2>/dev/null || cat /tmp/cohort.json
           if [[ "$STATUS" != 2* ]]; then
-            echo "::error::followed-tickers-select returned HTTP $STATUS (route not built yet — see docs/tickers-followed.md)"
+            echo "::error::followed-tickers-select returned HTTP $STATUS (a 504 is a Vercel FUNCTION_INVOCATION_TIMEOUT; see docs/tickers-followed.md)"
             exit 1
           fi
 

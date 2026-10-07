@@ -38,30 +38,48 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: node scripts/compile_grounding_pack.mjs
 
-  # ── Notify on failure ──────────────────────────────────────────────────
-  # Only for the scheduled cron: a push-triggered failure already shows up in
+  # Only the scheduled cron alerts: a push-triggered failure already shows up in
   # the PR/commit checks, but a broken *scheduled* compile means grounding
-  # silently stops refreshing (it runs right after the free-model refresh,
-  # so a chain change can break it).
+  # silently stops refreshing.
   notify:
     name: Failure notification
     needs: [compile]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: write
     steps:
-      - name: Open failure issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          gh issue create \
-            --repo "${{ github.repository }}" \
-            --title "Scheduled grounding-pack compile failed $(date -u '+%Y-%m-%d')" \
-            --body "**Run:** ${RUN_URL}
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/actions
+            scripts/pipeline-alert.sh
+      # One issue per pipeline: opens once, comments on repeats, closes on recovery.
+      - uses: ./.github/actions/pipeline-alert
+        with:
+          mode: failure
+          pipeline: grounding-pack
+          detail: "Daily compile of the grounding_pack table failed; the corpus a model reads is whatever the last good run left."
+          github-token: ${{ github.token }}
+          ntfy-topic: ${{ secrets.NTFY_TOPIC }}
 
-          \`scripts/compile_grounding_pack.mjs\` failed on the daily 06:23 UTC
-          schedule. The \`grounding_pack\` table was not refreshed; the corpus a
-          model reads is now whatever the last successful run left." \
-            --label "pipeline-failure"
+  recover:
+    name: Close the failure issue
+    needs: [compile]
+    if: needs.compile.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github/actions
+            scripts/pipeline-alert.sh
+      - uses: ./.github/actions/pipeline-alert
+        with:
+          mode: recovery
+          pipeline: grounding-pack
+          github-token: ${{ github.token }}
