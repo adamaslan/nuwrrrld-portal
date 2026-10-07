@@ -15,9 +15,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  DEAD_MODEL_TTL_MS,
   FREE_MODEL_CHAIN,
   fetchWithModelFallback,
   fetchWithModelFallbackChecked,
+  resetDeadModels,
   runSeat,
   toHeaderSafe,
 } from "@/lib/openrouter";
@@ -79,10 +81,13 @@ function stubFetchSequence(plan: Array<() => Response | Promise<Response>>) {
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  resetDeadModels();
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
+  resetDeadModels();
 });
 
 describe("fetchWithModelFallback — retry classification", () => {
@@ -365,20 +370,21 @@ describe("runSeat — per-seat chain composition", () => {
     expect(modelsTried).toHaveLength(2);
   });
 
-  it("does NOT retry a 404 that comes from a chain model", async () => {
-    // Chain ids are refreshed weekly against the live catalog, so a 404 there
-    // indicates a malformed request that will fail identically on every
-    // remaining model — retrying burns the whole chain to reach the same error.
+  it("advances past a 404 from a chain model (withdrawn :free id)", async () => {
+    // Regression for 2026-10-06/07: the head chain model answered
+    // `404 … unavailable for free`, the old loop treated that as a malformed
+    // request and broke, and precompute generated 0/10 while three healthy
+    // models were never tried. A 400 is still fatal (see the 400 test above).
     const { modelsTried } = stubFetchSequence([
       () => errorResponse(429), // primary: transient, advances
-      () => errorResponse(404), // first chain model: fatal, must stop
-      () => jsonCompletion("should never be reached"),
+      () => errorResponse(404), // first chain model: withdrawn, must advance
+      () => jsonCompletion("served by the next chain model"),
     ]);
 
-    await expect(runSeat("QUANT", [{ role: "user", content: "hi" }], KEY, 32)).rejects.toThrow(
-      /OpenRouter 404/,
-    );
-    expect(modelsTried).toHaveLength(2);
+    const result = await runSeat("QUANT", [{ role: "user", content: "hi" }], KEY, 32);
+
+    expect(result.answer).toBe("served by the next chain model");
+    expect(modelsTried).toHaveLength(3);
   });
 
   it("still treats auth failures as fatal on the primary", async () => {
@@ -484,5 +490,88 @@ describe("toHeaderSafe — X-Title must survive as an HTTP header", () => {
       // The raw form is what would have thrown; the guard is what makes it safe.
       expect(safe).toMatch(/^[\x20-\x7E]*$/);
     }
+  });
+});
+
+describe("model chain — withdrawn (404/410) models", () => {
+  it("fetchWithModelFallback advances past a 404 to the next model", async () => {
+    const { modelsTried } = stubFetchSequence([
+      () => errorResponse(404),
+      () => sseResponse(contentFrame("ok")),
+    ]);
+    const { model } = await fetchWithModelFallback(KEY, { messages: [] }, "test");
+    expect(modelsTried).toHaveLength(2);
+    expect(model).toBe(modelsTried[1]);
+  });
+
+  it("fetchWithModelFallbackChecked advances past a 404 and a 410", async () => {
+    const { modelsTried } = stubFetchSequence([
+      () => errorResponse(404),
+      () => errorResponse(410),
+      () => sseResponse(contentFrame("ok")),
+    ]);
+    const { model } = await fetchWithModelFallbackChecked(KEY, { messages: [] }, "test");
+    expect(modelsTried).toHaveLength(3);
+    expect(model).toBe(modelsTried[2]);
+  });
+
+  it("still stops on a 400 and a 401 in the chain", async () => {
+    for (const status of [400, 401]) {
+      resetDeadModels();
+      const { modelsTried } = stubFetchSequence([() => errorResponse(status)]);
+      await expect(fetchWithModelFallback(KEY, { messages: [] }, "test")).rejects.toThrow(
+        new RegExp(`OpenRouter ${status}`),
+      );
+      expect(modelsTried).toHaveLength(1);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("skips a model that already answered 404 on the next call", async () => {
+    const first = stubFetchSequence([
+      () => errorResponse(404),
+      () => sseResponse(contentFrame("ok")),
+    ]);
+    await fetchWithModelFallback(KEY, { messages: [] }, "test");
+    const deadModel = first.modelsTried[0];
+    vi.restoreAllMocks();
+
+    const second = stubFetchSequence([() => sseResponse(contentFrame("ok"))]);
+    await fetchWithModelFallback(KEY, { messages: [] }, "test");
+
+    expect(second.modelsTried).toHaveLength(1);
+    expect(second.modelsTried[0]).not.toBe(deadModel);
+  });
+
+  it("retries a dead model after the TTL expires", async () => {
+    vi.useFakeTimers();
+    const first = stubFetchSequence([
+      () => errorResponse(404),
+      () => sseResponse(contentFrame("ok")),
+    ]);
+    await fetchWithModelFallback(KEY, { messages: [] }, "test");
+    const deadModel = first.modelsTried[0];
+    vi.restoreAllMocks();
+
+    vi.setSystemTime(Date.now() + DEAD_MODEL_TTL_MS + 1000);
+    const second = stubFetchSequence([() => sseResponse(contentFrame("ok"))]);
+    await fetchWithModelFallback(KEY, { messages: [] }, "test");
+
+    expect(second.modelsTried[0]).toBe(deadModel);
+  });
+
+  it("never empties the chain: when every model is marked dead it tries them all again", async () => {
+    stubFetchSequence([() => errorResponse(404)]);
+    await expect(fetchWithModelFallback(KEY, { messages: [] }, "test")).rejects.toThrow(
+      /OpenRouter 404/,
+    );
+    vi.restoreAllMocks();
+
+    const { modelsTried } = stubFetchSequence([
+      () => errorResponse(404),
+      () => sseResponse(contentFrame("ok")),
+    ]);
+    await fetchWithModelFallback(KEY, { messages: [] }, "test");
+    expect(modelsTried).toHaveLength(2);
   });
 });

@@ -291,7 +291,7 @@ export async function fetchWithModelFallback(
   signal?: AbortSignal,
 ): Promise<{ response: Response; model: string }> {
   let lastStatus = 503;
-  for (const model of FREE_MODEL_CHAIN) {
+  for (const model of liveModels(FREE_MODEL_CHAIN)) {
     try {
       const response = await fetch(`${OR_BASE}/chat/completions`, {
         method: 'POST',
@@ -310,7 +310,8 @@ export async function fetchWithModelFallback(
       // Retry on 402 (free-tier quota) / 429 (rate limit) / 5xx; other 4xx are
       // fatal for this request and propagate. 402 must fall through so one
       // exhausted free model doesn't abort the rest of the chain.
-      if (response.status !== 402 && response.status !== 429 && response.status < 500) break;
+      markModelDead(model, response.status);
+      if (response.status !== 402 && response.status !== 429 && response.status < 500 && !isModelGoneStatus(response.status)) break;
     } catch (err) {
       // Re-throw client-initiated aborts; treat network errors as transient and try next model.
       if (err instanceof Error && err.name === 'AbortError') throw err;
@@ -375,7 +376,7 @@ export async function fetchWithModelFallbackChecked(
   let lastStatus = 503;
   let anyEmptyModel = false;
 
-  for (const model of FREE_MODEL_CHAIN) {
+  for (const model of liveModels(FREE_MODEL_CHAIN)) {
     // Per-candidate budget covering the request and the wait for the first
     // content token, so one stalled model cannot consume the caller's whole
     // budget. Cleared once content arrives; the caller's signal still governs
@@ -413,7 +414,8 @@ export async function fetchWithModelFallbackChecked(
       endAttempt();
       lastStatus = response.status;
       await response.body?.cancel().catch(() => {});
-      if (response.status !== 402 && response.status !== 429 && response.status < 500) break;
+      markModelDead(model, response.status);
+      if (response.status !== 402 && response.status !== 429 && response.status < 500 && !isModelGoneStatus(response.status)) break;
       continue;
     }
 
@@ -489,6 +491,53 @@ export async function fetchWithModelFallbackChecked(
 }
 
 /**
+ * A 404/410 means "this model id is gone or no longer free" — permanent for
+ * *that model* and silent about the next one. OpenRouter answers a :free id it
+ * has withdrawn with `404 … unavailable for free`, and a malformed request with
+ * 400, so 404/410 must advance the chain while 400 stays fatal.
+ *
+ * Treating a chain 404 as fatal (the old behaviour) made one withdrawn head
+ * model end every loop after a single attempt, and the thrown
+ * "all models in chain failed" was false — three healthy models were never
+ * tried (precompute-ai 0/10 on 2026-10-06 and 10-07).
+ */
+function isModelGoneStatus(status: number): boolean {
+  return status === 404 || status === 410;
+}
+
+/** How long a model that answered 404/410 is skipped by later calls. */
+export const DEAD_MODEL_TTL_MS = 6 * 60 * 60 * 1000;
+
+const deadModels = new Map<string, number>();
+
+/** Records a withdrawn model so warm instances stop paying a round trip for it. */
+function markModelDead(model: string, status: number, quiet = false): void {
+  if (!isModelGoneStatus(status)) return;
+  if (!quiet && !deadModels.has(model)) {
+    console.warn(
+      `[openrouter] chain skip model=${model} status=${status} — withdrawn; ` +
+      `skipping for ${DEAD_MODEL_TTL_MS / 3_600_000}h. Run scripts/refresh-free-models.mjs.`,
+    );
+  }
+  deadModels.set(model, Date.now() + DEAD_MODEL_TTL_MS);
+}
+
+/**
+ * The models worth trying now. Never empty: if every model is marked dead the
+ * full list is returned, so a stale mark cannot turn into a permanent outage.
+ */
+function liveModels<T extends string>(models: readonly T[]): readonly T[] {
+  const now = Date.now();
+  const live = models.filter((m) => (deadModels.get(m) ?? 0) <= now);
+  return live.length > 0 ? live : models;
+}
+
+/** Test seam: forget every dead-model mark. */
+export function resetDeadModels(): void {
+  deadModels.clear();
+}
+
+/**
  * A 404/400 that means "this model id no longer exists". OpenRouter returns
  * 404 for a retired id and 400 for one it cannot route at all — both are
  * permanent for *that model* and say nothing about the next one.
@@ -540,7 +589,7 @@ function isUnavailableToUsStatus(status: number): boolean {
  * the model.
  */
 function isRetryableStatus(status: number, isPrimary: boolean): boolean {
-  if (status === 402 || status === 429 || status >= 500) return true;
+  if (status === 402 || status === 429 || status >= 500 || isModelGoneStatus(status)) return true;
   return isPrimary && isUnavailableToUsStatus(status);
 }
 
@@ -564,13 +613,13 @@ export async function runSeat(
   modelOverride?: string,
 ): Promise<CouncilResponse> {
   const primaryModel = modelOverride ?? SEAT_MODELS[seat];
-  const modelChain = [primaryModel, ...FREE_MODEL_CHAIN.filter(m => m !== primaryModel)];
+  const modelChain = liveModels([primaryModel, ...FREE_MODEL_CHAIN.filter(m => m !== primaryModel)]);
 
   const started = Date.now();
   let lastStatus = 503;
   let anyEmptyModel = false;
-  for (const [index, model] of modelChain.entries()) {
-    const isPrimary = index === 0;
+  for (const model of modelChain) {
+    const isPrimary = model === primaryModel;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), MODEL_ATTEMPT_TIMEOUT_MS);
     try {
@@ -602,6 +651,8 @@ export async function runSeat(
       }
       lastStatus = res.status;
       await res.body?.cancel().catch(() => {});
+      // A primary has its own, louder warning just below.
+      markModelDead(model, res.status, isPrimary);
       if (!isRetryableStatus(res.status, isPrimary)) break;
       if (isPrimary && isRetiredModelStatus(res.status)) {
         // Loud, because nothing else surfaces it: the seat still answers via
