@@ -7,6 +7,7 @@ const { authMock, sqlMock, store, enqueueMany } = vi.hoisted(() => ({
     findExistingWatchlistTickers: vi.fn(),
     countWatchlist: vi.fn(),
     addManyToWatchlist: vi.fn(),
+    saveNamedList: vi.fn(),
   },
   enqueueMany: vi.fn(),
 }));
@@ -16,7 +17,8 @@ vi.mock("@/lib/db", () => ({ default: (...a: unknown[]) => sqlMock(...a) }));
 vi.mock("@/lib/signal-queue", () => ({ enqueueSignalRefreshMany: (...a: unknown[]) => enqueueMany(...a) }));
 vi.mock("@/lib/watchlist-store", async () => {
   class WatchlistCapError extends Error {}
-  return { ...store, WatchlistCapError };
+  class SavedListCapError extends Error {}
+  return { ...store, WatchlistCapError, SavedListCapError };
 });
 
 import { POST } from "@/app/api/portfolio/watchlist/import/route";
@@ -38,6 +40,28 @@ beforeEach(() => {
   store.findExistingWatchlistTickers.mockResolvedValue(new Set());
   store.countWatchlist.mockResolvedValue(10);
   store.addManyToWatchlist.mockImplementation(async (_u: string, t: string[]) => t);
+});
+
+describe("POST /api/portfolio/watchlist/import — saved lists", () => {
+  it("saves the whole validated upload (incl. already-present) under the name", async () => {
+    store.findExistingWatchlistTickers.mockResolvedValue(new Set(["MSFT"]));
+    const res = await POST(req({ tickers: ["AAPL", "MSFT"], listName: " Tech  picks " }));
+    const body = await res.json();
+    expect(store.saveNamedList).toHaveBeenCalledWith("user_1", "Tech picks", ["AAPL", "MSFT"], 25);
+    expect(body.savedList).toEqual({ name: "Tech picks", count: 2 });
+  });
+
+  it("does not save on dryRun or without a name", async () => {
+    await POST(req({ tickers: ["AAPL"], listName: "x", dryRun: true }));
+    await POST(req({ tickers: ["AAPL"] }));
+    expect(store.saveNamedList).not.toHaveBeenCalled();
+  });
+
+  it("400 on a bad name, before any write", async () => {
+    const res = await POST(req({ tickers: ["AAPL"], listName: "<script>" }));
+    expect(res.status).toBe(400);
+    expect(store.addManyToWatchlist).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/portfolio/watchlist/import", () => {

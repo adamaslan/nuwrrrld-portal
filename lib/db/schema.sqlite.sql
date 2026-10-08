@@ -120,6 +120,18 @@ CREATE TABLE IF NOT EXISTS watchlist_items (
 );
 CREATE INDEX IF NOT EXISTS watchlist_items_user_idx ON watchlist_items (user_id);
 
+-- Named ticker lists saved from a CSV import (lib/watchlist-store.ts). A list is
+-- a snapshot of the validated tickers; the live watchlist is watchlist_items.
+CREATE TABLE IF NOT EXISTS watchlist_lists (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    text        NOT NULL,      -- Clerk userId
+  name       text        NOT NULL,
+  tickers    TEXT      NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (user_id, name)
+);
+
 -- ── Pending-signal queue (closes the "add stock → cache → run signals" loop:
 --    a watchlist add enqueues here; an external scheduled job — Modal/Zo cron,
 --    outside this repo — drains it via POST /api/signals/drain) ─────────────

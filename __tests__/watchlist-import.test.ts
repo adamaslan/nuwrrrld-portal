@@ -5,6 +5,7 @@ import {
   checkRequestOrigin,
   classifyFormat,
   isJsonContentType,
+  normalizeListName,
   parseImportBody,
   readJsonCapped,
   resolveAgainstUniverse,
@@ -32,7 +33,7 @@ const streamOf = (text: string, chunk = 1024) => {
 
 describe("parseImportBody", () => {
   it("accepts a plain ticker array", () => {
-    expect(parseImportBody({ tickers: ["aapl"], dryRun: true })).toEqual({ tickers: ["aapl"], dryRun: true });
+    expect(parseImportBody({ tickers: ["aapl"], dryRun: true, listName: null })).toEqual({ tickers: ["aapl"], dryRun: true, listName: null });
   });
   it.each([
     [null], [[]], ["x"], [{}], [{ tickers: "AAPL" }], [{ tickers: [1] }], [{ tickers: [["A"]] }],
@@ -45,7 +46,7 @@ describe("parseImportBody", () => {
     expect(status(() => parseImportBody({ tickers }))).toBe(413);
   });
   it("ignores user-id style extra keys", () => {
-    expect(parseImportBody({ tickers: ["A"], userId: "victim" })).toEqual({ tickers: ["A"], dryRun: false });
+    expect(parseImportBody({ tickers: ["A"], userId: "victim" })).toEqual({ tickers: ["A"], dryRun: false, listName: null });
   });
 });
 
@@ -118,5 +119,23 @@ describe("parseTickerCsv", () => {
   });
   it("returns [] for empty input", () => {
     expect(parseTickerCsv("")).toEqual([]);
+  });
+});
+
+describe("normalizeListName / listName in the import body", () => {
+  it("trims, collapses spaces and accepts plain names", () => {
+    expect(normalizeListName("  Tech   Picks (Q4) ")).toBe("Tech Picks (Q4)");
+  });
+  it("rejects empty, over-long, and markup/formula-shaped names", () => {
+    for (const bad of ["", "   ", "x".repeat(41), "<script>", "=HYPERLINK(1)", "-rf", "a\nb", 5, null, {}]) {
+      expect(normalizeListName(bad)).toBeNull();
+    }
+  });
+  it("parseImportBody carries a valid name and rejects a bad one with 400", () => {
+    expect(parseImportBody({ tickers: ["AAPL"], listName: "My list" }).listName).toBe("My list");
+    expect(parseImportBody({ tickers: ["AAPL"] }).listName).toBeNull();
+    expect(() => parseImportBody({ tickers: ["AAPL"], listName: "<b>" })).toThrowError(
+      expect.objectContaining({ status: 400, code: "invalid_list_name" }),
+    );
   });
 });

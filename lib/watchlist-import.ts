@@ -14,6 +14,17 @@ export const MAX_RAW_TICKER_LENGTH = 16;
 export const IMPORT_RATE_LIMIT = 5;
 export const IMPORT_RATE_WINDOW_MS = 60 * 60_000;
 export const MAX_REJECTED_SAMPLE = 20;
+export const MAX_LIST_NAME_LENGTH = 40;
+export const MAX_SAVED_LISTS = 25;
+const LIST_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 _\-.()&']*$/;
+
+/** A list name is plain text: allow-listed characters only, trimmed, bounded. */
+export function normalizeListName(raw: unknown): string | null {
+  if (typeof raw !== "string" || /[\r\n\t]/.test(raw)) return null;
+  const name = raw.trim().replace(/ {2,}/g, " ");
+  if (name.length === 0 || name.length > MAX_LIST_NAME_LENGTH) return null;
+  return LIST_NAME_PATTERN.test(name) ? name : null;
+}
 
 export type RejectReason = "invalid" | "crypto_unsupported" | "unknown_symbol" | "already_present";
 
@@ -29,6 +40,8 @@ export class ImportHttpError extends Error {
 export interface ParsedImportBody {
   tickers: string[];
   dryRun: boolean;
+  /** Present when the caller asked to save the upload as a named list. */
+  listName: string | null;
 }
 
 /** Validate the request JSON's shape. Throws ImportHttpError; never partially accepts. */
@@ -36,18 +49,23 @@ export function parseImportBody(body: unknown): ParsedImportBody {
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     throw new ImportHttpError(400, "invalid_body");
   }
-  const { tickers, dryRun } = body as Record<string, unknown>;
+  const { tickers, dryRun, listName } = body as Record<string, unknown>;
   if (!Array.isArray(tickers)) throw new ImportHttpError(400, "tickers_must_be_array");
   if (tickers.length > MAX_IMPORT_ROWS) throw new ImportHttpError(413, "too_many_rows");
   if (dryRun !== undefined && typeof dryRun !== "boolean") {
     throw new ImportHttpError(400, "invalid_dry_run");
+  }
+  let name: string | null = null;
+  if (listName !== undefined && listName !== null && listName !== "") {
+    name = normalizeListName(listName);
+    if (!name) throw new ImportHttpError(400, "invalid_list_name");
   }
   for (const t of tickers) {
     if (typeof t !== "string" || t.length > MAX_RAW_TICKER_LENGTH) {
       throw new ImportHttpError(400, "invalid_ticker_entry");
     }
   }
-  return { tickers: tickers as string[], dryRun: dryRun === true };
+  return { tickers: tickers as string[], dryRun: dryRun === true, listName: name };
 }
 
 export interface FormatPass {

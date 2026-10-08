@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect, useCallback } from "react";
 import { MAX_CSV_FILE_BYTES, parseTickerCsv } from "@/lib/watchlist-csv";
-import { isPortfolioHealth, type WatchlistItem, type PortfolioHealth, type OptimizerSuggestion } from "@/lib/portfolio";
+import { isPortfolioHealth, type SavedWatchlistList, type WatchlistItem, type PortfolioHealth, type OptimizerSuggestion } from "@/lib/portfolio";
 import { consumeSSE } from "@/lib/shared/sse";
 
 interface SectorEntry {
@@ -162,21 +162,45 @@ export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
     added: string[];
     skipped: { already_present: number; unknown_symbol: number; invalid: number; crypto_unsupported: number };
     rejectedSample: string[];
+    savedList: { name: string; count: number } | null;
   }
   const [csvTickers, setCsvTickers] = useState<string[] | null>(null);
   const [csvPreview, setCsvPreview] = useState<ImportSummary | null>(null);
   const [csvBusy, setCsvBusy] = useState(false);
   const [csvMessage, setCsvMessage] = useState("");
+  const [listName, setListName] = useState("");
+  const [savedLists, setSavedLists] = useState<SavedWatchlistList[]>([]);
 
-  async function postImport(tickers: string[], dryRun: boolean): Promise<ImportSummary | null> {
+  const loadSavedLists = useCallback(async () => {
+    try {
+      const res = await fetch("/api/portfolio/watchlist/lists");
+      if (res.ok) setSavedLists(await res.json() as SavedWatchlistList[]);
+    } catch {
+      // non-fatal — the saved-lists panel just stays as it was
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    void loadSavedLists();
+  }, [loadSavedLists]);
+
+  async function postImport(tickers: string[], dryRun: boolean, name?: string): Promise<ImportSummary | null> {
     const res = await fetch("/api/portfolio/watchlist/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tickers, dryRun }),
+      body: JSON.stringify({ tickers, dryRun, ...(name ? { listName: name } : {}) }),
     });
     if (res.status === 429) { setCsvMessage("Too many imports — try again in a while."); return null; }
     if (res.status === 422) { setCsvMessage("That import would exceed the watchlist size limit."); return null; }
     if (res.status === 413) { setCsvMessage("Too many rows (limit 500)."); return null; }
+    if (res.status === 400) {
+      const body = await res.json().catch(() => ({})) as { error?: string };
+      setCsvMessage(body.error === "invalid_list_name"
+        ? "List names can use letters, numbers, spaces and _ - . ( ) & ' (max 40)."
+        : "Import failed.");
+      return null;
+    }
     if (!res.ok) { setCsvMessage("Import failed."); return null; }
     return await res.json() as ImportSummary;
   }
@@ -188,6 +212,7 @@ export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
     setCsvTickers(null);
     setCsvMessage("");
     if (!file) return;
+    setListName(file.name.replace(/\.csv$/i, "").replace(/[^A-Za-z0-9 _\-.()&']/g, " ").trim().slice(0, 40));
     if (file.size > MAX_CSV_FILE_BYTES) { setCsvMessage("File too large (max 64 KB)."); return; }
     const tickers = parseTickerCsv(await file.text());
     if (tickers.length === 0) { setCsvMessage("No tickers found in that file."); return; }
@@ -207,11 +232,15 @@ export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
     if (!csvTickers) return;
     setCsvBusy(true);
     try {
-      const done = await postImport(csvTickers, false);
+      const done = await postImport(csvTickers, false, listName.trim() || undefined);
       if (!done) return;
       const now = new Date().toISOString();
       setWatchlist(w => [...w, ...done.added.map(ticker => ({ ticker, addedAt: now }))]);
-      setCsvMessage(`Added ${done.added.length} ticker${done.added.length === 1 ? "" : "s"}.`);
+      setCsvMessage(
+        `Added ${done.added.length} ticker${done.added.length === 1 ? "" : "s"}.` +
+          (done.savedList ? ` Saved as “${done.savedList.name}”.` : ""),
+      );
+      if (done.savedList) void loadSavedLists();
       setCsvTickers(null);
       setCsvPreview(null);
     } catch {
@@ -219,6 +248,27 @@ export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
     } finally {
       setCsvBusy(false);
     }
+  }
+
+  async function applySavedList(list: SavedWatchlistList) {
+    setCsvBusy(true);
+    setCsvMessage("");
+    try {
+      const done = await postImport(list.tickers, false);
+      if (!done) return;
+      const now = new Date().toISOString();
+      setWatchlist(w => [...w, ...done.added.map(ticker => ({ ticker, addedAt: now }))]);
+      setCsvMessage(`Added ${done.added.length} from “${list.name}” (${done.skipped.already_present} already on your list).`);
+    } catch {
+      setCsvMessage("Network error — list not applied.");
+    } finally {
+      setCsvBusy(false);
+    }
+  }
+
+  async function deleteSavedList(list: SavedWatchlistList) {
+    const res = await fetch(`/api/portfolio/watchlist/lists/${list.id}`, { method: "DELETE" });
+    if (res.ok) setSavedLists(ls => ls.filter(l => l.id !== list.id));
   }
 
   async function addTicker() {
@@ -333,6 +383,15 @@ export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
         </div>
         {csvPreview && (
           <div>
+            <input
+              className="port-watch-input"
+              style={{ width: "100%", marginBottom: "8px" }}
+              placeholder="Name this list (optional)"
+              value={listName}
+              onChange={e => setListName(e.target.value)}
+              maxLength={40}
+              aria-label="List name"
+            />
             <p className="port-watch-empty">
               Will add {csvPreview.added.length} · {csvPreview.skipped.already_present} already on your list ·{" "}
               {csvPreview.skipped.unknown_symbol + csvPreview.skipped.invalid + csvPreview.skipped.crypto_unsupported} skipped
@@ -344,6 +403,18 @@ export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
           </div>
         )}
         {csvMessage && <p className="port-watch-error">{csvMessage}</p>}
+        {savedLists.length > 0 && (
+          <div className="port-watch-list" aria-label="Saved lists">
+            {savedLists.map(list => (
+              <div key={list.id} className="port-watch-item">
+                <span className="port-watch-ticker">{list.name}</span>
+                <span className="port-watch-date">{list.tickers.length} tickers</span>
+                <button className="port-watch-btn" onClick={() => applySavedList(list)} disabled={csvBusy}>Add all</button>
+                <button className="port-watch-remove" onClick={() => deleteSavedList(list)} aria-label={`Delete saved list ${list.name}`}>✕</button>
+              </div>
+            ))}
+          </div>
+        )}
         {watchlist.length === 0 ? (
           <p className="port-watch-empty">No tickers yet — add one above.</p>
         ) : (

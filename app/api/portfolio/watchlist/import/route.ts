@@ -7,6 +7,8 @@ import {
   addManyToWatchlist,
   countWatchlist,
   findExistingWatchlistTickers,
+  saveNamedList,
+  SavedListCapError,
   WatchlistCapError,
 } from "@/lib/watchlist-store";
 import {
@@ -14,6 +16,7 @@ import {
   IMPORT_RATE_WINDOW_MS,
   ImportHttpError,
   MAX_REJECTED_SAMPLE,
+  MAX_SAVED_LISTS,
   MAX_WATCHLIST_SIZE,
   allowedOriginsFromEnv,
   checkRequestOrigin,
@@ -47,7 +50,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const { tickers, dryRun } = parseImportBody(await readJsonCapped(req.body));
+    const { tickers, dryRun, listName } = parseImportBody(await readJsonCapped(req.body));
     const format = classifyFormat(tickers);
 
     const universeRows = format.candidates.length
@@ -72,6 +75,8 @@ export async function POST(req: NextRequest) {
 
     const added = dryRun ? toAdd : await addManyToWatchlist(userId, toAdd, MAX_WATCHLIST_SIZE);
     if (!dryRun) await enqueueSignalRefreshMany(added, userId);
+    // The saved list is the whole validated upload, not just what was new to the watchlist.
+    if (!dryRun && listName) await saveNamedList(userId, listName, accepted, MAX_SAVED_LISTS);
 
     console.info(
       `watchlist.import userId=${userId} added=${added.length} rejected=${
@@ -89,6 +94,7 @@ export async function POST(req: NextRequest) {
         },
         // Only values that already passed normalizeTicker; malformed input is counted, never echoed.
         rejectedSample: unknown.slice(0, MAX_REJECTED_SAMPLE),
+        savedList: !dryRun && listName ? { name: listName, count: accepted.length } : null,
         dryRun,
       },
       { status: !dryRun && added.length > 0 ? 201 : 200 },
@@ -96,6 +102,9 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     if (err instanceof ImportHttpError) {
       return NextResponse.json({ error: err.code }, { status: err.status });
+    }
+    if (err instanceof SavedListCapError) {
+      return NextResponse.json({ error: "saved_list_cap", cap: MAX_SAVED_LISTS }, { status: 422 });
     }
     if (err instanceof WatchlistCapError) {
       return NextResponse.json({ error: "watchlist_cap", cap: MAX_WATCHLIST_SIZE }, { status: 422 });

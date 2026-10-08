@@ -7,7 +7,7 @@
  * so callers propagate errors (503) instead of silently degrading.
  */
 import sql from "@/lib/db";
-import type { WatchlistItem } from "@/lib/portfolio";
+import type { SavedWatchlistList, WatchlistItem } from "@/lib/portfolio";
 
 export async function getWatchlist(userId: string): Promise<WatchlistItem[]> {
   const rows = await sql`
@@ -109,4 +109,54 @@ export async function addManyToWatchlist(
   const { ok, inserted } = result[0] as { ok: boolean; inserted: string[] };
   if (!ok) throw new WatchlistCapError();
   return inserted;
+}
+
+export class SavedListCapError extends Error {
+  constructor() {
+    super("saved_list_cap");
+  }
+}
+
+export async function getSavedLists(userId: string): Promise<SavedWatchlistList[]> {
+  const rows = await sql`
+    SELECT id, name, tickers, updated_at
+    FROM watchlist_lists
+    WHERE user_id = ${userId}
+    ORDER BY updated_at DESC
+  `;
+  return rows.map((r) => ({
+    id: Number(r.id),
+    name: r.name as string,
+    tickers: r.tickers as string[],
+    updatedAt: new Date(r.updated_at as string).toISOString(),
+  }));
+}
+
+/**
+ * Save (or overwrite, when the name already exists) a named list. A brand-new
+ * name past `maxLists` throws SavedListCapError; overwriting is always allowed.
+ */
+export async function saveNamedList(
+  userId: string,
+  name: string,
+  tickers: readonly string[],
+  maxLists: number,
+): Promise<void> {
+  const rows = await sql`
+    INSERT INTO watchlist_lists (user_id, name, tickers)
+    SELECT ${userId}, ${name}, ${tickers as string[]}::text[]
+    WHERE EXISTS (SELECT 1 FROM watchlist_lists WHERE user_id = ${userId} AND name = ${name})
+       OR (SELECT count(*) FROM watchlist_lists WHERE user_id = ${userId}) < ${maxLists}
+    ON CONFLICT (user_id, name) DO UPDATE
+      SET tickers = EXCLUDED.tickers, updated_at = now()
+    RETURNING id
+  `;
+  if (rows.length === 0) throw new SavedListCapError();
+}
+
+export async function deleteSavedList(userId: string, id: number): Promise<boolean> {
+  const rows = await sql`
+    DELETE FROM watchlist_lists WHERE user_id = ${userId} AND id = ${id} RETURNING id
+  `;
+  return rows.length > 0;
 }

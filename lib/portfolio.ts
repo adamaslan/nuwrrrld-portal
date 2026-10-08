@@ -82,3 +82,11 @@ export function gradeFromScore(score: number): HealthGrade {
 export const PORTFOLIO_DISCLAIMER =
   'Portfolio analysis is informational only and is not personalised financial advice. ' +
   'All suggestions are educational and should not be acted upon without independent research.';
+
+/** A named ticker list saved from a CSV import. */
+export interface SavedWatchlistList {
+  id: number;
+  name: string;
+  tickers: string[];
+  updatedAt: string;
+}
