@@ -2046,3 +2046,290 @@ unset DATABASE_URL
 ```
 
 Expect: no `fail` rows for the first night after #277 runs (on 2026-10-13 it was 6 `fail`, 14 `ok`, 10 `partial`). The run's workflow summary should show `unservable` near 25 and a warning.
+
+## Open follow-ups 2026-10-13
+
+These are the remaining actions from **Corrected 2026-10-13** above. The old
+missing-key and whole-slice-grading diagnoses are superseded, not new work.
+Commands below are instructions for a future operator; no production actions
+were performed while adding this checklist. Run without shell tracing (`set -x`).
+
+### 1. Fix the hydration session date, then verify a late run
+
+- [ ] **From**: Corrected 2026-10-13, `hydrate-universe` — UTC-clock `barDate` remains unfixed after #277.
+- **Blocked on**: a separate code PR and a subsequent run delayed across UTC midnight.
+- **Why it can't be code**: the date calculation **can and should be code**; this manual follow-up tracks the production verification that unit tests cannot supply. Historical misdated cards need separate review before any repair.
+- **Unblocks**: accurate freshness readings and the next session's partial cards passing the replacement policy.
+- **Added**: 2026-10-13
+
+**Step 1 — locate the producer and replacement rule (read-only preflight).**
+
+```bash
+cd ~/code/nuwrrrld-portal && rg -n 'const barDate|postChunk|barDate,|shouldReplaceCard|EXCLUDED.bar_date' scripts/hydrate-local.mjs lib/shared/card-policy.ts lib/ticker-cards-db.ts
+```
+
+Expect: the producer currently uses `new Date().toISOString().split("T")[0]`;
+`postChunk` carries that date into cards, and equal-date final cards prevent
+replacement by partial cards. No hydration script is executed by this command.
+
+**Step 2 — implement in a separate code task, then run the unit suite.**
+
+The PR must derive the date from the actual last vendor bar/session, preserve
+per-symbol dates when bars differ, and cover a 2026-10-12 session processed at
+2026-10-13T03:07:00Z plus the following session's intraday replacement. Merely
+switching to today's Eastern date is insufficient for stale bars or a run delayed
+into the next Eastern day. After that PR's edits and regression tests:
+
+```bash
+cd ~/code/nuwrrrld-portal && npm run test:unit
+```
+
+Expect: all unit tests pass, including the new delayed-run/date regression tests.
+Passing the existing suite alone does not close this item.
+
+**Step 3 — after deployment and a late run, inspect persisted dates (read-only).**
+
+```bash
+cd ~/code/nuwrrrld-portal
+export DATABASE_URL=$(awk -F= '/^DATABASE_URL=/{sub(/^[^=]*=/,""); gsub(/^"|"$/,""); print; exit}' .env.local)
+node <<'NODE'
+const {neon}=require("@neondatabase/serverless");
+const sql=neon(process.env.DATABASE_URL);
+sql`SELECT source_run_id, bar_date, is_final, count(*) AS cards,
+           min(computed_at) AS first_written, max(computed_at) AS last_written
+    FROM ticker_cards WHERE computed_at > now() - interval '3 days'
+    GROUP BY source_run_id, bar_date, is_final ORDER BY last_written DESC LIMIT 30`
+ .then(r=>console.table(r)).catch(()=>{console.error("Read-only date check failed; no credentials printed.");process.exitCode=1;});
+NODE
+unset DATABASE_URL
+```
+
+Expect: final cards from the delayed run have the vendor trading-session date,
+not the UTC execution date; the next session can produce its own partial cards.
+Compare with the actual vendor bar timestamp. These are current cards, not a
+historical audit log, so an overwritten run may no longer appear; absence is
+not proof of a fix. Do not bulk rewrite old `bar_date` values from this report.
+
+### 2. Resolve SCHW-PD before conditionally deactivating the 25 candidates
+
+- [ ] **From**: Corrected 2026-10-13, the owner action retained from #277.
+- **Blocked on**: vendor symbology evidence, review of all candidates, and owner approval of the production write.
+- **Why it can't be code**: zero cards alone does not establish that a symbol is dead; a newly added symbol or a spelling mismatch can have the same symptom.
+- **Unblocks**: removal of confirmed dead symbols from the active hydration universe without suppressing a valid preferred share.
+- **Added**: 2026-10-13
+
+**Step 1 — preflight the tools, credentials' presence, and symbol mapping (no values).**
+
+```bash
+cd ~/code/nuwrrrld-portal && command -v psql && test -r .env.local && node -e 'require.resolve("@neondatabase/serverless"); console.log("DB client available")' && awk -F= '/^(DATABASE_URL|ALPACA_API_KEY|ALPACA_API_SECRET)=.+/{print $1 " present"}' .env.local && rg -n 'SCHW-PD|SCHW.PR.D|normalizeToAlpaca' scripts/seed-signals-universe.mjs
+```
+
+Expect: a `psql` path, `DB client available`, all three variable **names** marked
+present, and code documenting `SCHW.PR.D` while leaving `SCHW-PD` unchanged.
+Presence does not prove credentials work; stop if any required input is missing.
+
+**Step 2 — compare both spellings against vendor bars (read-only, inline fallback).**
+
+This uses the bars endpoint, headers, SIP feed and split adjustment already used
+in `lib/alpaca-daily-bars.ts`; no wrapper script or write endpoint is involved.
+
+```bash
+cd ~/code/nuwrrrld-portal
+export ALPACA_API_KEY=$(awk -F= '/^ALPACA_API_KEY=/{sub(/^[^=]*=/,""); gsub(/^"|"$/,""); print; exit}' .env.local)
+export ALPACA_API_SECRET=$(awk -F= '/^ALPACA_API_SECRET=/{sub(/^[^=]*=/,""); gsub(/^"|"$/,""); print; exit}' .env.local)
+node <<'NODE'
+(async()=>{
+  if (!process.env.ALPACA_API_KEY || !process.env.ALPACA_API_SECRET) throw new Error("missing credentials");
+  const end=new Date(Date.now()-20*60*1000).toISOString();
+  const start=new Date(Date.now()-365*24*60*60*1000).toISOString();
+  for (const symbol of ["SCHW-PD","SCHW.PR.D"]) {
+    const params=new URLSearchParams({symbols:symbol,timeframe:"1Day",start,end,feed:"sip",adjustment:"split",limit:"10000"});
+    const response=await fetch(`https://data.alpaca.markets/v2/stocks/bars?${params}`,{
+      headers:{"APCA-API-KEY-ID":process.env.ALPACA_API_KEY,"APCA-API-SECRET-KEY":process.env.ALPACA_API_SECRET},
+      signal:AbortSignal.timeout(30000)
+    });
+    if (!response.ok) {console.log({symbol,http:response.status,verdict:"unresolved; do not deactivate"});continue;}
+    const body=await response.json();
+    const bars=body.bars?.[symbol] ?? [];
+    console.log({symbol,bars:bars.length,last_bar:bars.at(-1)?.t ?? null,paginated:Boolean(body.next_page_token)});
+  }
+})().catch(()=>{console.error("Vendor check failed; no credentials printed. Do not deactivate.");process.exitCode=1;});
+NODE
+unset ALPACA_API_KEY ALPACA_API_SECRET
+```
+
+Expect: two symbol reports. Bars for `SCHW.PR.D` but none for `SCHW-PD` establish
+a spelling problem: **stop deactivation and handle normalization/rehydration in
+a separate code task**. HTTP failures, pagination, or no bars for both spellings
+leave the question unresolved, not proof of delisting. Do not proceed until the
+owner has resolved the symbol's status and reviewed all candidates.
+
+**Step 3 — read-only dry run: list and count the exact candidate criterion.**
+
+```bash
+cd ~/code/nuwrrrld-portal
+export DATABASE_URL=$(awk -F= '/^DATABASE_URL=/{sub(/^[^=]*=/,""); gsub(/^"|"$/,""); print; exit}' .env.local)
+node <<'NODE'
+const {neon}=require("@neondatabase/serverless");
+const sql=neon(process.env.DATABASE_URL);
+sql`SELECT u.ticker, u.universe, u.added_at FROM ticker_universe u
+    WHERE u.active = true AND NOT EXISTS (SELECT 1 FROM ticker_cards c WHERE c.ticker = u.ticker)
+    ORDER BY u.universe, u.ticker`
+ .then(rows=>{console.table(rows);console.log(`Dry run: ${rows.length} candidates`);
+   if(rows.length!==25){console.error("STOP: expected exactly 25; do not apply.");process.exitCode=1;}})
+ .catch(()=>{console.error("Read-only candidate check failed; do not apply.");process.exitCode=1;});
+NODE
+unset DATABASE_URL
+```
+
+Expect: exactly **25** reviewed dead symbols (historical split: 21 stocks, 4 ETFs).
+Stop on any other count, a newly added/unhydrated symbol, or an unresolved
+`SCHW-PD`. A corrected symbol may legitimately reduce the count; do not loosen
+the gate to force this old cleanup through.
+
+**Step 4 — approved production action, with an atomic count guard.**
+
+Only after Step 2 is resolved and Step 3 says exactly 25 confirmed dead symbols:
+
+> ⚠️ **This will overwrite the active status of the 25 reviewed symbols. This cannot be undone without the returned ticker list and a reviewed reactivation update. Do you want to proceed?**
+
+The command requires an explicit confirmation phrase; keep its returned ticker
+list as the recovery record. This is an inline SQL action, so no deactivation
+wrapper script or missing-script fallback is needed.
+
+```bash
+cd ~/code/nuwrrrld-portal
+bash <<'BASH'
+read -r -p 'After resolving SCHW-PD and reviewing exactly 25 dead symbols, type DEACTIVATE 25 to approve: ' confirmation </dev/tty
+[ "$confirmation" = 'DEACTIVATE 25' ] || { echo 'Stopped without changes.'; exit 1; }
+export DATABASE_URL=$(awk -F= '/^DATABASE_URL=/{sub(/^[^=]*=/,""); gsub(/^"|"$/,""); print; exit}' .env.local)
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE ticker_universe, ticker_cards IN SHARE ROW EXCLUSIVE MODE;
+DO $$
+DECLARE candidates integer;
+BEGIN
+  SELECT count(*) INTO candidates FROM ticker_universe u
+  WHERE u.active = true AND NOT EXISTS (SELECT 1 FROM ticker_cards c WHERE c.ticker = u.ticker);
+  IF candidates <> 25 THEN
+    RAISE EXCEPTION 'STOP: expected exactly 25 candidates, found %', candidates;
+  END IF;
+END $$;
+UPDATE ticker_universe u SET active = false
+WHERE u.active = true AND NOT EXISTS (SELECT 1 FROM ticker_cards c WHERE c.ticker = u.ticker)
+RETURNING u.ticker, u.universe, u.active;
+COMMIT;
+SQL
+result=$?
+unset DATABASE_URL
+exit "$result"
+BASH
+```
+
+Expect: 25 returned tickers with `active = false`, `UPDATE 25`, and `COMMIT`.
+A lock timeout or count exception aborts the transaction; do not retry without
+rerunning the candidate review. Execute promptly after reviewing Step 3; if the
+candidate membership changes, review it again even if the count remains 25.
+
+**Step 5 — independently verify remaining active zero-card symbols (read-only).**
+
+```bash
+cd ~/code/nuwrrrld-portal
+export DATABASE_URL=$(awk -F= '/^DATABASE_URL=/{sub(/^[^=]*=/,""); gsub(/^"|"$/,""); print; exit}' .env.local)
+node <<'NODE'
+const {neon}=require("@neondatabase/serverless");const sql=neon(process.env.DATABASE_URL);
+sql`SELECT u.ticker, u.universe FROM ticker_universe u
+    WHERE u.active = true AND NOT EXISTS (SELECT 1 FROM ticker_cards c WHERE c.ticker = u.ticker)
+    ORDER BY u.universe, u.ticker`
+ .then(rows=>{console.table(rows);console.log(`Remaining active zero-card symbols: ${rows.length}`);})
+ .catch(()=>{console.error("Read-only verification failed.");process.exitCode=1;});
+NODE
+unset DATABASE_URL
+```
+
+Expect: zero rows immediately after the approved cleanup. New symbols added
+later require their own review, not automatic deactivation.
+
+### 3. Verify paper arbitration on live trading-slot runs after #276
+
+- [ ] **From**: Corrected 2026-10-13, paper arbitration fixed in #276 but only mocked tests had run.
+- **Blocked on**: live weekday `paper-portfolios` runs containing model calls.
+- **Why it can't be code**: live OpenRouter responses and actual trading candidates are needed to validate the deployed fix; the old missing-key diagnosis is superseded.
+- **Unblocks**: evidence of parsed model decisions and confidence in council-seat behavior for Phase 5.
+- **Added**: 2026-10-13
+
+**Step 1 — inspect recent runs and error counts (read-only).**
+
+```bash
+cd ~/code/nuwrrrld-portal
+export DATABASE_URL=$(awk -F= '/^DATABASE_URL=/{sub(/^[^=]*=/,""); gsub(/^"|"$/,""); print; exit}' .env.local)
+node <<'NODE'
+const {neon}=require("@neondatabase/serverless");const sql=neon(process.env.DATABASE_URL);
+sql`SELECT trade_date, slot, account, started_at, status, model_calls,
+           jsonb_array_length(COALESCE(detail->'arbitration_errors', '[]'::jsonb)) AS arbitration_errors_n
+    FROM paper_runs ORDER BY started_at DESC LIMIT 20`
+ .then(r=>console.table(r)).catch(()=>{console.error("Read-only run check failed.");process.exitCode=1;});
+NODE
+unset DATABASE_URL
+```
+
+Expect: runs **after #276 deployment** with `model_calls > 0` and error counts
+mostly zero. Zero calls or no new runs leaves validation pending. Nonzero error
+counts require diagnosis of that run before closing this item; this command
+prints counts, not arbitrary error payloads.
+
+**Step 2 — verify model-attributed orders independently (read-only).**
+
+```bash
+cd ~/code/nuwrrrld-portal
+export DATABASE_URL=$(awk -F= '/^DATABASE_URL=/{sub(/^[^=]*=/,""); gsub(/^"|"$/,""); print; exit}' .env.local)
+node <<'NODE'
+const {neon}=require("@neondatabase/serverless");const sql=neon(process.env.DATABASE_URL);
+sql`SELECT decided_by, count(*) AS n, max(created_at) AS newest
+    FROM paper_orders GROUP BY decided_by`
+ .then(r=>console.table(r)).catch(()=>{console.error("Read-only order check failed.");process.exitCode=1;});
+NODE
+unset DATABASE_URL
+```
+
+Expect: the `model` row's newest order is after the actual #276 deployment, not
+merely after the old 2026-10-02 watermark. A successful model veto can produce
+no order, so absent orders alone do not prove another key or model failure;
+correlate with Step 1 and keep live verification open if evidence is insufficient.
+
+### 4. Verify the first nightly hydration run after #277
+
+- [ ] **From**: Corrected 2026-10-13, the next-night verification remains outstanding.
+- **Blocked on**: a completed nightly run of the deployed #277 workflow.
+- **Why it can't be code**: the coverage fix is already code; production vendor coverage and the workflow's unservable summary still need observation.
+- **Unblocks**: confirmation that known no-bar symbols no longer cause coverage failures, without hiding vendor degradation.
+- **Added**: 2026-10-13
+
+**Step 1 — inspect recent hydration statuses by run time (read-only).**
+
+```bash
+cd ~/code/nuwrrrld-portal
+export DATABASE_URL=$(awk -F= '/^DATABASE_URL=/{sub(/^[^=]*=/,""); gsub(/^"|"$/,""); print; exit}' .env.local)
+node <<'NODE'
+const {neon}=require("@neondatabase/serverless");const sql=neon(process.env.DATABASE_URL);
+sql`SELECT run_at, status, items_total FROM pipeline_run_log
+    WHERE pipeline = 'hydrate-universe' AND run_at > now() - interval '3 days'
+    ORDER BY run_at DESC LIMIT 100`
+ .then(r=>console.table(r)).catch(()=>{console.error("Read-only hydration check failed.");process.exitCode=1;});
+NODE
+unset DATABASE_URL
+```
+
+Expect: no `fail` rows attributable to the known 25 no-bar symbols in the first
+nightly run after #277 deployment. Earlier failures may remain in this window;
+no new rows is not a pass. This status check does not establish correct bar dates.
+
+**Step 2 — 🖱 Dashboard: open that completed nightly run and read its summary.**
+
+https://github.com/adamaslan/nuwrrrld-portal/actions/workflows/hydrate-universe.yml
+
+Expect: the summary shows unservable symbols near 25 and a warning **before**
+deactivation (fewer afterward). More than 50 must fail the workflow; investigate
+vendor degradation rather than expanding the dead-symbol cleanup. Confirm the
+run contains #277 and completed successfully before closing this verification.
