@@ -67,3 +67,8 @@ agent its own worktree:
 ```bash
 git fetch origin main && git worktree add ../nuwrrrld-portal-<unit> -b <type>/<unit> origin/main
 ```
+
+
+# Cross-model verification
+
+If Codex creates a PR, Claude verifies it; if Claude creates a PR, Codex verifies it. The authoring agent never verifies its own PR. Record author and verifier in the PR body. Full rule: `~/.claude/rules/cross-model-verification.md`.
