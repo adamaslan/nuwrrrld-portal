@@ -10,11 +10,13 @@
  * the entitlement gate").
  */
 import { NextResponse } from "next/server";
+import { publicCacheHeaders } from "@/lib/public-cache";
 import { listAccounts, getLatestRun, getLatestRunAnySlot, getNavSeries, type NavPoint } from "@/lib/paper-db";
 import { PAPER_ACCOUNTS, type PaperAccount } from "@/lib/shared/paper-policy";
 import { buildLeaderboardView, RUN_LOOKUP_FAILED, type LeaderboardVM, type AccountMetrics, type LatestRunSummary } from "@/lib/shared/paper-view";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_HEADERS = publicCacheHeaders(CACHE_TTL_MS / 1000, 60);
 let cache: { data: LeaderboardVM; expiresAt: number } | null = null;
 
 async function generate(): Promise<LeaderboardVM> {
@@ -42,12 +44,12 @@ async function generate(): Promise<LeaderboardVM> {
 
 export async function GET() {
   if (cache && cache.expiresAt > Date.now()) {
-    return NextResponse.json(cache.data);
+    return NextResponse.json(cache.data, { headers: CACHE_HEADERS });
   }
   try {
     const data = await generate();
     cache = { data, expiresAt: Date.now() + CACHE_TTL_MS };
-    return NextResponse.json(data);
+    return NextResponse.json(data, { headers: CACHE_HEADERS });
   } catch (err) {
     console.error("[paper/accounts] error", err);
     return NextResponse.json({ error: "paper portfolios unavailable" }, { status: 503 });

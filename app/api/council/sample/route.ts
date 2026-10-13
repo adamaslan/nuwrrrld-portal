@@ -12,10 +12,12 @@
  * same constraint /api/council/public documents for its ticker-only input.
  */
 import { NextResponse } from "next/server";
+import { publicCacheHeaders } from "@/lib/public-cache";
 import { callCouncilSeat, type CouncilResponse } from "@/lib/openrouter";
 
 const MCP_URL = process.env.MCP_BACKEND_URL ?? "https://gcp3-backend-cif7ppahzq-uc.a.run.app";
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const CACHE_HEADERS = publicCacheHeaders(CACHE_TTL_MS / 1000, 300);
 const DEMO_TICKER = "MOO";
 const DEMO_FUND_NAME = "VanEck Agribusiness ETF";
 const SIMULATED_CAPITAL_USD = 10_000;
@@ -92,13 +94,13 @@ async function generateSample(): Promise<CouncilSample> {
 
 export async function GET() {
   if (cache && cache.expiresAt > Date.now()) {
-    return NextResponse.json(cache.sample);
+    return NextResponse.json(cache.sample, { headers: CACHE_HEADERS });
   }
 
   try {
     const sample = await generateSample();
     cache = { sample, expiresAt: Date.now() + CACHE_TTL_MS };
-    return NextResponse.json(sample);
+    return NextResponse.json(sample, { headers: CACHE_HEADERS });
   } catch (err) {
     console.error("Council sample error", err);
     return NextResponse.json({ error: "Council unavailable" }, { status: 503 });

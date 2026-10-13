@@ -5,12 +5,14 @@
  * Public (cached), same rationale as /api/paper/accounts.
  */
 import { NextResponse } from "next/server";
+import { publicCacheHeaders } from "@/lib/public-cache";
 import { getAccount, getPositions, listOrders, getLatestRun } from "@/lib/paper-db";
 import { getLivePrices } from "@/lib/live-price-db";
 import { PAPER_ACCOUNTS, type PaperAccount } from "@/lib/shared/paper-policy";
 import { buildAccountDetailView, type AccountDetailVM, type AccountMetrics } from "@/lib/shared/paper-view";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const CACHE_HEADERS = publicCacheHeaders(CACHE_TTL_MS / 1000, 60);
 const cache = new Map<PaperAccount, { data: AccountDetailVM; expiresAt: number }>();
 
 function isValidAccount(value: string): value is PaperAccount {
@@ -41,14 +43,14 @@ export async function GET(_req: Request, { params }: { params: Promise<{ account
 
   const cached = cache.get(account);
   if (cached && cached.expiresAt > Date.now()) {
-    return NextResponse.json(cached.data);
+    return NextResponse.json(cached.data, { headers: CACHE_HEADERS });
   }
 
   try {
     const data = await generate(account);
     if (!data) return NextResponse.json({ error: "account not seeded yet" }, { status: 404 });
     cache.set(account, { data, expiresAt: Date.now() + CACHE_TTL_MS });
-    return NextResponse.json(data);
+    return NextResponse.json(data, { headers: CACHE_HEADERS });
   } catch (err) {
     console.error(`[paper/${account}] error`, err);
     return NextResponse.json({ error: "paper portfolio unavailable" }, { status: 503 });
