@@ -5,7 +5,7 @@ import Link from "next/link";
 import { hasEntitlement } from "@/lib/subscription";
 import type { SubscriptionStatus } from "@/lib/subscription";
 import { resolveTier } from "@/lib/subscription-admin";
-import { listAccounts, getLatestRun, getLatestRunAnySlot, getNavSeries, type NavPoint } from "@/lib/paper-db";
+import { listAccounts, getLatestRunsBySlot, getLatestRunsAnySlot, getLatestNavByAccount, type NavPoint, type RunRow } from "@/lib/paper-db";
 import { PAPER_ACCOUNTS, type PaperAccount } from "@/lib/shared/paper-policy";
 import { buildLeaderboardView, RUN_LOOKUP_FAILED, type AccountMetrics, type LatestRunSummary } from "@/lib/shared/paper-view";
 import { PaperPortfoliosClient } from "./PaperPortfoliosClient";
@@ -26,6 +26,10 @@ export const metadata: Metadata = {
 // made, not silently assumed.
 const REQUIRED_ENTITLEMENT = "pro_signals" as const;
 
+function summarizeRun(run: RunRow | undefined): LatestRunSummary | null {
+  return run ? { status: run.status, startedAt: run.startedAt } : null;
+}
+
 export default async function PaperPortfoliosPage() {
   const { userId } = await auth();
   if (!userId) redirect("/sign-in?redirect_url=/dashboard/council/portfolios");
@@ -38,25 +42,25 @@ export default async function PaperPortfoliosPage() {
     redirect("/pricing?source=paper-portfolios");
   }
 
-  const accounts = await listAccounts();
+  // A null anyRuns means the lookup threw: every account shows the error state.
+  // Four batched reads (was listAccounts + 3 per-account queries × 8).
+  const [accounts, settleRuns, navs, anyRuns] = await Promise.all([
+    listAccounts(),
+    getLatestRunsBySlot(PAPER_ACCOUNTS, "settle"),
+    getLatestNavByAccount(PAPER_ACCOUNTS),
+    getLatestRunsAnySlot(PAPER_ACCOUNTS).catch((err) => {
+      console.error("[paper] latest run lookup failed", err);
+      return null;
+    }),
+  ]);
   const metricsByAccount = new Map<PaperAccount, AccountMetrics | null>();
   const latestNavByAccount = new Map<PaperAccount, NavPoint | null>();
   const latestRunByAccount = new Map<PaperAccount, LatestRunSummary | null>();
-  await Promise.all(
-    PAPER_ACCOUNTS.map(async (account) => {
-      const [run, [latestNav], anyRun] = await Promise.all([
-        getLatestRun(account, "settle"),
-        getNavSeries(account, 1),
-        getLatestRunAnySlot(account).catch((err) => {
-          console.error("[paper] latest run lookup failed", account, err);
-          return RUN_LOOKUP_FAILED;
-        }),
-      ]);
-      metricsByAccount.set(account, (run?.detail?.metrics as AccountMetrics | undefined) ?? null);
-      latestNavByAccount.set(account, latestNav ?? null);
-      latestRunByAccount.set(account, anyRun ? { status: anyRun.status, startedAt: anyRun.startedAt } : null);
-    }),
-  );
+  for (const account of PAPER_ACCOUNTS) {
+    metricsByAccount.set(account, (settleRuns.get(account)?.detail?.metrics as AccountMetrics | undefined) ?? null);
+    latestNavByAccount.set(account, navs.get(account) ?? null);
+    latestRunByAccount.set(account, anyRuns ? summarizeRun(anyRuns.get(account)) : RUN_LOOKUP_FAILED);
+  }
   const initial = buildLeaderboardView(accounts, metricsByAccount, latestNavByAccount, latestRunByAccount);
 
   return (

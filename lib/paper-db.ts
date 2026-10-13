@@ -340,27 +340,51 @@ export async function insertNav(n: NavPoint): Promise<void> {
   `;
 }
 
+function rowToNav(r: Record<string, unknown>): NavPoint {
+  return {
+    account: r.account as PaperAccount,
+    tradeDate: new Date(r.trade_date as string).toISOString().slice(0, 10),
+    slot: r.slot as Slot,
+    cash: Number(r.cash),
+    positionsMv: Number(r.positions_mv),
+    nav: Number(r.nav),
+    dayReturn: r.day_return == null ? null : Number(r.day_return),
+    totalReturn: r.total_return == null ? null : Number(r.total_return),
+    positionsN: Number(r.positions_n),
+    turnover: Number(r.turnover),
+  };
+}
+
 export async function getNavSeries(account: PaperAccount, limit = 200): Promise<NavPoint[]> {
   try {
     const rows = await sql`
       SELECT * FROM paper_nav WHERE account = ${account}
       ORDER BY trade_date DESC, slot DESC LIMIT ${limit}
     `;
-    return rows.map((r) => ({
-      account: r.account as PaperAccount,
-      tradeDate: new Date(r.trade_date as string).toISOString().slice(0, 10),
-      slot: r.slot as Slot,
-      cash: Number(r.cash),
-      positionsMv: Number(r.positions_mv),
-      nav: Number(r.nav),
-      dayReturn: r.day_return == null ? null : Number(r.day_return),
-      totalReturn: r.total_return == null ? null : Number(r.total_return),
-      positionsN: Number(r.positions_n),
-      turnover: Number(r.turnover),
-    }));
+    return rows.map(rowToNav);
   } catch {
     return [];
   }
+}
+
+/** Latest NAV point per account in one query (same ordering as
+ *  `getNavSeries(account, 1)`). Accounts with no rows are absent from the map.
+ *  Swallows query errors like its single-account sibling → empty map. */
+export async function getLatestNavByAccount(
+  accounts: readonly PaperAccount[],
+): Promise<Map<PaperAccount, NavPoint>> {
+  const out = new Map<PaperAccount, NavPoint>();
+  try {
+    const rows = await sql`
+      SELECT DISTINCT ON (account) * FROM paper_nav
+      WHERE account = ANY(${accounts as PaperAccount[]})
+      ORDER BY account, trade_date DESC, slot DESC
+    `;
+    for (const r of rows) out.set(r.account as PaperAccount, rowToNav(r));
+  } catch {
+    // matches getNavSeries: a failed read is "no NAV yet"
+  }
+  return out;
 }
 
 function rowToNavPoint(r: Record<string, unknown>): NavPoint {
@@ -530,6 +554,42 @@ export async function getLatestRunAnySlot(account: PaperAccount): Promise<RunRow
     ORDER BY started_at DESC, trade_date DESC LIMIT 1
   `;
   return rows[0] ? rowToRun(rows[0]) : null;
+}
+
+/** `getLatestRun` for many accounts in one query. Accounts with no row are
+ *  absent from the map; query errors are swallowed → empty map. */
+export async function getLatestRunsBySlot(
+  accounts: readonly PaperAccount[],
+  slot: Slot,
+): Promise<Map<PaperAccount, RunRow>> {
+  const out = new Map<PaperAccount, RunRow>();
+  try {
+    const rows = await sql`
+      SELECT DISTINCT ON (account) * FROM paper_runs
+      WHERE account = ANY(${accounts as PaperAccount[]}) AND slot = ${slot}
+      ORDER BY account, trade_date DESC
+    `;
+    for (const r of rows) out.set(r.account as PaperAccount, rowToRun(r));
+  } catch {
+    // matches getLatestRun
+  }
+  return out;
+}
+
+/** `getLatestRunAnySlot` for many accounts in one query. Like its sibling this
+ *  does NOT swallow query errors — the caller must treat a throw as a failed
+ *  lookup for every account, not as "no run yet". */
+export async function getLatestRunsAnySlot(
+  accounts: readonly PaperAccount[],
+): Promise<Map<PaperAccount, RunRow>> {
+  const rows = await sql`
+    SELECT DISTINCT ON (account) * FROM paper_runs
+    WHERE account = ANY(${accounts as PaperAccount[]})
+    ORDER BY account, started_at DESC, trade_date DESC
+  `;
+  const out = new Map<PaperAccount, RunRow>();
+  for (const r of rows) out.set(r.account as PaperAccount, rowToRun(r));
+  return out;
 }
 
 export interface NewRun {
