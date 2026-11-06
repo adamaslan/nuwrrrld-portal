@@ -51,6 +51,17 @@ describe("HistoricalReplaySection", () => {
     expect(screen.getByText("unsupported asset type: 1")).toBeInTheDocument();
     expect(screen.getByText("missing history: 1")).toBeInTheDocument();
   });
+  it("lists the symbols behind the partial-coverage sentence in a disclosure, grouped by status", () => {
+    render(<HistoricalReplaySection result={partial()} />);
+    expect(screen.getByText(/The other 2 are listed by status in the disclosure under Coverage/)).toBeInTheDocument();
+    const summary = screen.getByText("Show the 2 symbols that are not calendar-complete (ticker and status)");
+    const box = summary.closest("details") as HTMLElement;
+    expect(box).toHaveTextContent("missing history (1)");
+    expect(box).toHaveTextContent("BTC-USD");
+    expect(box).toHaveTextContent("unsupported asset type (1)");
+    expect(box).toHaveTextContent("VTSAX");
+    expect(box).not.toHaveTextContent("AAPL");
+  });
   it("keeps each price basis in its own table and states they are never pooled", () => {
     render(<HistoricalReplaySection result={partial()} />);
     expect(screen.getAllByRole("table")).toHaveLength(2);

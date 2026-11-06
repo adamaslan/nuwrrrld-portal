@@ -29,7 +29,12 @@ function Body({ result }: { result: ReplayReadResult }) {
   }
   const v = result.view;
   const statusCounts = new Map<string, number>();
-  for (const row of v.coverage) statusCounts.set(row.status, (statusCounts.get(row.status) ?? 0) + 1);
+  const flagged = new Map<string, string[]>();
+  for (const row of v.coverage) {
+    statusCounts.set(row.status, (statusCounts.get(row.status) ?? 0) + 1);
+    if (row.status !== "ok") flagged.set(row.status, [...(flagged.get(row.status) ?? []), row.ticker]);
+  }
+  const flaggedTotal = [...flagged.values()].reduce((n, t) => n + t.length, 0);
   const declared = new Map(v.bases.map((b) => [b.id, b]));
   const bases = [...new Set(v.buckets.map((b) => b.basis))].sort();
   return (
@@ -37,7 +42,7 @@ function Body({ result }: { result: ReplayReadResult }) {
       <p className="hrp-label" role="note">{v.label}. Research only: not a production prior, and council and judge history are not available.</p>
       {result.status === "partial" && (
         <p className="hrp-note">
-          Partial coverage: {v.complete} of {v.requested} symbols are calendar-complete. The rest are listed below with their status and are excluded from pooled results.
+          Partial coverage: {v.complete} of {v.requested} symbols are calendar-complete. The other {flaggedTotal} are listed by status in the disclosure under Coverage and are excluded from pooled results.
         </p>
       )}
       <p className="hrp-meta">
@@ -58,6 +63,18 @@ function Body({ result }: { result: ReplayReadResult }) {
           <li key={status}>{status.replace(/_/g, " ")}: {n}</li>
         ))}
       </ul>
+      {flaggedTotal > 0 && (
+        <details className="hrp-more">
+          <summary>Show the {flaggedTotal} symbols that are not calendar-complete (ticker and status)</summary>
+          {[...flagged.entries()].sort().map(([status, tickers]) => (
+            <div key={status} className="hrp-flagged">
+              <h3>{status.replace(/_/g, " ")} ({tickers.length})</h3>
+              <p>{[...tickers].sort().join(", ")}</p>
+            </div>
+          ))}
+          <p className="hrp-note">Calendar-complete symbols are counted above but not listed here.</p>
+        </details>
+      )}
 
       <h2>Price bases</h2>
       <p className="hrp-note">Calendar: {v.priceBasis.calendarPolicy}. {v.basisPolicy}</p>
