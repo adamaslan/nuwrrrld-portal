@@ -70,6 +70,18 @@ describe("HistoricalReplaySection", () => {
     expect(screen.getByText("66.7%")).toBeInTheDocument();
     expect(screen.getByText("n<30, not shown")).toBeInTheDocument();
   });
+  it("collapses long bucket lists: the 25 largest are visible, the rest sit behind a disclosure", () => {
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      basis: "basis-0", category: `CAT${String(i).padStart(2, "0")}`, strength: "BULLISH", horizonBars: 5,
+      hits: 1, misses: 1, flat: 0, pending: 0, resolved: 100 - i, hitRate: null,
+    }));
+    render(<HistoricalReplaySection result={partial({ buckets: many })} />);
+    expect(screen.getByText(/40 buckets, largest 25 by resolved count/)).toBeInTheDocument();
+    const summary = screen.getByText("Show the other 15 buckets for basis-0");
+    expect(summary.closest("details")).not.toBeNull();
+    expect(screen.getAllByRole("table", { hidden: true })).toHaveLength(2);
+    expect(screen.getByRole("rowheader", { name: "CAT00" })).toBeInTheDocument();
+  });
   it("has no accessibility violations", async () => {
     const { container } = render(<HistoricalReplaySection result={partial()} />);
     expect(await axe(container)).toHaveNoViolations();

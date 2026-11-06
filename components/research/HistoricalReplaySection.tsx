@@ -1,4 +1,6 @@
-import type { ReplayReadResult } from "@/lib/shared/historical-replay-view";
+import type { ReplayBucket, ReplayReadResult } from "@/lib/shared/historical-replay-view";
+
+const VISIBLE_ROWS = 25;
 
 /**
  * Labelled research view of a reconstructed (point-in-time replay) run.
@@ -72,35 +74,56 @@ function Body({ result }: { result: ReplayReadResult }) {
 
       <h2>Pooled outcomes</h2>
       {bases.length === 0 && <p className="hrp-note">No pooled buckets were produced.</p>}
-      {bases.map((basis) => (
-        <div key={basis} className="hrp-basis">
-          <h3>
-            {basis}
-            {declared.get(basis) && <span className="hrp-basis-decl"> · {declared.get(basis)!.source}; adjustment: {declared.get(basis)!.adjustment}</span>}
-          </h3>
-          <div className="hrp-scroll" role="region" aria-label={`Outcomes for ${basis}`} tabIndex={0}>
-            <table>
-              <caption className="hrp-sr">Resolved outcomes by signal category, strength and horizon for {basis}</caption>
-              <thead>
-                <tr>
-                  <th scope="col">Category</th><th scope="col">Strength</th><th scope="col">Horizon (bars)</th>
-                  <th scope="col">Resolved</th><th scope="col">Hits</th><th scope="col">Misses</th>
-                  <th scope="col">Flat</th><th scope="col">Pending</th><th scope="col">Hit rate</th>
-                </tr>
-              </thead>
-              <tbody>
-                {v.buckets.filter((b) => b.basis === basis).map((b) => (
-                  <tr key={`${b.category}|${b.strength}|${b.horizonBars}`}>
-                    <th scope="row">{b.category}</th><td>{b.strength}</td><td>{b.horizonBars}</td>
-                    <td>{b.resolved}</td><td>{b.hits}</td><td>{b.misses}</td><td>{b.flat}</td><td>{b.pending}</td>
-                    <td>{b.hitRate === null ? "n<30, not shown" : `${(b.hitRate * 100).toFixed(1)}%`}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      {bases.map((basis) => {
+        const rows = v.buckets
+          .filter((b) => b.basis === basis)
+          .sort((x, y) => y.resolved - x.resolved || x.category.localeCompare(y.category) || x.strength.localeCompare(y.strength) || x.horizonBars - y.horizonBars);
+        const head = rows.slice(0, VISIBLE_ROWS);
+        const rest = rows.slice(VISIBLE_ROWS);
+        const d = declared.get(basis);
+        return (
+          <div key={basis} className="hrp-basis">
+            <h3>
+              {basis}
+              {d && <span className="hrp-basis-decl"> · {d.source}; adjustment: {d.adjustment}</span>}
+            </h3>
+            <p className="hrp-note">{rows.length} buckets, largest {head.length} by resolved count shown first.</p>
+            <OutcomeTable basis={basis} rows={head} />
+            {rest.length > 0 && (
+              <details className="hrp-more">
+                <summary>Show the other {rest.length} buckets for {basis}</summary>
+                <OutcomeTable basis={`${basis} (remaining)`} rows={rest} />
+              </details>
+            )}
           </div>
-        </div>
-      ))}
+        );
+      })}
     </>
+  );
+}
+
+function OutcomeTable({ basis, rows }: { basis: string; rows: ReplayBucket[] }) {
+  return (
+    <div className="hrp-scroll" role="region" aria-label={`Outcomes for ${basis}`} tabIndex={0}>
+      <table>
+        <caption className="hrp-sr">Resolved outcomes by signal category, strength and horizon for {basis}</caption>
+        <thead>
+          <tr>
+            <th scope="col">Category</th><th scope="col">Strength</th><th scope="col">Horizon (bars)</th>
+            <th scope="col">Resolved</th><th scope="col">Hits</th><th scope="col">Misses</th>
+            <th scope="col">Flat</th><th scope="col">Pending</th><th scope="col">Hit rate</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((b) => (
+            <tr key={`${b.category}|${b.strength}|${b.horizonBars}`}>
+              <th scope="row">{b.category}</th><td>{b.strength}</td><td>{b.horizonBars}</td>
+              <td>{b.resolved}</td><td>{b.hits}</td><td>{b.misses}</td><td>{b.flat}</td><td>{b.pending}</td>
+              <td>{b.hitRate === null ? "n<30, not shown" : `${(b.hitRate * 100).toFixed(1)}%`}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
