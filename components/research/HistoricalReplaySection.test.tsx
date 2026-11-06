@@ -54,8 +54,8 @@ describe("HistoricalReplaySection", () => {
   it("keeps each price basis in its own table and states they are never pooled", () => {
     render(<HistoricalReplaySection result={partial()} />);
     expect(screen.getAllByRole("table")).toHaveLength(2);
-    expect(screen.getByRole("heading", { name: "basis-0" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "basis-1" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^basis-0\b/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^basis-1\b/ })).toBeInTheDocument();
     expect(screen.getByText(/never pooled across bases/i)).toBeInTheDocument();
   });
   it("shows each declared feed and adjustment per basis, not opaque ids", () => {
