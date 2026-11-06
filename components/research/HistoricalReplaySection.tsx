@@ -1,0 +1,97 @@
+import type { ReplayReadResult } from "@/lib/shared/historical-replay-view";
+
+/**
+ * Labelled research view of a reconstructed (point-in-time replay) run.
+ * Pure: renders whatever the validated reader returned; it never fetches, never
+ * implies a live track record, and shows unsupported/partial/null states as such.
+ */
+export function HistoricalReplaySection({ result }: { result: ReplayReadResult }) {
+  return (
+    <section className="hrp" aria-labelledby="hrp-title">
+      <h1 id="hrp-title">Historical replay (reconstructed research)</h1>
+      <Body result={result} />
+    </section>
+  );
+}
+
+function Body({ result }: { result: ReplayReadResult }) {
+  if (result.status === "not_computed") {
+    return <p className="hrp-note">No replay artifact has been loaded. Nothing is shown rather than guessing.</p>;
+  }
+  if (result.status === "invalid_run") {
+    return (
+      <p className="hrp-alert" role="alert">
+        The replay artifact failed validation and is not shown ({result.reason}).
+      </p>
+    );
+  }
+  const v = result.view;
+  const statusCounts = new Map<string, number>();
+  for (const row of v.coverage) statusCounts.set(row.status, (statusCounts.get(row.status) ?? 0) + 1);
+  const bases = [...new Set(v.buckets.map((b) => b.basis))].sort();
+  return (
+    <>
+      <p className="hrp-label" role="note">{v.label}. Research only: not a production prior, and council and judge history are not available.</p>
+      {result.status === "partial" && (
+        <p className="hrp-note">
+          Partial coverage: {v.complete} of {v.requested} symbols are calendar-complete. The rest are listed below with their status and are excluded from pooled results.
+        </p>
+      )}
+      <p className="hrp-meta">
+        Decisions {v.decisionStart} to {v.observationCutoff} (outcomes capped at the cutoff). Computed {v.computedAt.slice(0, 10)}.
+      </p>
+
+      <h2>Coverage</h2>
+      <dl className="hrp-grid">
+        <div><dt>Requested</dt><dd>{v.requested}</dd></div>
+        <div><dt>Complete</dt><dd>{v.complete}</dd></div>
+        <div><dt>Partial</dt><dd>{v.partial}</dd></div>
+        <div><dt>Missing</dt><dd>{v.missing}</dd></div>
+        <div><dt>Errors</dt><dd>{v.errors}</dd></div>
+        <div><dt>Unsupported</dt><dd>{v.unsupported}</dd></div>
+      </dl>
+      <ul className="hrp-status" aria-label="Rows by status">
+        {[...statusCounts.entries()].sort().map(([status, n]) => (
+          <li key={status}>{status.replace(/_/g, " ")}: {n}</li>
+        ))}
+      </ul>
+
+      <h2>Price basis</h2>
+      <p>{v.priceBasis.source}; adjustment: {v.priceBasis.adjustment}; calendar: {v.priceBasis.calendarPolicy}.</p>
+      <p className="hrp-note">
+        {v.mixedInputBasis
+          ? `Mixed price bases: results are reported per basis and never pooled across bases. ${v.basisPolicy}`
+          : `Single declared basis. ${v.basisPolicy}`}
+      </p>
+
+      <h2>Pooled outcomes</h2>
+      {bases.length === 0 && <p className="hrp-note">No pooled buckets were produced.</p>}
+      {bases.map((basis) => (
+        <div key={basis} className="hrp-basis">
+          <h3>{basis}</h3>
+          <div className="hrp-scroll" role="region" aria-label={`Outcomes for ${basis}`} tabIndex={0}>
+            <table>
+              <caption className="hrp-sr">Resolved outcomes by signal category, strength and horizon for {basis}</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Category</th><th scope="col">Strength</th><th scope="col">Horizon (bars)</th>
+                  <th scope="col">Resolved</th><th scope="col">Hits</th><th scope="col">Misses</th>
+                  <th scope="col">Flat</th><th scope="col">Pending</th><th scope="col">Hit rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {v.buckets.filter((b) => b.basis === basis).map((b) => (
+                  <tr key={`${b.category}|${b.strength}|${b.horizonBars}`}>
+                    <th scope="row">{b.category}</th><td>{b.strength}</td><td>{b.horizonBars}</td>
+                    <td>{b.resolved}</td><td>{b.hits}</td><td>{b.misses}</td><td>{b.flat}</td><td>{b.pending}</td>
+                    <td>{b.hitRate === null ? "n<30, not shown" : `${(b.hitRate * 100).toFixed(1)}%`}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
