@@ -85,10 +85,14 @@ jobs:
 
       - name: Install OS deps (cache hit)
         if: steps.pw-cache.outputs.cache-hit == 'true'
-        timeout-minutes: 10
+        timeout-minutes: 5
         run: |
-          # apt mirrors occasionally stall; one retry beats failing the shard.
-          npx playwright install-deps chromium || npx playwright install-deps chromium
+          # A healthy run takes well under a minute. The failure mode is a slow
+          # apt mirror (a 3-5 MB font package took 90-130s on #335), so bound
+          # each attempt and retry: a fresh apt process re-reads the mirror
+          # list, all inside the same 5-minute step cap.
+          npx_deps() { timeout 120 npx playwright install-deps chromium; }
+          npx_deps || { echo "install-deps attempt 1 failed or stalled; retrying"; npx_deps; }
 
       # webServer in playwright.config.ts starts `next dev` for this job too
       # — the auth-setup test needs a live /sign-in page, same as any other.
@@ -203,10 +207,14 @@ jobs:
 
       - name: Install OS deps (cache hit)
         if: steps.pw-cache.outputs.cache-hit == 'true'
-        timeout-minutes: 10
+        timeout-minutes: 5
         run: |
-          # apt mirrors occasionally stall; one retry beats failing the shard.
-          npx playwright install-deps chromium || npx playwright install-deps chromium
+          # A healthy run takes well under a minute. The failure mode is a slow
+          # apt mirror (a 3-5 MB font package took 90-130s on #335), so bound
+          # each attempt and retry: a fresh apt process re-reads the mirror
+          # list, all inside the same 5-minute step cap.
+          npx_deps() { timeout 120 npx playwright install-deps chromium; }
+          npx_deps || { echo "install-deps attempt 1 failed or stalled; retrying"; npx_deps; }
 
       - name: Restore Clerk session
         uses: actions/download-artifact@v4
