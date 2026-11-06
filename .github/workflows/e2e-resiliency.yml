@@ -85,8 +85,10 @@ jobs:
 
       - name: Install OS deps (cache hit)
         if: steps.pw-cache.outputs.cache-hit == 'true'
-        timeout-minutes: 5
-        run: npx playwright install-deps chromium
+        timeout-minutes: 10
+        run: |
+          # apt mirrors occasionally stall; one retry beats failing the shard.
+          npx playwright install-deps chromium || npx playwright install-deps chromium
 
       # webServer in playwright.config.ts starts `next dev` for this job too
       # — the auth-setup test needs a live /sign-in page, same as any other.
@@ -201,8 +203,10 @@ jobs:
 
       - name: Install OS deps (cache hit)
         if: steps.pw-cache.outputs.cache-hit == 'true'
-        timeout-minutes: 5
-        run: npx playwright install-deps chromium
+        timeout-minutes: 10
+        run: |
+          # apt mirrors occasionally stall; one retry beats failing the shard.
+          npx playwright install-deps chromium || npx playwright install-deps chromium
 
       - name: Restore Clerk session
         uses: actions/download-artifact@v4
