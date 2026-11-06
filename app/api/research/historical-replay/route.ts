@@ -1,0 +1,28 @@
+import { auth, currentUser } from "@clerk/nextjs/server";
+import { NextResponse } from "next/server";
+import { flagLive } from "@/lib/flags";
+import { isNulogdashAdmin } from "@/lib/nulogdash";
+import { loadHistoricalReplay } from "@/lib/historical-replay-store";
+
+/**
+ * GET /api/research/historical-replay
+ * Read-only view of the reconstructed (point-in-time replay) research artifact.
+ * Owner-bound: the artifact is private research data, so a verified-primary-email
+ * admin (NULOGDASH_ADMIN_EMAILS, fails closed) is required - any signed-in user
+ * is not enough. 204 while the dark-launch flag is off (nothing is read),
+ * 401 signed-out, 403 signed-in non-admin, otherwise the loader result.
+ * Always labelled research: not the live track record, not a prior, and not
+ * wired to the old /api/backtest 2y proxy, the AI cache, or any DB.
+ */
+export async function GET() {
+  if (!flagLive("historical_replay_research")) return new NextResponse(null, { status: 204 });
+
+  const { userId } = await auth();
+  if (!userId) return NextResponse.json({ error: "unauthenticated" }, { status: 401 });
+
+  const user = await currentUser();
+  if (!isNulogdashAdmin(user)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
+
+  const result = await loadHistoricalReplay();
+  return NextResponse.json(result, { headers: { "cache-control": "private, no-store" } });
+}
