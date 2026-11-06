@@ -3,6 +3,11 @@ import path from "path";
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname),
+  // The canonical replay seed is read at runtime; it is not reachable via
+  // static import tracing, so include it explicitly for standalone output.
+  outputFileTracingIncludes: {
+    "/api/research/historical-replay": ["./lib/replay/universe_symbols.csv"],
+  },
   async headers() {
     return [
       {
