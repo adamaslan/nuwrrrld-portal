@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const WORKFLOWS = ".github/workflows";
@@ -36,9 +36,9 @@ describe("live-provider smoke is a diagnostic, not an app merge gate", () => {
   });
 
   it("is the only workflow that runs the live vitest project", () => {
-    const offenders = ["ci.yml", "e2e-resiliency.yml", "integration-tests.yml"].filter(
-      (f) => /--project live|test:live/.test(read(f)),
-    );
+    const offenders = readdirSync(WORKFLOWS)
+      .filter((f) => /\.ya?ml$/.test(f) && f !== "live-smoke.yml")
+      .filter((f) => /--project live|test:live/.test(withoutComments(read(f))));
     expect(offenders).toEqual([]);
   });
 });
