@@ -130,11 +130,13 @@ describe("GET /api/research/historical-replay", () => {
     vi.doMock("@clerk/nextjs/server", () => ({ auth: authMock, currentUser: currentUserMock }));
     vi.doMock("@/lib/flags", () => ({ flagLive: flagMock }));
     vi.doMock("@/lib/historical-replay-store", () => ({ loadHistoricalReplay: loadMock }));
-    process.env.NULOGDASH_ADMIN_EMAILS = "owner@example.com";
+    process.env.NULOGDASH_ADMIN_EMAILS = "owner@example.com,other-admin@example.com";
+    process.env.NULOGDASH_REPLAY_OWNER_EMAILS = "owner@example.com";
   });
   afterEach(() => {
     vi.doUnmock("@clerk/nextjs/server"); vi.doUnmock("@/lib/flags"); vi.doUnmock("@/lib/historical-replay-store");
     delete process.env.NULOGDASH_ADMIN_EMAILS;
+    delete process.env.NULOGDASH_REPLAY_OWNER_EMAILS;
   });
 
   it("is 204 and reads nothing while the dark-launch flag is off", async () => {
@@ -163,8 +165,19 @@ describe("GET /api/research/historical-replay", () => {
     expect((await GET()).status).toBe(403);
     expect(loadMock).not.toHaveBeenCalled();
   });
-  it("is 403 when the admin allowlist is unset (fails closed)", async () => {
-    delete process.env.NULOGDASH_ADMIN_EMAILS;
+  it("is 403 for a shared-allowlist ADMIN who is not the replay owner (artifact is owner-private)", async () => {
+    flagMock.mockReturnValue(true);
+    authMock.mockResolvedValue({ userId: "u2" });
+    currentUserMock.mockResolvedValue({
+      primaryEmailAddressId: "e1",
+      emailAddresses: [{ id: "e1", emailAddress: "other-admin@example.com", verification: { status: "verified" } }],
+    });
+    const { GET } = await import("@/app/api/research/historical-replay/route");
+    expect((await GET()).status).toBe(403);
+    expect(loadMock).not.toHaveBeenCalled();
+  });
+  it("is 403 when the replay-owner allowlist is unset even for an admin (fails closed)", async () => {
+    delete process.env.NULOGDASH_REPLAY_OWNER_EMAILS;
     flagMock.mockReturnValue(true);
     authMock.mockResolvedValue({ userId: "u1" });
     currentUserMock.mockResolvedValue(adminUser);
