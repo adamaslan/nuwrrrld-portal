@@ -2,7 +2,7 @@ import { auth, currentUser } from "@clerk/nextjs/server";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { flagLive } from "@/lib/flags";
-import { isNulogdashAdmin } from "@/lib/nulogdash";
+import { isNulogdashReplayOwner } from "@/lib/nulogdash";
 import { loadHistoricalReplay } from "@/lib/historical-replay-store";
 import { HistoricalReplaySection } from "@/components/research/HistoricalReplaySection";
 import "./replay.css";
@@ -17,8 +17,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Owner-only while derived-data audience and rights are unresolved: the flag
- * must be live AND the viewer must be an allowlisted, verified-primary-email
- * admin (same fail-closed check as /dashboard/nulogdash). Anyone else gets a
+ * must be live AND the viewer must be an replay-owner allowlisted, verified-primary-email
+ * user (separate from the shared admin allowlist). Anyone else gets a
  * 404, so the page's existence is not disclosed to other signed-in users.
  */
 export default async function HistoricalReplayPage() {
@@ -28,7 +28,7 @@ export default async function HistoricalReplayPage() {
   if (!userId) redirect("/sign-in?redirect_url=/dashboard/research/historical-replay");
 
   const user = await currentUser();
-  if (!isNulogdashAdmin(user)) notFound();
+  if (!isNulogdashReplayOwner(user)) notFound();
 
   return <HistoricalReplaySection result={await loadHistoricalReplay()} />;
 }
