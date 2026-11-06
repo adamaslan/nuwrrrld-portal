@@ -15,12 +15,26 @@
  * - One aggregate JSON file: { "manifest": ... } (an "expected" field is
  *   tolerated but ignored). Ledger rows and pooled buckets only - no prices,
  *   no per-ticker detail.
- * - Path: REPLAY_ARTIFACT_PATH, default data/replay/historical-replay.json under
- *   the app root. Never committed (see .gitignore). On serverless deploys
- *   process.cwd() and a readable artifact path are not guaranteed; set
- *   REPLAY_ARTIFACT_PATH to a mounted location before flipping the flag.
- * - Opened O_NOFOLLOW and fstat'd: symlinks, non-regular files and oversize
- *   artifacts are rejected. A missing file is "not_computed", never an error.
+ * - Source: REPLAY_ARTIFACT_SOURCE selects where the artifact bytes come
+ *   from. Unset or "file" (default): REPLAY_ARTIFACT_PATH, default
+ *   data/replay/historical-replay.json under the app root. Never committed
+ *   (see .gitignore). On serverless deploys process.cwd() and a readable
+ *   artifact path are not guaranteed; set REPLAY_ARTIFACT_PATH to a mounted
+ *   location before flipping the flag. "db": the singleton row of the
+ *   dedicated replay_artifact table (id "historical-replay"), written only by
+ *   scripts/upload-replay-artifact.mjs. Any other value fails closed.
+ *   The source is ONLY a byte transport: REPLAY_ARTIFACT_SHA256 pins the
+ *   exact wrapped bytes either way and the digest is verified after the
+ *   read, so a tampered file and a tampered row fail identically.
+ * - The "db" branch lazy-imports @/lib/db inside the request path, so
+ *   importing this module adds no DATABASE_URL requirement at build time and
+ *   no artifact DB read ever happens at build/collect time. The read path
+ *   issues no DDL: a missing table or row is "not_computed", never an error.
+ *   Rollback is the flag (OFF = nothing is read) or deleting the row; the
+ *   empty table itself is inert.
+ * - File source is opened O_NOFOLLOW and fstat'd: symlinks, non-regular
+ *   files and oversize artifacts are rejected. Both sources reject bodies
+ *   over MAX_ARTIFACT_BYTES. A missing file is "not_computed".
  */
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
@@ -42,6 +56,7 @@ const SEED_FILE = path.join(process.cwd(), "lib", "replay", "universe_symbols.cs
 export const REPLAY_SEED_SHA256 = "fe8b1e54f42d54cb48f0bcff573e5b45c48dcacebc4233bd31e41009667b74f8";
 
 const invalid = (reason: string): ReplayReadResult => ({ status: "invalid_run", view: null, reason });
+const NOT_COMPUTED: ReplayReadResult = { status: "not_computed", view: null };
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const sha256Hex = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
@@ -53,6 +68,39 @@ function parseSeedTickers(csv: string): string[] {
     .slice(1)
     .map((line) => line.split(",")[0]?.trim().toUpperCase() ?? "")
     .filter((t) => t.length > 0)));
+}
+
+/** Primary key of the singleton artifact row when REPLAY_ARTIFACT_SOURCE=db. */
+export const REPLAY_ARTIFACT_DB_ID = "historical-replay";
+
+type ArtifactSource = "file" | "db";
+
+function artifactSource(): ArtifactSource | ReplayReadResult {
+  const configured = process.env.REPLAY_ARTIFACT_SOURCE;
+  if (configured === undefined || configured === "" || configured === "file") return "file";
+  if (configured === "db") return "db";
+  return invalid("artifact source misconfigured");
+}
+
+/** Reads the singleton artifact row. Read-only: no DDL, no writes - the table
+ *  is created and written exclusively by scripts/upload-replay-artifact.mjs.
+ *  @/lib/db is imported lazily so this module never requires DATABASE_URL at
+ *  build time (lib/db.ts evaluates neon() on import). */
+async function readArtifactFromDb(): Promise<{ raw: string } | ReplayReadResult> {
+  let rows: { body?: unknown }[];
+  try {
+    const { default: sql } = await import("@/lib/db");
+    rows = (await sql`SELECT body FROM replay_artifact WHERE id = ${REPLAY_ARTIFACT_DB_ID}`) as { body?: unknown }[];
+  } catch (err) {
+    // 42P01 = undefined table: the upload step has never run on this database.
+    if ((err as { code?: string } | null)?.code === "42P01") return NOT_COMPUTED;
+    return invalid("artifact unreadable");
+  }
+  if (rows.length === 0) return NOT_COMPUTED;
+  const body = rows[0]?.body;
+  if (typeof body !== "string") return invalid("artifact row malformed");
+  if (Buffer.byteLength(body, "utf8") > MAX_ARTIFACT_BYTES) return invalid("artifact too large");
+  return { raw: body };
 }
 
 async function expectedTickers(): Promise<string[] | ReplayReadResult> {
@@ -75,22 +123,30 @@ export async function loadHistoricalReplay(
   },
 ): Promise<ReplayReadResult> {
   if (!anchors.engineHash || !anchors.artifactSha256) return invalid("server provenance anchors not configured");
+  const source = artifactSource();
+  if (typeof source !== "string") return source;
   let raw: string;
-  try {
-    const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  if (source === "db") {
+    const res = await readArtifactFromDb();
+    if (!("raw" in res)) return res;
+    raw = res.raw;
+  } else {
     try {
-      const stats = await handle.stat();
-      if (!stats.isFile()) return invalid("artifact is not a regular file");
-      if (stats.size > MAX_ARTIFACT_BYTES) return invalid("artifact too large");
-      raw = await handle.readFile("utf8");
-    } finally {
-      await handle.close();
+      const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      try {
+        const stats = await handle.stat();
+        if (!stats.isFile()) return invalid("artifact is not a regular file");
+        if (stats.size > MAX_ARTIFACT_BYTES) return invalid("artifact too large");
+        raw = await handle.readFile("utf8");
+      } finally {
+        await handle.close();
+      }
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "ENOENT") return NOT_COMPUTED;
+      if (code === "ELOOP") return invalid("artifact must not be a symlink");
+      return invalid("artifact unreadable");
     }
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return { status: "not_computed", view: null };
-    if (code === "ELOOP") return invalid("artifact must not be a symlink");
-    return invalid("artifact unreadable");
   }
   if (sha256Hex(raw) !== anchors.artifactSha256.toLowerCase()) return invalid("artifact content digest does not match the pinned server anchor");
   const tickers = await expectedTickers();

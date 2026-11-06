@@ -14,7 +14,10 @@ import { loadHistoricalReplay } from "@/lib/historical-replay-store";
  * (nothing is read), 401 signed-out, 403 signed-in non-owner, otherwise the
  * loader result.
  * Always labelled research: not the live track record, not a prior, and not
- * wired to the old /api/backtest 2y proxy, the AI cache, or any DB.
+ * wired to the old /api/backtest 2y proxy or the AI cache. The artifact bytes
+ * come from a file, or from the dedicated single-row replay_artifact table when
+ * REPLAY_ARTIFACT_SOURCE=db (see lib/historical-replay-store.ts); either way the
+ * REPLAY_ARTIFACT_SHA256 pin is verified after the read.
  */
 export async function GET() {
   if (!flagLive("historical_replay_research")) return new NextResponse(null, { status: 204 });
