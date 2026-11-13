@@ -16,6 +16,36 @@ vi.mock("@/lib/db", () => ({
   default: () => Promise.reject(new Error("DB query attempted in an auth-gate test")),
 }));
 
+vi.mock("@/lib/followed-tickers-db", () => ({
+  getLivePicks: vi.fn(async () => [{
+    id: "pick-1",
+    cohortMonth: "2026-11-01",
+    ticker: "FAIL",
+    direction: "bull",
+    entryPrice: 100,
+    strength: null,
+    signalCategory: null,
+    invalidation: null,
+    confidence: null,
+    selectedAt: "2026-11-01T00:00:00.000Z",
+    droppedAt: null,
+    dropReason: null,
+  }]),
+  getResolvedHorizons: vi.fn(async () => new Set()),
+  getPickIdsObservedOn: vi.fn(async () => new Set()),
+}));
+
+vi.mock("@/lib/followed-tickers-price", () => ({
+  nyDateOf: () => "2026-11-13",
+  resolveFollowedPrice: vi.fn(async () => {
+    throw new Error("price provider unavailable");
+  }),
+}));
+
+vi.mock("@/lib/pipeline-run-log-db", () => ({
+  logPipelineRun: vi.fn(async () => true),
+}));
+
 const { POST: selectPOST } = await import("@/app/api/pipeline/followed-tickers-select/route");
 const { POST: trackPOST } = await import("@/app/api/pipeline/followed-tickers/route");
 const { POST: judgePOST } = await import("@/app/api/pipeline/followed-tickers-judge/route");
@@ -65,4 +95,17 @@ describe("CRON_SECRET gate", () => {
       });
     });
   }
+});
+
+describe("followed-tickers observer failure isolation", () => {
+  it("finishes the cohort run when one pick's price lookup fails", async () => {
+    process.env.CRON_SECRET = "s3cr3t";
+    const res = await trackPOST(req("followed-tickers", "Bearer s3cr3t"));
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(body.meta.failedPicks).toBe(1);
+    expect(body.readings).toEqual([]);
+  });
 });

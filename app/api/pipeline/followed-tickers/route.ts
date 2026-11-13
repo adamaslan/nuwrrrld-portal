@@ -138,6 +138,7 @@ export async function POST(req: NextRequest) {
   let councilDegraded = 0;
   let alreadyObserved = 0;
   let deferred = 0;
+  let failedPicks = 0;
 
   const processPick = async (pick: Pick): Promise<void> => {
 
@@ -265,7 +266,18 @@ export async function POST(req: NextRequest) {
         nextIndex = pending.length;
         return;
       }
-      await processPick(pending[nextIndex++]);
+      const pick = pending[nextIndex++];
+      try {
+        await processPick(pick);
+      } catch (err) {
+        // A transient vendor or persistence failure for one ticker must not
+        // prevent the rest of the cohort from receiving its daily observation.
+        // The failed ticker remains unobserved, so the next scheduled run can
+        // retry it without a special recovery path.
+        failedPicks++;
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`[followed-track] ${pick.ticker} failed: ${message}`);
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(PICK_CONCURRENCY, pending.length) }, worker));
@@ -285,6 +297,7 @@ export async function POST(req: NextRequest) {
       missedObservations,
       alreadyObserved,
       deferred,
+      failedPicks,
       councilDegraded,
       backtestAvailable,
       horizonsResolved,
@@ -301,6 +314,7 @@ export async function POST(req: NextRequest) {
       missedObservations,
       alreadyObserved,
       deferred,
+      failedPicks,
       degraded: councilDegraded,
       backtest_available: backtestAvailable,
       horizonsResolved,
