@@ -42,18 +42,41 @@ def test_batch_flag_is_read_only_in_dispatch_status():
 def test_dispatch_gate_is_read_in_batch_start_and_status_only():
     tree = ast.parse(SRC)
     reads = _environ_reads(tree, "NWF5_DISPATCH_ENABLED")
-    assert len(reads) == 2  # one dispatch read, one read-only status report
+    assert len(reads) == 3  # one dispatch read, two read-only status reports
     assert sum(any(n is read for n in ast.walk(_function(tree, name)))
-               for read in reads for name in ("_batch_start", "dispatch_status")) == 2
+               for read in reads for name in ("_batch_start", "dispatch_status")) == 3
 
 
-def test_deployed_image_enables_dispatch_and_batch_mode():
-    # Staged decision, flagged in the handoff: this image opts into dispatch. Change both together.
+def _load_with_env(monkeypatch, name, enabled):
+    import importlib.util
+    if enabled is None:
+        monkeypatch.delenv("NWF5_DISPATCH_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("NWF5_DISPATCH_ENABLED", enabled)
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / "modal_app.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_dispatch_is_opt_in_at_deploy_time(monkeypatch):
+    for value in (None, "", "0", "true"):
+        module = _load_with_env(monkeypatch, "nwf5_opt_in_off", value)
+        assert module._et_cron("0 9 * * 1-5") is None, value
+        assert module.DISPATCH_ENV["NWF5_DISPATCH_ENABLED"] == ("0" if value is None else value)
+
+
+def test_opted_in_deploy_attaches_et_crons(monkeypatch):
+    module = _load_with_env(monkeypatch, "nwf5_opt_in_on", "1")
+    cron = module._et_cron("0 9 * * 1-5").proto_message.cron
+    assert (cron.cron_string, cron.timezone) == ("0 9 * * 1-5", "America/New_York")
+
+
+def test_deployed_image_carries_the_deploy_time_environment():
     tree = ast.parse(SRC)
     assignment = next(n for n in tree.body if isinstance(n, ast.Assign)
                       and any(isinstance(t, ast.Name) and t.id == "DISPATCH_ENV" for t in n.targets))
-    values = {key.value: value.value for key, value in zip(assignment.value.keys, assignment.value.values)}
-    assert values == {"NWF5_DISPATCH_ENABLED": "1", "NEWS_BATCH_SCORING": "1"}
+    assert isinstance(assignment.value, ast.Call) and assignment.value.func.id == "_dispatch_env"
     image = next(n for n in tree.body if isinstance(n, ast.Assign)
                  and any(isinstance(t, ast.Name) and t.id == "image" for t in n.targets))
     assert any(isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "env"

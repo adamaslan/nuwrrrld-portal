@@ -39,6 +39,14 @@ WED_1300_ET = datetime(2026, 11, 18, 18, 0, tzinfo=UTC)
 WED_1700_ET = datetime(2026, 11, 18, 22, 0, tzinfo=UTC)
 
 
+def _helper_timezone(tree):
+    """The timezone the _et_cron helper hands to modal.Cron."""
+    helper = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_et_cron")
+    cron_call = next(n for n in ast.walk(helper) if isinstance(n, ast.Call)
+                     and isinstance(n.func, ast.Attribute) and n.func.attr == "Cron")
+    return next(k.value.value for k in cron_call.keywords if k.arg == "timezone")
+
+
 def _decorated_schedules():
     tree = ast.parse(MODAL_APP.read_text())
     found = {}
@@ -52,7 +60,8 @@ def _decorated_schedules():
             if "schedule" not in kws:
                 continue
             cron = kws["schedule"]
-            tz = next(k.value.value for k in cron.keywords if k.arg == "timezone")
+            assert isinstance(cron, ast.Call) and cron.func.id == "_et_cron", node.name  # opt-in helper, not a bare Cron
+            tz = _helper_timezone(tree)
             found[node.name] = {
                 "cron": cron.args[0].value,
                 "tz": tz,

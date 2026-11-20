@@ -54,12 +54,35 @@ import json
 import os
 import time
 from collections import defaultdict
+from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 
 import modal
 
 APP_NAME = "nwf5"
-DISPATCH_ENV = {"NWF5_DISPATCH_ENABLED": "1", "NEWS_BATCH_SCORING": "1"}
+
+
+def _dispatch_env(environ: Mapping[str, str]) -> dict[str, str]:
+    """Require explicit deploy-time opt-in; an unconfigured deployment stays inert."""
+    return {
+        "NWF5_DISPATCH_ENABLED": environ.get("NWF5_DISPATCH_ENABLED", "0"),
+        "NEWS_BATCH_SCORING": environ.get("NEWS_BATCH_SCORING", "0"),
+    }
+
+
+DISPATCH_ENV = _dispatch_env(os.environ)
+
+
+def _et_cron(expression: str):
+    """An America/New_York cron schedule, attached only when dispatch was opted into at deploy time.
+
+    Without the opt-in the scheduled functions are still defined but carry no schedule, so a
+    deployment made without NWF5_DISPATCH_ENABLED=1 starts nothing.
+    """
+    if DISPATCH_ENV["NWF5_DISPATCH_ENABLED"] != "1":
+        return None
+    return modal.Cron(expression, timezone="America/New_York")
+
 
 app = modal.App(APP_NAME)
 
@@ -519,15 +542,16 @@ async def _aggregate(session_arg, preview, force, batch_scoring: bool = False) -
                                               WHERE e.article_id = a.article_id AND e.scorer = $3)"""
         if batch_scoring:
             # In batch mode, count and scored rows share one snapshot; a final is only written if that
-            # same snapshot shows complete scoring. The default mode keeps its historical read path.
+            # same snapshot shows complete scoring.
             async with conn.transaction(isolation="repeatable_read", readonly=True):
                 unscored = await conn.fetchval(unscored_sql, window_start, cutoff, nc.SCORER_VERSION)
                 if nc.final_deferred_for_unscored(unscored, preview, force, batch_scoring):
                     return {"deferred": f"{unscored} unscored articles in window; final not written, a later score pass retries"}
                 rows = await conn.fetch(rows_sql, window_start, cutoff, nc.SCORER_VERSION)
         else:
-            rows = await conn.fetch(rows_sql, window_start, cutoff, nc.SCORER_VERSION)
-            unscored = await conn.fetchval(unscored_sql, window_start, cutoff, nc.SCORER_VERSION)
+            async with conn.transaction(isolation="repeatable_read", readonly=True):
+                rows = await conn.fetch(rows_sql, window_start, cutoff, nc.SCORER_VERSION)
+                unscored = await conn.fetchval(unscored_sql, window_start, cutoff, nc.SCORER_VERSION)
 
         signals = defaultdict(list)
         for r in rows:
@@ -850,6 +874,7 @@ def dispatch_status() -> dict[str, bool]:
     return {
         "dispatcher_enabled": _dispatcher_enabled(os.environ.get("NWF5_DISPATCH_ENABLED")),
         "batch_scoring_enabled": os.environ.get("NEWS_BATCH_SCORING") == "1",
+        "schedule_enabled": os.environ.get("NWF5_DISPATCH_ENABLED") == "1",
     }
 
 
@@ -905,25 +930,25 @@ async def _batch_start(slot: str) -> dict:
 BATCH_TIMEOUT_SECONDS = 3600
 
 
-@app.function(image=image, schedule=modal.Cron("0 9 * * 1-5", timezone="America/New_York"),
+@app.function(image=image, schedule=_et_cron("0 9 * * 1-5"),
               timeout=BATCH_TIMEOUT_SECONDS, retries=0, max_containers=1, scaledown_window=30)
 async def batch_0900() -> dict:
     return await _batch_start("09:00")
 
 
-@app.function(image=image, schedule=modal.Cron("0 13 * * 1-5", timezone="America/New_York"),
+@app.function(image=image, schedule=_et_cron("0 13 * * 1-5"),
               timeout=BATCH_TIMEOUT_SECONDS, retries=0, max_containers=1, scaledown_window=30)
 async def batch_1300() -> dict:
     return await _batch_start("13:00")
 
 
-@app.function(image=image, schedule=modal.Cron("0 17 * * 1-5", timezone="America/New_York"),
+@app.function(image=image, schedule=_et_cron("0 17 * * 1-5"),
               timeout=BATCH_TIMEOUT_SECONDS, retries=0, max_containers=1, scaledown_window=30)
 async def batch_1700() -> dict:
     return await _batch_start("17:00")
 
 
-@app.function(image=image, schedule=modal.Cron("0 10 * * 6", timezone="America/New_York"),
+@app.function(image=image, schedule=_et_cron("0 10 * * 6"),
               timeout=1200, retries=0, max_containers=1, scaledown_window=30)
 def weekly_accuracy_eval() -> dict:
     """Weekly metrics only; never starts market-data ingestion or snapshots."""
