@@ -15,13 +15,18 @@ Jobs (all functions of the `nwf5` app):
     news_accuracy_eval   weekly metrics + weight decision (shadow until the gate passes)
     alpaca_live_poller   IEX snapshots for the live set -> Neon live_prices + DynamoDB
 
-**Four cron schedules, no minute polling.** Three market-data batch starts run
-at 09:00, 13:00 and 17:00 America/New_York on weekdays (`batch_0900`,
-`batch_1300`, `batch_1700`). Each one checks the NYSE trading day, then runs its
-jobs in order and reports which step, if any, failed. `weekly_accuracy_eval`
-runs Saturday 10:00 and only computes metrics. The per-minute `tick` is gone;
-news_core.due_jobs() remains as the reference schedule that the tests compare
-against.
+**Four cron schedules, no minute polling, one time budget.** Three market-data
+batch starts (`batch_slot_a/b/c`) run on weekdays in America/New_York at the
+times of the deploy-time profile: "current" 09:00/13:00/17:00 (the default and
+the live schedule) or "wide" 01:00/09:00/17:00 (prepared, never selected by
+default). `weekly_accuracy_eval` runs Saturday 10:00 and only computes metrics.
+Each batch checks the NYSE trading day, then runs its steps in order under ONE
+wall-clock budget (BATCH_BUDGET_SECONDS = 2700) that covers every child, wait
+and cancel. The coordinator spawns each child with an absolute deadline, waits
+at most that step's window, and cancels the child (terminating its container)
+if it overruns; children also stop themselves at their deadline. The result
+names every step that failed, timed out, stopped at its deadline, deferred or
+never started. The per-minute `tick` is gone.
 
 **The news weight stays 0.** Nothing here changes a card score. The evaluator
 only appends rows to `confluence_news_weights`; it keeps `status='shadow'`,
@@ -59,18 +64,32 @@ from datetime import date, datetime, timedelta, timezone
 
 import modal
 
+import news_core
+from news_io import Deadline
+
 APP_NAME = "nwf5"
 
 
 def _dispatch_env(environ: Mapping[str, str]) -> dict[str, str]:
-    """Require explicit deploy-time opt-in; an unconfigured deployment stays inert."""
-    return {
+    """Require explicit deploy-time opt-in; an unconfigured deployment stays inert.
+
+    NWF5_BATCH_PROFILE picks the schedule ("current" by default, so an unconfigured deploy never moves the
+    live times). NWF5_CLOSED_DATES lists unscheduled closures the offline calendar cannot know.
+    """
+    env = {
         "NWF5_DISPATCH_ENABLED": environ.get("NWF5_DISPATCH_ENABLED", "0"),
         "NEWS_BATCH_SCORING": environ.get("NEWS_BATCH_SCORING", "0"),
+        "NWF5_BATCH_PROFILE": environ.get("NWF5_BATCH_PROFILE", news_core.DEFAULT_BATCH_PROFILE),
+        "NWF5_CLOSED_DATES": environ.get("NWF5_CLOSED_DATES", ""),
     }
+    if env["NWF5_BATCH_PROFILE"] not in news_core.BATCH_PROFILE_CRONS:
+        raise ValueError(f"unknown NWF5_BATCH_PROFILE {env['NWF5_BATCH_PROFILE']!r}")
+    news_core.closed_dates_from_env(env["NWF5_CLOSED_DATES"])  # a malformed date fails the deploy, not a batch
+    return env
 
 
 DISPATCH_ENV = _dispatch_env(os.environ)
+BATCH_PROFILE = DISPATCH_ENV["NWF5_BATCH_PROFILE"]
 
 
 def _et_cron(expression: str):
@@ -127,10 +146,14 @@ DYNAMO_TABLES = {
 
 NEWS_STREAM = "alpaca_news"
 INGEST_LOCK_TTL_SECONDS = 240
-INGEST_MAX_PAGES = 8
-INGEST_MAX_ARTICLES = 150
+# Sized for three runs a day, not one every two minutes. The design doc puts arrivals at about 1-3k articles
+# a day (docs/fin-api-and-4th-aws-modal-pipeline.md §5); at 150 a run three runs would take 450 a day, and
+# ingest reads oldest-first from a cursor, so the backlog would grow without bound. 3 x 1200 covers the top
+# of that range. Each page is checked against the deadline, so a slow vendor cannot stretch the run.
+INGEST_MAX_PAGES = 30   # x NEWS_PAGE_LIMIT (50) = 1500 raw articles
+INGEST_MAX_ARTICLES = 1200
 INGEST_DEFAULT_LOOKBACK_HOURS = 6
-SCORE_BACKLOG_LIMIT = 400
+SCORE_BACKLOG_LIMIT = 800  # about a day of universe-matched articles (~800); a weekend's backlog clears over a few batches
 SCORE_BATCH = 16
 FINBERT_MODEL_ID = "ProsusAI/finbert"
 FINBERT_MAX_CHARS_SUMMARY = 300
@@ -143,9 +166,57 @@ LABEL_BENCHMARK = "SPY"
 ACCURACY_WINDOWS = (60, 250)
 VOLUME_Z_BUCKETS = (("<1", None, 1.0), ("1-2", 1.0, 2.0), (">=2", 2.0, None))
 
+# ── One wall-clock budget for the whole chain (coordinator, every child, every wait) ─────────────────
+BATCH_BUDGET_SECONDS = 2700           # owner limit per batch
+BATCH_CANCEL_RESERVE_SECONDS = 90     # held back so cancellation lands before the platform timeout
+BATCH_STARTUP_ALLOWANCE_SECONDS = 30  # queue and cold start that happen before the coordinator runs
+CHILD_EXIT_MARGIN_SECONDS = 10        # a child's own deadline precedes the coordinator's cancel by this
+CANCEL_WAIT_SECONDS = 20              # how long the coordinator waits for a cancel request to be acknowledged
+WEEKLY_EVAL_BUDGET_SECONDS = 420
+# Per-step caps in seconds: a step gets its cap or the time left in the batch, whichever is smaller. They
+# sit far below 2700 on purpose, so the CEILING (every step running to its cap) stays inside the monthly
+# budget: see cost_model_nwf5.py and tests/test_cost_ceiling.py. Raise them together with the model.
+STEP_CAPS = {"ingest": 120, "score": 300, "corroborate": 90, "price_snapshot": 90, "recover_prev_final": 90,
+             "preview_aggregate": 90, "final_aggregate": 90, "label": 90, "evaluation": 300}
+STEP_MIN_START_SECONDS = 20
+CHILD_STATIC_MARGIN_SECONDS = 30      # platform timeout = cap + margin: the last resort for an orphaned child
+
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _dl(deadline) -> dict:
+    """Keyword for a news_io call: the deadline when one is set, nothing for an unbounded manual run."""
+    return {} if deadline.epoch is None else {"deadline": deadline}
+
+
+async def _connect(io, deadline):
+    return await (io.connect() if deadline.epoch is None else io.connect(deadline))
+
+
+def _deadline_summary(stage: str, **extra) -> dict:
+    """What a child returns when its deadline passed: honest, and nothing is claimed beyond `extra`."""
+    return {"deadline_exceeded": True, "stage": stage, **extra}
+
+
+async def _bounded(job, deadline_epoch, name: str) -> dict:
+    """Run a child coroutine under its absolute deadline.
+
+    Cancelling the coroutine is the hard stop for async waits (DB, gather). Blocking calls cannot be
+    cancelled this way, so each of them carries its own bounded timeout, and the coordinator's
+    terminate-containers cancel is the last backstop.
+    """
+    if deadline_epoch is None:
+        return await job
+    remaining = deadline_epoch - time.time()
+    if remaining <= 0:
+        job.close()
+        return _deadline_summary("not_started", job=name)
+    try:
+        return await asyncio.wait_for(job, timeout=remaining)
+    except asyncio.TimeoutError:
+        return _deadline_summary("cancelled_at_deadline", job=name)
 
 
 def _dispatcher_enabled(value: str | None) -> bool:
@@ -213,21 +284,23 @@ def smoke() -> dict:
 # ── news_ingest ──────────────────────────────────────────────────────────────
 
 
-@app.function(image=image, secrets=[market_secret, db_secret, aws_secret], timeout=300)
-def news_ingest(batch_scoring: bool = False) -> dict:
+@app.function(image=image, secrets=[market_secret, db_secret, aws_secret], scaledown_window=5,
+              timeout=STEP_CAPS["ingest"] + CHILD_STATIC_MARGIN_SECONDS)
+def news_ingest(batch_scoring: bool = False, deadline_epoch: float | None = None) -> dict:
     """Alpaca news since the cursor -> Neon. Idempotent: Neon ON CONFLICT plus the nwf_seen pre-filter."""
-    return asyncio.run(_ingest(batch_scoring))
+    return asyncio.run(_bounded(_ingest(batch_scoring, deadline_epoch), deadline_epoch, "ingest"))
 
 
-async def _ingest(batch_scoring: bool = False) -> dict:
+async def _ingest(batch_scoring: bool = False, deadline_epoch: float | None = None) -> dict:
     import news_core as nc
     import news_io as io
 
+    deadline = Deadline(deadline_epoch)
     store = io.DynamoStore()
     owner = store.acquire_lock("news_ingest", INGEST_LOCK_TTL_SECONDS)
     if owner is None:
         return {"skipped": "another news_ingest run holds the lock"}
-    conn = await io.connect()
+    conn = await _connect(io, deadline)
     try:
         universe = await io.load_universe(conn)
         by_normalized = {io.normalize_from_alpaca(t): t for t in universe}
@@ -239,8 +312,10 @@ async def _ingest(batch_scoring: bool = False) -> dict:
         budget_stopped = False
         pages = 0
         for _ in range(INGEST_MAX_PAGES):
+            if deadline.expired():  # nothing is written and the cursor does not move: the next run refetches
+                return _deadline_summary("fetch", pages=pages, new=0)
             try:
-                page, token = io.fetch_news_page(store, cursor, token)
+                page, token = io.fetch_news_page(store, cursor, token, **_dl(deadline))
             except io.AlpacaBudgetExhausted:
                 budget_stopped = True
                 break
@@ -256,8 +331,12 @@ async def _ingest(batch_scoring: bool = False) -> dict:
             if tickers:
                 matched.append((article, tickers))
 
-        seen = store.seen_many([f"alpaca#{a['id']}" for a, _ in matched])
+        if deadline.expired():
+            return _deadline_summary("filter", pages=pages, new=0)
+        seen = store.seen_many([f"alpaca#{a['id']}" for a, _ in matched], **_dl(deadline))
         fresh = [(a, t) for a, t in matched if f"alpaca#{a['id']}" not in seen]
+        if deadline.expired():
+            return _deadline_summary("filter", pages=pages, new=0)
 
         article_rows, symbol_rows, new_ids = [], [], []
         if fresh:
@@ -332,19 +411,20 @@ async def _load_story_refs(conn, tickers, since):
 
 @app.function(
     image=ml_image, secrets=[db_secret], volumes={"/models": models_volume},
-    cpu=2.0, memory=3072, timeout=900,
+    cpu=2.0, memory=3072, scaledown_window=5, timeout=STEP_CAPS["score"] + CHILD_STATIC_MARGIN_SECONDS,
 )
-def news_score_articles(article_ids: list[int] | None = None, finalize_batch: bool = False) -> dict:
+def news_score_articles(article_ids: list[int] | None = None, finalize_batch: bool = False,
+                        deadline_epoch: float | None = None) -> dict:
     """Lexicon + FinBERT -> ensemble_v1 per article. The LLM scorer (llm_v1) is OFF by decision.
 
     Fails closed: if FinBERT can't run, nothing is written and the articles stay
     unscored (and are counted as unscored by news_aggregate) rather than being
-    scored by the lexicon alone.
+    scored by the lexicon alone. At the deadline it writes only the articles FinBERT finished.
     """
-    return asyncio.run(_score(article_ids, finalize_batch))
+    return asyncio.run(_bounded(_score(article_ids, finalize_batch, deadline_epoch), deadline_epoch, "score"))
 
 
-def _finbert_outputs(texts):
+def _finbert_outputs(texts, deadline=None):
     import torch
     from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
@@ -356,6 +436,8 @@ def _finbert_outputs(texts):
     labels = {i: name.lower() for i, name in model.config.id2label.items()}
     outputs = []
     for start in range(0, len(texts), SCORE_BATCH):
+        if deadline is not None and deadline.expired():
+            break  # a thread cannot be cancelled: stop between chunks and return what is finished
         batch = texts[start : start + SCORE_BATCH]
         encoded = tokenizer(batch, padding=True, truncation=True, max_length=128, return_tensors="pt")
         with torch.no_grad():
@@ -363,18 +445,20 @@ def _finbert_outputs(texts):
         for row in probabilities:
             p = {labels[i]: float(row[i]) for i in range(len(labels))}
             outputs.append(nc.finbert_output(p["positive"], p["negative"], p["neutral"]))
-    try:
-        models_volume.commit()
-    except Exception as error:  # noqa: BLE001 - caching the weights is best effort
-        print(f"WARNING: could not commit FinBERT weights to the Volume: {type(error).__name__}")
+    if deadline is None or not deadline.expired():
+        try:
+            models_volume.commit()
+        except Exception as error:  # noqa: BLE001 - caching the weights is best effort
+            print(f"WARNING: could not commit FinBERT weights to the Volume: {type(error).__name__}")
     return outputs
 
 
-async def _score(article_ids, finalize_batch: bool = False) -> dict:
+async def _score(article_ids, finalize_batch: bool = False, deadline_epoch: float | None = None) -> dict:
     import news_core as nc
     import news_io as io
 
-    conn = await io.connect()
+    deadline = Deadline(deadline_epoch)
+    conn = await _connect(io, deadline)
     try:
         if article_ids:
             rows = await conn.fetch(
@@ -392,7 +476,14 @@ async def _score(article_ids, finalize_batch: bool = False) -> dict:
 
         lexicon = [nc.lexicon_score(r["headline"], r["summary"]) for r in rows]
         texts = [f"{r['headline']}. {(r['summary'] or '')[:FINBERT_MAX_CHARS_SUMMARY]}".strip() for r in rows]
-        finbert = await asyncio.to_thread(_finbert_outputs, texts)  # blocking torch + Volume commit
+        if deadline.expired():
+            return _deadline_summary("before_inference", scored=0, unscored_remaining=len(rows))
+        if deadline.epoch is None:
+            finbert = await asyncio.to_thread(_finbert_outputs, texts)  # blocking torch + Volume commit
+        else:
+            finbert = await asyncio.to_thread(_finbert_outputs, texts, deadline)
+        if not finbert:
+            return _deadline_summary("inference", scored=0, unscored_remaining=len(rows))
 
         score_rows = []
         for row, lex, fin in zip(rows, lexicon, finbert):
@@ -407,8 +498,11 @@ async def _score(article_ids, finalize_batch: bool = False) -> dict:
                VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (article_id, scorer) DO NOTHING""",
             score_rows,
         )
-        summary = {"scored": len(rows), "llm": "disabled"}
-        await io.log_run(conn, "news-score", "ok", summary, items_total=len(rows))
+        done = len(finbert)  # zip() above wrote only the articles FinBERT finished
+        summary = {"scored": done, "llm": "disabled"}
+        if done < len(rows):
+            summary.update(deadline_exceeded=True, stage="inference", unscored_remaining=len(rows) - done)
+        await io.log_run(conn, "news-score", "degraded" if done < len(rows) else "ok", summary, items_total=done)
         if finalize_batch:
             summary["final_aggregate_dispatched"] = await _maybe_finalize_batch_aggregate(conn, nc)
         return summary
@@ -439,17 +533,19 @@ async def _maybe_finalize_batch_aggregate(conn, nc) -> bool:
 # ── news_corroborate ─────────────────────────────────────────────────────────
 
 
-@app.function(image=image, secrets=[db_secret, aws_secret, finnhub_secret], timeout=300)
-def news_corroborate() -> dict:
+@app.function(image=image, secrets=[db_secret, aws_secret, finnhub_secret], scaledown_window=5,
+              timeout=STEP_CAPS["corroborate"] + CHILD_STATIC_MARGIN_SECONDS)
+def news_corroborate(deadline_epoch: float | None = None) -> dict:
     """Mark Alpaca stories that Finnhub /company-news also carries, for the 20 busiest tickers."""
-    return asyncio.run(_corroborate())
+    return asyncio.run(_bounded(_corroborate(deadline_epoch), deadline_epoch, "corroborate"))
 
 
-async def _corroborate() -> dict:
+async def _corroborate(deadline_epoch: float | None = None) -> dict:
     import news_core as nc
     import news_io as io
 
-    conn = await io.connect()
+    deadline = Deadline(deadline_epoch)
+    conn = await _connect(io, deadline)
     try:
         if not os.environ.get("FINNHUB_API_KEY"):
             summary = {"error": "FINNHUB_API_KEY missing from the environment", "corroborated": 0}
@@ -464,16 +560,23 @@ async def _corroborate() -> dict:
         today = _utcnow().date()
         marked: set[int] = set()
         error = None
+        checked = 0
+        deadline_hit = False
         for record in top:
+            if deadline.expired():
+                deadline_hit = True
+                break
             ticker = record["ticker"]
             try:
                 finnhub_items = io.fetch_finnhub_company_news(
-                    io.normalize_to_alpaca(ticker), (today - timedelta(days=1)).isoformat(), today.isoformat())
+                    io.normalize_to_alpaca(ticker), (today - timedelta(days=1)).isoformat(), today.isoformat(),
+                    **_dl(deadline))
             except io.VendorUnavailable as exc:
                 error = str(exc)
                 break
             finally:
-                time.sleep(io.FINNHUB_MIN_INTERVAL_SECONDS)
+                deadline.sleep(io.FINNHUB_MIN_INTERVAL_SECONDS)  # pacing never outlives the deadline
+            checked += 1
             local = await conn.fetch(
                 """SELECT a.article_id, a.headline, a.simhash FROM news_articles a
                     JOIN news_article_symbols s USING (article_id)
@@ -490,7 +593,10 @@ async def _corroborate() -> dict:
         if marked:
             await conn.execute("UPDATE news_articles SET corroborated = true WHERE article_id = ANY($1)", sorted(marked))
         summary = {"tickers": len(top), "corroborated": len(marked), "error": error}
-        await io.log_run(conn, "news-corroborate", "degraded" if error else "ok", summary, items_total=len(top))
+        if deadline_hit:
+            summary.update(deadline_exceeded=True, stage="company_news", tickers_checked=checked)
+        await io.log_run(conn, "news-corroborate", "degraded" if (error or deadline_hit) else "ok", summary,
+                         items_total=len(top))
         return summary
     finally:
         await conn.close()
@@ -499,24 +605,31 @@ async def _corroborate() -> dict:
 # ── news_aggregate ───────────────────────────────────────────────────────────
 
 
-@app.function(image=image, secrets=[market_secret, db_secret, aws_secret], timeout=600)
+@app.function(image=image, secrets=[market_secret, db_secret, aws_secret], scaledown_window=5,
+              timeout=max(STEP_CAPS["preview_aggregate"], STEP_CAPS["final_aggregate"],
+                          STEP_CAPS["recover_prev_final"]) + CHILD_STATIC_MARGIN_SECONDS)
 def news_aggregate(session: str | None = None, preview: bool = False, force: bool = False,
-                   batch_scoring: bool = False) -> dict:
-    """Per-ticker news_score for one session (§6.4). `preview` is the 09:20 pre-open look: its rows are
-    flagged and replaced by the 16:05 final; the labeler ignores them."""
-    return asyncio.run(_aggregate(session, preview, force, batch_scoring))
+                   batch_scoring: bool = False, deadline_epoch: float | None = None) -> dict:
+    """Per-ticker news_score for one session (§6.4). `preview` is the pre-open look: its rows are
+    flagged and replaced by the final; the labeler ignores them."""
+    return asyncio.run(_bounded(_aggregate(session, preview, force, batch_scoring, deadline_epoch),
+                                deadline_epoch, "aggregate"))
 
 
-async def _aggregate(session_arg, preview, force, batch_scoring: bool = False) -> dict:
+async def _aggregate(session_arg, preview, force, batch_scoring: bool = False,
+                     deadline_epoch: float | None = None) -> dict:
     import news_core as nc
     import news_io as io
 
+    deadline = Deadline(deadline_epoch)
     store = io.DynamoStore()
-    conn = await io.connect()
+    conn = await _connect(io, deadline)
     try:
         now = _utcnow()
         session = date.fromisoformat(session_arg) if session_arg else now.astimezone(nc.NEW_YORK).date()
-        if not session_arg and not io.is_trading_day(store, session):
+        if deadline.expired():
+            return _deadline_summary("before_read", session=str(session))
+        if not session_arg and not io.is_trading_day(store, session, **_dl(deadline)):
             return {"skipped": f"{session} is not a trading day"}
         if not preview and not force:
             done = await conn.fetchval(
@@ -540,18 +653,33 @@ async def _aggregate(session_arg, preview, force, batch_scoring: bool = False) -
                             WHERE a.created_at > $1 AND a.created_at <= $2
                               AND NOT EXISTS (SELECT 1 FROM news_article_scores e
                                               WHERE e.article_id = a.article_id AND e.scorer = $3)"""
+        unscored_by_ticker_sql = """SELECT s.ticker, COUNT(DISTINCT a.article_id) AS n FROM news_articles a
+                                      JOIN news_article_symbols s USING (article_id)
+                                     WHERE a.created_at > $1 AND a.created_at <= $2
+                                       AND NOT EXISTS (SELECT 1 FROM news_article_scores e
+                                                       WHERE e.article_id = a.article_id AND e.scorer = $3)
+                                     GROUP BY s.ticker"""
+        per_ticker_unscored: dict = {}
         if batch_scoring:
             # In batch mode, count and scored rows share one snapshot; a final is only written if that
             # same snapshot shows complete scoring.
             async with conn.transaction(isolation="repeatable_read", readonly=True):
                 unscored = await conn.fetchval(unscored_sql, window_start, cutoff, nc.SCORER_VERSION)
                 if nc.final_deferred_for_unscored(unscored, preview, force, batch_scoring):
-                    return {"deferred": f"{unscored} unscored articles in window; final not written, a later score pass retries"}
+                    return {"deferred": f"{unscored} unscored articles in window; final not written, a later batch retries"}
                 rows = await conn.fetch(rows_sql, window_start, cutoff, nc.SCORER_VERSION)
+                if unscored:
+                    per_ticker_unscored = {r["ticker"]: r["n"] for r in await conn.fetch(
+                        unscored_by_ticker_sql, window_start, cutoff, nc.SCORER_VERSION)}
         else:
             async with conn.transaction(isolation="repeatable_read", readonly=True):
                 rows = await conn.fetch(rows_sql, window_start, cutoff, nc.SCORER_VERSION)
                 unscored = await conn.fetchval(unscored_sql, window_start, cutoff, nc.SCORER_VERSION)
+                if unscored:
+                    per_ticker_unscored = {r["ticker"]: r["n"] for r in await conn.fetch(
+                        unscored_by_ticker_sql, window_start, cutoff, nc.SCORER_VERSION)}
+        if deadline.expired():
+            return _deadline_summary("before_write", session=str(session))
 
         signals = defaultdict(list)
         for r in rows:
@@ -568,6 +696,8 @@ async def _aggregate(session_arg, preview, force, batch_scoring: bool = False) -
             components = dict(result.components)
             if preview:
                 components["preview"] = True
+            if per_ticker_unscored.get(ticker):
+                components["unscored_articles"] = per_ticker_unscored[ticker]  # this row is built without them
             upserts.append((ticker, session, nc.SCORER_VERSION, cutoff, result.news_score, result.news_state,
                             result.n_articles, result.n_stories, z, result.top_event, result.top_article_id,
                             json.dumps(components), preview))
@@ -584,8 +714,10 @@ async def _aggregate(session_arg, preview, force, batch_scoring: bool = False) -
                WHERE $13::boolean = false
                   OR COALESCE(news_ticker_scores.components->>'preview', 'false') = 'true'""",
             upserts)
+        with_news = sum(1 for ticker in universe if signals.get(ticker))
         summary = {"session": str(session), "preview": preview, "tickers": len(upserts), "scored": filled,
-                   "unscored_articles_in_window": unscored}
+                   "unscored_articles_in_window": unscored, "tickers_with_news": with_news,
+                   "tickers_absent": len(upserts) - with_news, "tickers_incomplete": len(per_ticker_unscored)}
         status = "degraded" if unscored else "ok"
         await io.log_run(conn, "news-aggregate", status, summary, items_total=len(upserts),
                          coverage={"expected": len(upserts), "filled": filled}, session=str(session))
@@ -621,24 +753,39 @@ async def _story_history(conn, cutoff):
 # ── news_label_outcomes ──────────────────────────────────────────────────────
 
 
-@app.function(image=image, secrets=[db_secret], timeout=900)
-def news_label_outcomes() -> dict:
-    """Join matured scores to SIP daily-bar forward returns (§7.1). Only labels where D and D+h bars exist."""
-    return asyncio.run(_label())
+@app.function(image=image, secrets=[db_secret], scaledown_window=5,
+              timeout=STEP_CAPS["label"] + CHILD_STATIC_MARGIN_SECONDS)
+def news_label_outcomes(deadline_epoch: float | None = None) -> dict:
+    """Join matured scores to SIP daily-bar forward returns (§7.1). Only labels where D and D+h bars exist
+    and each bar was fetched after its session had settled (news_core.bar_is_final)."""
+    return asyncio.run(_bounded(_label(deadline_epoch), deadline_epoch, "label"))
 
 
-async def _label() -> dict:
+async def _label(deadline_epoch: float | None = None) -> dict:
     import news_core as nc
     import news_io as io
 
-    conn = await io.connect()
+    deadline = Deadline(deadline_epoch)
+    conn = await _connect(io, deadline)
     try:
-        sessions = [r["bar_date"] for r in await conn.fetch(
-            "SELECT bar_date FROM daily_bars WHERE ticker = $1 AND feed = 'sip' ORDER BY bar_date", LABEL_BENCHMARK)]
+        # A label is written once (ON CONFLICT DO NOTHING), so only bars fetched after their session had
+        # settled may feed one. A bar fetched too early is excluded and counted, never used.
+        not_final = 0
+        sessions = []
+        for r in await conn.fetch(
+                "SELECT bar_date, fetched_at FROM daily_bars WHERE ticker = $1 AND feed = 'sip' ORDER BY bar_date",
+                LABEL_BENCHMARK):
+            if nc.bar_is_final(r["bar_date"], r["fetched_at"]):
+                sessions.append(r["bar_date"])
+            else:
+                not_final += 1
         if not sessions:
-            summary = {"labeled": 0, "error": f"no {LABEL_BENCHMARK} SIP bars in daily_bars; nothing can be labeled"}
+            summary = {"labeled": 0, "bars_not_final": not_final,
+                       "error": f"no final {LABEL_BENCHMARK} SIP bars in daily_bars; nothing can be labeled"}
             await io.log_run(conn, "news-label", "fail", summary)
             return summary
+        if deadline.expired():
+            return _deadline_summary("before_labeling", labeled=0)
         pending = await conn.fetch(
             """SELECT t.ticker, t.session_date, t.scorer_version, t.news_score, h.h AS horizon
                  FROM news_ticker_scores t CROSS JOIN (VALUES (1), (5), (20)) AS h(h)
@@ -652,9 +799,13 @@ async def _label() -> dict:
         first = min(r["session_date"] for r in pending)
         closes = defaultdict(dict)
         for r in await conn.fetch(
-            "SELECT ticker, bar_date, close FROM daily_bars WHERE feed = 'sip' AND ticker = ANY($1) AND bar_date >= $2",
+            """SELECT ticker, bar_date, close, fetched_at FROM daily_bars
+                WHERE feed = 'sip' AND ticker = ANY($1) AND bar_date >= $2""",
             tickers, first):
-            closes[r["ticker"]][r["bar_date"]] = r["close"]
+            if nc.bar_is_final(r["bar_date"], r["fetched_at"]):
+                closes[r["ticker"]][r["bar_date"]] = r["close"]
+            else:
+                not_final += 1
 
         out, immature, no_bars = [], 0, 0
         for r in pending:
@@ -673,7 +824,8 @@ async def _label() -> dict:
                 """INSERT INTO news_score_outcomes (ticker, session_date, scorer_version, horizon_days, ret,
                                                     benchmark, abn_ret, hit)
                    VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING""", out)
-        summary = {"labeled": len(out), "immature": immature, "no_sip_bars": no_bars, "benchmark": LABEL_BENCHMARK}
+        summary = {"labeled": len(out), "immature": immature, "no_sip_bars": no_bars, "benchmark": LABEL_BENCHMARK,
+                   "bars_not_final": not_final}
         await io.log_run(conn, "news-label", "degraded" if no_bars else "ok", summary, items_total=len(pending))
         return summary
     finally:
@@ -683,10 +835,11 @@ async def _label() -> dict:
 # ── news_accuracy_eval ───────────────────────────────────────────────────────
 
 
-@app.function(image=image, secrets=[db_secret], timeout=900)
-def news_accuracy_eval(force: bool = False) -> dict:
+@app.function(image=image, secrets=[db_secret], scaledown_window=5,
+              timeout=STEP_CAPS["evaluation"] + CHILD_STATIC_MARGIN_SECONDS)
+def news_accuracy_eval(force: bool = False, deadline_epoch: float | None = None) -> dict:
     """Weekly metrics (§7.2) and the weight decision (§8.3). Appends only; never touches a card."""
-    return asyncio.run(_evaluate(force))
+    return asyncio.run(_bounded(_evaluate(force, deadline_epoch), deadline_epoch, "evaluation"))
 
 
 def _volume_bucket(z):
@@ -698,11 +851,12 @@ def _volume_bucket(z):
     return None
 
 
-async def _evaluate(force) -> dict:
+async def _evaluate(force, deadline_epoch: float | None = None) -> dict:
     import news_core as nc
     import news_io as io
 
-    conn = await io.connect()
+    deadline = Deadline(deadline_epoch)
+    conn = await _connect(io, deadline)
     try:
         now = _utcnow()
         today = now.astimezone(nc.NEW_YORK).date()
@@ -811,17 +965,19 @@ async def _decide_weight(conn, now, gate_source) -> dict:
 # ── alpaca_live_poller ───────────────────────────────────────────────────────
 
 
-@app.function(image=image, secrets=[market_secret, db_secret, aws_secret], timeout=90)
-def alpaca_live_poller() -> dict:
+@app.function(image=image, secrets=[market_secret, db_secret, aws_secret], scaledown_window=5,
+              timeout=STEP_CAPS["price_snapshot"] + CHILD_STATIC_MARGIN_SECONDS)
+def alpaca_live_poller(deadline_epoch: float | None = None) -> dict:
     """IEX snapshots for the live set; changed tickers only -> Neon live_prices, mirrored to DynamoDB."""
-    return asyncio.run(_poll())
+    return asyncio.run(_bounded(_poll(deadline_epoch), deadline_epoch, "price_snapshot"))
 
 
-async def _poll() -> dict:
+async def _poll(deadline_epoch: float | None = None) -> dict:
     import news_io as io
 
+    deadline = Deadline(deadline_epoch)
     store = io.DynamoStore()
-    conn = await io.connect()
+    conn = await _connect(io, deadline)
     try:
         live_set = [r["ticker"] for r in await conn.fetch(
             """SELECT ticker FROM (
@@ -834,9 +990,13 @@ async def _poll() -> dict:
             return {"skipped": "empty live set"}
         snapshots: dict[str, dict] = {}
         budget_stopped = False
+        deadline_hit = False
         for batch in io.chunked(live_set, io.SNAPSHOT_BATCH):
+            if deadline.expired():
+                deadline_hit = True
+                break
             try:
-                snapshots.update(io.fetch_snapshots(store, list(batch)))
+                snapshots.update(io.fetch_snapshots(store, list(batch), **_dl(deadline)))
             except io.AlpacaBudgetExhausted:
                 budget_stopped = True  # the poller skips a minute rather than queueing
                 break
@@ -858,9 +1018,13 @@ async def _poll() -> dict:
                    WHERE EXCLUDED.traded_at >= live_prices.traded_at""",  # never overwrite a newer tick (other feeders write here)
                 [(t, p, v, ts) for t, (p, v, ts) in changed.items()])
         written, deferred = store.put_live_prices(
-            {t: (p, io.iso_utc(ts)) for t, (p, _v, ts) in changed.items()}, LIVE_POLLER_WRITE_DEADLINE_SECONDS)
-        return {"live_set": len(live_set), "snapshots": len(snapshots), "changed": len(changed),
-                "dynamo_written": written, "dynamo_deferred": deferred, "budget_exhausted": budget_stopped}
+            {t: (p, io.iso_utc(ts)) for t, (p, _v, ts) in changed.items()},
+            min(LIVE_POLLER_WRITE_DEADLINE_SECONDS, max(deadline.remaining(), 0.0)))  # pacing stops at the deadline
+        summary = {"live_set": len(live_set), "snapshots": len(snapshots), "changed": len(changed),
+                   "dynamo_written": written, "dynamo_deferred": deferred, "budget_exhausted": budget_stopped}
+        if deadline_hit or deferred and deadline.expired():
+            summary.update(deadline_exceeded=True, stage="snapshots" if deadline_hit else "dynamo_mirror")
+        return summary
     finally:
         await conn.close()
 
@@ -869,90 +1033,218 @@ async def _poll() -> dict:
 
 
 @app.function(image=image, timeout=30)
-def dispatch_status() -> dict[str, bool]:
+def dispatch_status() -> dict:
     """Report deployed dispatcher flags without contacting providers or databases."""
     return {
         "dispatcher_enabled": _dispatcher_enabled(os.environ.get("NWF5_DISPATCH_ENABLED")),
         "batch_scoring_enabled": os.environ.get("NEWS_BATCH_SCORING") == "1",
         "schedule_enabled": os.environ.get("NWF5_DISPATCH_ENABLED") == "1",
+        "batch_profile": os.environ.get("NWF5_BATCH_PROFILE", news_core.DEFAULT_BATCH_PROFILE),
+        "batch_budget_seconds": BATCH_BUDGET_SECONDS,
     }
 
 
-def _batch_plan(slot: str) -> list:
-    """Ordered (name, start) steps for one ET batch slot.
+def _previous_session_iso() -> str:
+    closed = news_core.closed_dates_from_env(os.environ.get("NWF5_CLOSED_DATES"))
+    today = _utcnow().astimezone(news_core.NEW_YORK).date()
+    return news_core.previous_trading_day(today, closed).isoformat()
 
-    Each start is a lambda, so the job name resolves when the step runs. Order matters: scoring
-    must see this run's ingest, corroboration follows scoring, and the final follows the score.
+
+def _launchers() -> dict:
+    """Step name -> start(child_deadline_epoch), which spawns the child and returns its FunctionCall.
+
+    Each child is spawned, not awaited with .remote(), so the coordinator holds a handle it can cancel.
+    Names resolve when called, which is how the tests substitute fakes.
     """
-    intake = [
-        ("ingest", lambda: news_ingest.remote.aio(True)),
-        ("score", lambda: news_score_articles.remote.aio(None, False)),
-        ("corroborate", lambda: news_corroborate.remote.aio()),
-        ("price_snapshot", lambda: alpaca_live_poller.remote.aio()),
-    ]
-    if slot == "09:00":
-        return intake + [("preview_aggregate", lambda: news_aggregate.remote.aio(None, True, False, True))]
-    if slot == "13:00":
-        return intake
-    if slot == "17:00":
-        # The final is the only final writer in batch mode: score runs with finalize_batch False,
-        # so no second final is spawned. A final deferred for unscored articles is reported as such.
-        return intake + [
-            ("final_aggregate", lambda: news_aggregate.remote.aio(None, False, False, True)),
-            ("label", lambda: news_label_outcomes.remote.aio()),
-        ]
-    raise ValueError(f"unknown batch slot {slot!r}")
+    return {
+        "ingest": lambda d: news_ingest.spawn.aio(True, d),
+        "score": lambda d: news_score_articles.spawn.aio(None, False, d),
+        "corroborate": lambda d: news_corroborate.spawn.aio(d),
+        "price_snapshot": lambda d: alpaca_live_poller.spawn.aio(d),
+        # Recovery for a final that was deferred (unscored articles) or never ran: the same aggregate job,
+        # for the previous session. It no-ops ("final already exists") when nothing is missing.
+        "recover_prev_final": lambda d: news_aggregate.spawn.aio(_previous_session_iso(), False, False, True, d),
+        "preview_aggregate": lambda d: news_aggregate.spawn.aio(None, True, False, True, d),
+        # The only final writer in batch mode: score runs with finalize_batch False, so no second final is spawned.
+        "final_aggregate": lambda d: news_aggregate.spawn.aio(None, False, False, True, d),
+        "label": lambda d: news_label_outcomes.spawn.aio(d),
+        "evaluation": lambda d: news_accuracy_eval.spawn.aio(False, d),
+    }
 
 
-async def _batch_start(slot: str) -> dict:
-    """Run one ET batch slot: trading-day gate, then its steps in order.
+def _profile_cron(role: str) -> str:
+    return news_core.BATCH_PROFILE_CRONS[BATCH_PROFILE][role]
 
-    Stops at the first failed step and names it, so a partial slot is never reported as complete.
-    A non-trading day starts nothing. Years with no holiday rule raise, which fails the slot closed.
+
+def _batch_plan(role: str, profile: str | None = None) -> list:
+    """Ordered (name, start) steps for one slot role of the selected schedule profile."""
+    try:
+        names = news_core.BATCH_PROFILE_STEPS[profile or BATCH_PROFILE][role]
+    except KeyError:
+        raise ValueError(f"unknown batch slot {role!r} for profile {profile or BATCH_PROFILE!r}") from None
+    launchers = _launchers()
+    return [(name, launchers[name]) for name in names]
+
+
+async def _cancel_call(call) -> str:
+    """Ask Modal to cancel a child and terminate its container. Reports what was requested, not what happened."""
+    try:
+        await asyncio.wait_for(call.cancel.aio(terminate_containers=True), timeout=CANCEL_WAIT_SECONDS)
+        return "requested"
+    except Exception as exc:  # noqa: BLE001 - reporting, not handling
+        return f"failed:{type(exc).__name__}"
+
+
+# The count each step exists to produce. Zero means the step ran and produced nothing.
+_OUTPUT_COUNT = {"ingest": "fetched", "score": "scored", "corroborate": "tickers", "price_snapshot": "snapshots",
+                 "recover_prev_final": "tickers", "preview_aggregate": "tickers", "final_aggregate": "tickers",
+                 "label": "labeled", "evaluation": "accuracy_rows"}
+
+
+def _outcome(name: str, result) -> tuple:
+    """(status, reason) for a child's returned summary. Only a step that did its work completely is "ok".
+
+    Empty, skipped, partial, deferred, deadline-stopped and error-reporting summaries are each reported as
+    themselves. Reasons are fixed strings, never copied provider text. The one skip counted as success is the
+    recovery step finding the previous final already present: that is the state it exists to verify.
+    """
+    if not isinstance(result, dict) or not result:
+        return "empty", "child returned nothing"
+    if result.get("deadline_exceeded"):
+        return "deadline", str(result.get("stage"))
+    if "deferred" in result:
+        return "deferred", "final withheld while articles in its window are unscored"
+    if result.get("error"):
+        return "failed", "child reported an error"
+    skipped = result.get("skipped")
+    if skipped:
+        if name == "recover_prev_final" and "already exists" in str(skipped):
+            return "ok", "previous final already present"
+        return "skipped", str(skipped)
+    if result.get("budget_exhausted") or result.get("more_pending"):
+        return "partial", "vendor budget exhausted or more articles pending"
+    if result.get("dynamo_deferred"):
+        return "partial", "live-price mirror writes deferred"
+    if result.get("unscored_articles_in_window") or result.get("tickers_incomplete"):
+        return "partial", "rows built without the unscored articles"
+    if result.get("no_sip_bars") or result.get("bars_not_final"):
+        return "partial", "some bars missing or not yet final"
+    if result.get(_OUTPUT_COUNT.get(name, ""), 1) == 0:
+        return "empty", "step produced nothing"
+    return "ok", None
+
+
+def _classify(name: str, result, seconds: float) -> dict:
+    status, reason = _outcome(name, result)
+    entry = {"name": name, "status": status, "seconds": round(seconds, 1), "result": result}
+    if reason:
+        entry["reason"] = reason
+    return entry
+
+
+async def _run_child(name: str, launch, window: float) -> dict:
+    """Run one child for at most `window` seconds; whatever happens, it is finished or cancelled on return."""
+    started = time.time()
+    child_deadline = started + window - CHILD_EXIT_MARGIN_SECONDS  # the child stops itself before we cancel it
+    call = None
+    waiter = None
+    try:
+        call = await launch(child_deadline)
+        waiter = asyncio.ensure_future(call.get.aio())
+        done, _ = await asyncio.wait({waiter}, timeout=window)
+        if waiter in done:
+            try:
+                result = waiter.result()
+            except Exception as exc:  # the exception type only; error text can carry provider detail
+                return {"name": name, "status": "failed", "seconds": round(time.time() - started, 1),
+                        "error": type(exc).__name__}
+            return _classify(name, result, time.time() - started)
+        waiter.cancel()
+        await asyncio.gather(waiter, return_exceptions=True)
+        cancel = await _cancel_call(call)
+        return {"name": name, "status": "timeout", "seconds": round(time.time() - started, 1), "cancel": cancel}
+    except asyncio.CancelledError:
+        # The coordinator itself was cancelled (platform timeout): never leave the child running behind us.
+        if waiter is not None and not waiter.done():
+            waiter.cancel()
+        if call is not None:
+            await asyncio.shield(_cancel_call(call))
+        raise
+    except Exception as exc:  # noqa: BLE001 - the launch itself failed
+        return {"name": name, "status": "failed", "seconds": round(time.time() - started, 1),
+                "error": type(exc).__name__}
+
+
+async def _run_plan(plan: list, budget_seconds: float) -> dict:
+    """Run steps in order inside ONE wall-clock budget that covers every child, wait and cancel.
+
+    A step starts only if it can finish: it gets min(its cap, time left) and is skipped when that is under
+    STEP_MIN_START_SECONDS. A failed, timed-out or deadline-stopped step does not block later steps (each one
+    guards itself: the final defers while articles are unscored), but nothing starts past the budget, and
+    the result names every step that did not finish. It exits as soon as the plan is done.
+    """
+    entry = time.time()
+    batch_deadline = entry + budget_seconds - BATCH_CANCEL_RESERVE_SECONDS - BATCH_STARTUP_ALLOWANCE_SECONDS
+    steps: list = []
+    for name, launch in plan:
+        window = news_core.step_window(batch_deadline, time.time(), STEP_CAPS[name], STEP_MIN_START_SECONDS)
+        if window is None:
+            steps.append({"name": name, "status": "not_started", "reason": "batch_budget"})
+            continue
+        steps.append(await _run_child(name, launch, window))
+
+    def named(status: str) -> list:
+        return [x["name"] for x in steps if x["status"] == status]
+
+    return {
+        # "complete" only when every step did its work completely; anything else is "incomplete" and named below.
+        "status": "complete" if all(x["status"] == "ok" for x in steps) else "incomplete",
+        "budget_seconds": budget_seconds, "elapsed_seconds": round(time.time() - entry, 1), "steps": steps,
+        "failed": named("failed"), "timed_out": named("timeout"), "stopped_at_deadline": named("deadline"),
+        "deferred": named("deferred"), "not_started": named("not_started"), "skipped": named("skipped"),
+        "empty": named("empty"), "partial": named("partial"),
+    }
+
+
+async def _batch_start(role: str) -> dict:
+    """One market-data batch: opt-in gate, trading-day gate, then the slot's steps under one budget.
+
+    A non-trading day starts nothing. A year with no holiday rule raises, which fails the slot closed.
     """
     if not _dispatcher_enabled(os.environ.get("NWF5_DISPATCH_ENABLED")):
-        return {"slot": slot, "status": "disabled"}
-    import news_core as nc
-    if not nc.is_trading_day(_utcnow().astimezone(nc.NEW_YORK).date()):
-        return {"slot": slot, "status": "skipped_non_trading_day"}
-    steps = []
-    for name, start in _batch_plan(slot):
-        try:
-            result = await start()
-        except Exception as exc:  # the exception type only; error text can carry provider detail
-            return {"slot": slot, "status": "partial", "steps": steps, "failed": name, "error": type(exc).__name__}
-        steps.append({"name": name, "result": result})
-    return {"slot": slot, "status": "complete", "steps": steps}
+        return {"slot": role, "status": "disabled"}
+    closed = news_core.closed_dates_from_env(os.environ.get("NWF5_CLOSED_DATES"))
+    if not news_core.is_trading_day(_utcnow().astimezone(news_core.NEW_YORK).date(), closed):
+        return {"slot": role, "status": "skipped_non_trading_day"}
+    report = await _run_plan(_batch_plan(role), BATCH_BUDGET_SECONDS)
+    return {"slot": role, "profile": BATCH_PROFILE, **report}
 
 
-# One slot can run several sequential jobs, so its timeout is set above the sum of the step
-# timeouts (ingest 300 + score 900 + corroborate 300 + poller 90 + aggregate 600 + label 900 s).
-BATCH_TIMEOUT_SECONDS = 3600
+# The coordinator's own platform timeout IS the batch budget: even a hung coordinator cannot outlive it.
+@app.function(image=image, schedule=_et_cron(_profile_cron("a")),
+              timeout=BATCH_BUDGET_SECONDS, retries=0, max_containers=1, scaledown_window=5)
+async def batch_slot_a() -> dict:
+    return await _batch_start("a")
 
 
-@app.function(image=image, schedule=_et_cron("0 9 * * 1-5"),
-              timeout=BATCH_TIMEOUT_SECONDS, retries=0, max_containers=1, scaledown_window=30)
-async def batch_0900() -> dict:
-    return await _batch_start("09:00")
+@app.function(image=image, schedule=_et_cron(_profile_cron("b")),
+              timeout=BATCH_BUDGET_SECONDS, retries=0, max_containers=1, scaledown_window=5)
+async def batch_slot_b() -> dict:
+    return await _batch_start("b")
 
 
-@app.function(image=image, schedule=_et_cron("0 13 * * 1-5"),
-              timeout=BATCH_TIMEOUT_SECONDS, retries=0, max_containers=1, scaledown_window=30)
-async def batch_1300() -> dict:
-    return await _batch_start("13:00")
-
-
-@app.function(image=image, schedule=_et_cron("0 17 * * 1-5"),
-              timeout=BATCH_TIMEOUT_SECONDS, retries=0, max_containers=1, scaledown_window=30)
-async def batch_1700() -> dict:
-    return await _batch_start("17:00")
+@app.function(image=image, schedule=_et_cron(_profile_cron("c")),
+              timeout=BATCH_BUDGET_SECONDS, retries=0, max_containers=1, scaledown_window=5)
+async def batch_slot_c() -> dict:
+    return await _batch_start("c")
 
 
 @app.function(image=image, schedule=_et_cron("0 10 * * 6"),
-              timeout=1200, retries=0, max_containers=1, scaledown_window=30)
-def weekly_accuracy_eval() -> dict:
-    """Weekly metrics only; never starts market-data ingestion or snapshots."""
-    return news_accuracy_eval.remote()
+              timeout=WEEKLY_EVAL_BUDGET_SECONDS, retries=0, max_containers=1, scaledown_window=5)
+async def weekly_accuracy_eval() -> dict:
+    """Weekly metrics only; never starts market-data ingestion or snapshots. Same budget rules as a batch."""
+    report = await _run_plan([("evaluation", _launchers()["evaluation"])], WEEKLY_EVAL_BUDGET_SECONDS)
+    return {"slot": "weekly", **report}
 
 
 # ── entrypoints ──────────────────────────────────────────────────────────────

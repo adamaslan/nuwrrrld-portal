@@ -293,9 +293,77 @@ def nyse_holidays(year: int) -> frozenset[date]:
     return frozenset(holidays)
 
 
-def is_trading_day(day: date) -> bool:
-    """Weekday and not an NYSE holiday under the offline rule. Raises for years with no rule."""
-    return day.weekday() < 5 and day not in nyse_holidays(day.year)
+def is_trading_day(day: date, closed_overrides: frozenset = frozenset()) -> bool:
+    """Weekday and not an NYSE holiday under the offline rule. Raises for years with no rule.
+
+    `closed_overrides` lists unscheduled closures the rule cannot know (see closed_dates_from_env).
+    """
+    return day.weekday() < 5 and day not in closed_overrides and day not in nyse_holidays(day.year)
+
+
+def closed_dates_from_env(value: Optional[str]) -> frozenset:
+    """Parse a deploy-time list of unscheduled closure dates ("2026-12-05,2027-01-04"). A malformed entry raises."""
+    if not value or not value.strip():
+        return frozenset()
+    return frozenset(date.fromisoformat(part.strip()) for part in value.split(",") if part.strip())
+
+
+def previous_trading_day(day: date, closed_overrides: frozenset = frozenset()) -> date:
+    """The latest trading day strictly before `day`."""
+    probe = day - timedelta(days=1)
+    for _ in range(15):
+        if is_trading_day(probe, closed_overrides):
+            return probe
+        probe -= timedelta(days=1)
+    raise ValueError(f"no trading day within 15 days before {day}")
+
+
+# A daily bar is safe to label from only if it was fetched after the session closed plus this lag: a
+# label is written once (ON CONFLICT DO NOTHING), so a bar fetched while the session was still settling
+# would freeze a wrong outcome. The lag is an assumption, not a vendor-published figure.
+BAR_FINALITY_LAG_HOURS = 2
+
+
+def bar_is_final(bar_date: date, fetched_at: datetime) -> bool:
+    return fetched_at >= session_cutoff(bar_date) + timedelta(hours=BAR_FINALITY_LAG_HOURS)
+
+
+# ── Batch time budget (pure planning; the I/O side lives in modal_app.py) ────
+
+
+def step_window(batch_deadline: float, now: float, cap: float, min_start: float) -> Optional[float]:
+    """Seconds a step may run, or None when it cannot finish safely inside the batch deadline.
+
+    `batch_deadline` and `now` are epoch seconds. The window is the step's own cap or the time left,
+    whichever is smaller; a step that would get less than `min_start` is not started at all.
+    """
+    allowed = min(cap, batch_deadline - now)
+    return allowed if allowed >= min_start else None
+
+
+# Deploy-time schedule profiles. "current" is the live 09:00/13:00/17:00; "wide" is the proposed
+# 01:00/09:00/17:00. Selecting a profile is a deploy-time choice (NWF5_BATCH_PROFILE); the default
+# never changes the live schedule. Cron expressions are America/New_York weekdays.
+DEFAULT_BATCH_PROFILE = "current"
+BATCH_PROFILE_CRONS = {
+    "current": {"a": "0 9 * * 1-5", "b": "0 13 * * 1-5", "c": "0 17 * * 1-5"},
+    "wide": {"a": "0 1 * * 1-5", "b": "0 9 * * 1-5", "c": "0 17 * * 1-5"},
+}
+_INTAKE = ("ingest", "score", "corroborate")
+BATCH_PROFILE_STEPS = {
+    "current": {
+        "a": _INTAKE + ("price_snapshot", "recover_prev_final", "preview_aggregate"),
+        "b": _INTAKE + ("price_snapshot",),
+        "c": _INTAKE + ("price_snapshot", "final_aggregate", "label"),
+    },
+    "wide": {
+        # 01:00 has no vendor price calls (market closed) and labels from the previous session's bar, which
+        # has had hours to settle; the 17:00 slot keeps the final but hands labeling to the next 01:00.
+        "a": _INTAKE + ("recover_prev_final", "label"),
+        "b": _INTAKE + ("price_snapshot", "recover_prev_final", "preview_aggregate"),
+        "c": _INTAKE + ("price_snapshot", "final_aggregate"),
+    },
+}
 
 
 # ── Scorers ──────────────────────────────────────────────────────────────────

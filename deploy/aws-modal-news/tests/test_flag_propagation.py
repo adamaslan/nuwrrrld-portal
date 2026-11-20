@@ -5,20 +5,18 @@ The batch steps always request batch mode, so NEWS_BATCH_SCORING can't split a s
 """
 import ast
 import asyncio
+import importlib.util
 import sys
-import types
 from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import modal_app  # noqa: E402
+from batch_fakes import Registry  # noqa: E402
 
 SRC = (Path(__file__).resolve().parents[1] / "modal_app.py").read_text()
 WED_0900_ET = datetime(2026, 11, 18, 14, 0, tzinfo=timezone.utc)
-WED_1300_ET = datetime(2026, 11, 18, 18, 0, tzinfo=timezone.utc)
-WED_1700_ET = datetime(2026, 11, 18, 22, 0, tzinfo=timezone.utc)
-JOB_NAMES = ("news_ingest", "news_score_articles", "news_corroborate", "alpaca_live_poller",
-             "news_aggregate", "news_label_outcomes")
 
 
 def _environ_reads(tree, key):
@@ -48,7 +46,6 @@ def test_dispatch_gate_is_read_in_batch_start_and_status_only():
 
 
 def _load_with_env(monkeypatch, name, enabled):
-    import importlib.util
     if enabled is None:
         monkeypatch.delenv("NWF5_DISPATCH_ENABLED", raising=False)
     else:
@@ -84,50 +81,39 @@ def test_deployed_image_carries_the_deploy_time_environment():
                for n in ast.walk(image.value))
 
 
-class _Remote:
-    def __init__(self, name, calls):
-        self.remote = types.SimpleNamespace(aio=lambda *args: _record(calls, name, args))
+def _run(monkeypatch, *, env, batch_env, role):
+    registry = Registry().install(monkeypatch, modal_app)
+    monkeypatch.setattr(modal_app, "_utcnow", lambda: WED_0900_ET)
+    for key, value in (("NWF5_DISPATCH_ENABLED", env), ("NEWS_BATCH_SCORING", batch_env)):
+        if value is None:
+            monkeypatch.delenv(key, raising=False)
+        else:
+            monkeypatch.setenv(key, value)
+    return asyncio.run(modal_app._batch_start(role)), registry
 
 
-async def _record(calls, name, args):
-    calls.append((name, args))
-    return {"job": name}
-
-
-def _run(monkeypatch, *, env, batch_env, now, slot):
-    calls: list = []
-    for name in JOB_NAMES:
-        monkeypatch.setattr(modal_app, name, _Remote(name, calls))
-    monkeypatch.setattr(modal_app, "_utcnow", lambda: now)
-    if env is None:
-        monkeypatch.delenv("NWF5_DISPATCH_ENABLED", raising=False)
-    else:
-        monkeypatch.setenv("NWF5_DISPATCH_ENABLED", env)
-    if batch_env is None:
-        monkeypatch.delenv("NEWS_BATCH_SCORING", raising=False)
-    else:
-        monkeypatch.setenv("NEWS_BATCH_SCORING", batch_env)
-    return asyncio.run(modal_app._batch_start(slot)), calls
+def _first(registry, job):
+    return next(c.args for c in registry.calls if c.job == job)
 
 
 def test_batch_steps_request_batch_mode_whatever_the_batch_flag_says(monkeypatch):
     for batch_env in ("1", "0", "", None):
-        _, calls = _run(monkeypatch, env="1", batch_env=batch_env, now=WED_1300_ET, slot="13:00")
-        assert ("news_ingest", (True,)) in calls, batch_env
-        assert ("news_score_articles", (None, False)) in calls, batch_env
-        _, calls = _run(monkeypatch, env="1", batch_env=batch_env, now=WED_1700_ET, slot="17:00")
-        assert ("news_aggregate", (None, False, False, True)) in calls, batch_env
-        _, calls = _run(monkeypatch, env="1", batch_env=batch_env, now=WED_0900_ET, slot="09:00")
-        assert ("news_aggregate", (None, True, False, True)) in calls, batch_env
+        _, registry = _run(monkeypatch, env="1", batch_env=batch_env, role="b")
+        assert _first(registry, "news_ingest")[0] is True, batch_env
+        assert _first(registry, "news_score_articles")[:2] == (None, False), batch_env
+        _, registry = _run(monkeypatch, env="1", batch_env=batch_env, role="c")
+        assert _first(registry, "news_aggregate")[:4] == (None, False, False, True), batch_env
+        _, registry = _run(monkeypatch, env="1", batch_env=batch_env, role="a")
+        assert any(c.args[:4] == (None, True, False, True) for c in registry.calls if c.job == "news_aggregate")
 
 
 def test_gate_off_runs_nothing_even_with_the_batch_flag_on(monkeypatch):
-    result, calls = _run(monkeypatch, env=None, batch_env="1", now=WED_1700_ET, slot="17:00")
-    assert result == {"slot": "17:00", "status": "disabled"}
-    assert calls == []
+    result, registry = _run(monkeypatch, env=None, batch_env="1", role="c")
+    assert result == {"slot": "c", "status": "disabled"}
+    assert registry.calls == []
 
 
 def test_only_the_exact_enabled_value_starts_a_batch(monkeypatch):
     for env in ("", "true", "0"):
-        result, calls = _run(monkeypatch, env=env, batch_env="1", now=WED_1300_ET, slot="13:00")
-        assert result["status"] == "disabled" and calls == [], env
+        result, registry = _run(monkeypatch, env=env, batch_env="1", role="b")
+        assert result["status"] == "disabled" and registry.calls == [], env
