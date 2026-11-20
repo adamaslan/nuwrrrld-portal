@@ -151,6 +151,22 @@ jobs:
             exit 1
           fi
 
+      - name: Fail when the run ledger records fail
+        if: steps.track.outputs.status == '200'
+        run: |
+          LEDGER=$(jq -r '.meta.ledgerStatus // "missing"' /tmp/track.json)
+          MISSED=$(jq -r '.meta.missedObservations // 0' /tmp/track.json)
+          echo "ledgerStatus=$LEDGER missedObservations=$MISSED"
+          if [[ "$LEDGER" == "fail" ]]; then
+            echo "::error::Run ledger status is fail — the 200 response does not mean the cohort was scored."
+            exit 1
+          fi
+          # A pick with no price today is a gap in its series; daily rows cannot be backfilled.
+          if [[ "$MISSED" -gt 0 ]]; then
+            echo "::error::${MISSED} followed pick(s) had no price today — observation gap, cannot be backfilled."
+            exit 1
+          fi
+
       - name: Thesis-flip check
         id: flips
         if: steps.track.outputs.status == '200'

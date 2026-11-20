@@ -22,9 +22,11 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { NextRequest, NextResponse } from "next/server";
 import { bearerTokenMatches } from "@/lib/http-auth";
+import { assertNotProductionDb, ProductionDbWriteError } from "@/lib/pipeline-db-guard";
 import { buildGroundedBrief } from "@/lib/council-grounding";
 import { runSeat, seatSystemPrompt, seatPrimaryModel } from "@/lib/openrouter";
 import { logPipelineRun, type RunItem } from "@/lib/pipeline-run-log-db";
+import { deriveRunStatus } from "@/lib/shared/run-status";
 import type { StructuredVerdict } from "@/lib/council-verdict";
 import {
   JUDGE_VERSION,
@@ -145,6 +147,15 @@ export async function POST(req: NextRequest) {
   }
   if (!bearerTokenMatches(req.headers.get("authorization"), secret)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  try {
+    assertNotProductionDb("followed-tickers-judge run");
+  } catch (err) {
+    if (err instanceof ProductionDbWriteError) {
+      console.error(`[followed-judge] ${err.message}`);
+      return NextResponse.json({ error: err.message }, { status: 403 });
+    }
+    throw err;
   }
 
   const apiKey = process.env.OPENROUTER_API_KEY;
@@ -289,5 +300,6 @@ export async function POST(req: NextRequest) {
     criteriaMeans,
     skipped,
     runLogged,
+    ledgerStatus: deriveRunStatus(judgeItems),
   });
 }

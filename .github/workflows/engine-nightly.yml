@@ -5,10 +5,12 @@ name: Engine nightly
 # universe hydration so both read the same settled Alpaca bar. Its own file so
 # edits to hydrate-universe.yml do not conflict with it. Shadow mode by default:
 # writes only engine_* tables, nothing user-facing changes.
+#
+# PAUSED (owner decision D2, 2026-10-22): the workflow_run trigger is removed so
+# nightly runs stop; manual dispatch still works. To resume, restore the
+# workflow_run block below (workflows: ['Nightly universe hydration'], types:
+# [completed]) once the owner has set the goal, kill line and sample size.
 on:
-  workflow_run:
-    workflows: ['Nightly universe hydration']
-    types: [completed]
   workflow_dispatch:
     inputs:
       backfillDays:

@@ -251,6 +251,11 @@ jobs:
             echo "::error::paper-portfolios returned HTTP $STATUS for slot=$SLOT"
             exit 1
           fi
+          # A 2xx with ok=false means at least one account errored; the slot is not green.
+          if [[ "$(jq -r '.ok' /tmp/paper-run.json 2>/dev/null)" != "true" ]]; then
+            echo "::error::paper-portfolios slot=$SLOT returned 2xx with ok!=true — at least one account errored."
+            exit 1
+          fi
 
       - name: Sanity check — zero orders across all accounts
         if: steps.run.outputs.status == '200' && needs.gate.outputs.slot != 'settle'

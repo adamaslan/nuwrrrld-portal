@@ -20,6 +20,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { bearerTokenMatches } from "@/lib/http-auth";
+import { assertNotProductionDb, ProductionDbWriteError } from "@/lib/pipeline-db-guard";
 import { bipolarCards } from "@/lib/ticker-cards-db";
 import { logPipelineRun } from "@/lib/pipeline-run-log-db";
 import { nyDateDaysAgo, resolveFollowedPrice } from "@/lib/followed-tickers-price";
@@ -100,6 +101,15 @@ export async function POST(req: NextRequest) {
   }
   if (!bearerTokenMatches(req.headers.get("authorization"), secret)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  try {
+    assertNotProductionDb("followed-tickers-select run");
+  } catch (err) {
+    if (err instanceof ProductionDbWriteError) {
+      console.error(`[followed-select] ${err.message}`);
+      return NextResponse.json({ error: err.message }, { status: 403 });
+    }
+    throw err;
   }
 
   const body = (await req.json().catch(() => ({}))) as {

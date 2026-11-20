@@ -21,8 +21,10 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { bearerTokenMatches } from "@/lib/http-auth";
+import { assertNotProductionDb, ProductionDbWriteError } from "@/lib/pipeline-db-guard";
 import { fetchBacktest } from "@/lib/backtest";
 import { logPipelineRun, type RunItem } from "@/lib/pipeline-run-log-db";
+import { deriveRunStatus } from "@/lib/shared/run-status";
 import { councilVerdictFor, resolveDueHorizons } from "@/lib/followed-tickers-run";
 import { resolveFollowedPrice, nyDateOf } from "@/lib/followed-tickers-price";
 import type { Horizon } from "@/lib/eval-scoring";
@@ -95,6 +97,15 @@ export async function POST(req: NextRequest) {
   }
   if (!bearerTokenMatches(req.headers.get("authorization"), secret)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+  try {
+    assertNotProductionDb("followed-tickers run");
+  } catch (err) {
+    if (err instanceof ProductionDbWriteError) {
+      console.error(`[followed-track] ${err.message}`);
+      return NextResponse.json({ error: err.message }, { status: 403 });
+    }
+    throw err;
   }
 
   const startedAt = Date.now();
@@ -305,6 +316,7 @@ export async function POST(req: NextRequest) {
       backtest_available: backtestAvailable,
       horizonsResolved,
       runLogged,
+      ledgerStatus: deriveRunStatus(runItems),
     },
   });
 }

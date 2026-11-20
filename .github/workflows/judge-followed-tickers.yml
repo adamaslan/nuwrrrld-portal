@@ -82,6 +82,16 @@ jobs:
             exit 1
           fi
 
+      - name: Fail when the run ledger records fail
+        if: steps.judge.outputs.status == '200'
+        run: |
+          LEDGER=$(jq -r '.ledgerStatus // "missing"' /tmp/judge.json)
+          echo "ledgerStatus=$LEDGER"
+          if [[ "$LEDGER" == "fail" ]]; then
+            echo "::error::Run ledger status is fail — the judge run did not complete its grading."
+            exit 1
+          fi
+
       - name: Gold-gate check
         if: steps.judge.outputs.status == '200'
         run: |
