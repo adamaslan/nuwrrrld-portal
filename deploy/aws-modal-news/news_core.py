@@ -226,6 +226,78 @@ def session_for_article(created_at: datetime) -> date:
     return day
 
 
+# ── NYSE trading days (offline) ──────────────────────────────────────────────
+# Full-day NYSE holidays, ported from lib/shared/nyse-calendar.ts (the portal's rule, same
+# observance logic). Known gap: unscheduled closures (national days of mourning, emergency
+# closures) are NOT modelled. tests/test_trading_calendar.py cross-checks this rule against
+# exchange_calendars XNYS wherever that library is installed.
+
+NYSE_RULE_YEARS = range(1998, 2100)  # no rule outside these years: callers fail closed
+
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    """The n-th `weekday` (Mon=0 .. Sun=6) of the month."""
+    first = date(year, month, 1)
+    return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+
+
+def _last_weekday(year: int, month: int, weekday: int) -> date:
+    next_month_start = date(year + (month == 12), month % 12 + 1, 1)
+    last = next_month_start - timedelta(days=1)
+    return last - timedelta(days=(last.weekday() - weekday) % 7)
+
+
+def _easter(year: int) -> date:
+    """Gregorian computus (Meeus/Jones/Butcher), the same arithmetic as the portal's rule."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = (h + l - 7 * m + 114) % 31 + 1
+    return date(year, month, day)
+
+
+def nyse_holidays(year: int) -> frozenset[date]:
+    """NYSE full-day holidays observed in `year`. Raises outside NYSE_RULE_YEARS."""
+    if year not in NYSE_RULE_YEARS:
+        raise ValueError(f"no NYSE holiday rule for {year}; refusing to guess")
+    holidays: set[date] = set()
+
+    def observed(month: int, day: int, saturday_observed: bool = True) -> None:
+        fixed = date(year, month, day)
+        if fixed.weekday() == 6:                  # Sunday -> the Monday after
+            holidays.add(fixed + timedelta(days=1))
+        elif fixed.weekday() == 5:                # Saturday -> the Friday before, if the rule observes it
+            if saturday_observed:
+                holidays.add(fixed - timedelta(days=1))
+        else:
+            holidays.add(fixed)
+
+    observed(1, 1, saturday_observed=False)       # NYSE does not close the Friday before a Saturday New Year's
+    if year >= 1998:
+        holidays.add(_nth_weekday(year, 1, 0, 3))  # Martin Luther King Jr. Day
+    holidays.add(_nth_weekday(year, 2, 0, 3))      # Washington's Birthday
+    holidays.add(_easter(year) - timedelta(days=2))  # Good Friday
+    holidays.add(_last_weekday(year, 5, 0))        # Memorial Day
+    if year >= 2022:
+        observed(6, 19)                            # Juneteenth
+    observed(7, 4)                                 # Independence Day
+    holidays.add(_nth_weekday(year, 9, 0, 1))      # Labor Day
+    holidays.add(_nth_weekday(year, 11, 3, 4))     # Thanksgiving
+    observed(12, 25)                               # Christmas
+    return frozenset(holidays)
+
+
+def is_trading_day(day: date) -> bool:
+    """Weekday and not an NYSE holiday under the offline rule. Raises for years with no rule."""
+    return day.weekday() < 5 and day not in nyse_holidays(day.year)
+
+
 # ── Scorers ──────────────────────────────────────────────────────────────────
 
 
@@ -752,10 +824,26 @@ _EVAL_SLOTS = ((10, 0), (10, 30))
 _SCORE_BACKLOG_SLOT = (17, 30)  # after the final aggregate, so ingest-time scoring misses are caught before the next session
 
 
-def due_jobs(now: datetime) -> list[str]:
+_BATCH_SCORE_MINUTES = (5, 35)  # after the :00/:30 corroborate slot, off the poller's every-minute path
+_BATCH_EXTRA_SLOTS = ((9, 15), (16, 15))  # one scoring pass before the 09:20 preview and between the 16:05 and 16:25 finals
+
+
+def final_deferred_for_unscored(unscored: int, preview: bool, force: bool, batch_scoring: bool) -> bool:
+    """With batch scoring ON, a non-preview final must not be written while the window still has
+    unscored articles: writing it would make the 'final already exists' check skip the later retry,
+    leaving stale or missing scores permanently. Deferring writes nothing, so the next slot can retry.
+    OFF (default): never defers, i.e. the old behavior."""
+    return bool(batch_scoring and not preview and not force and unscored > 0)
+
+
+def due_jobs(now: datetime, batch_scoring: bool = False) -> list[str]:
     """Which jobs §5.1 says should start this minute (evaluated in America/New_York).
 
     Holidays are handled inside the jobs (broker clock/calendar), not here.
+
+    batch_scoring (OFF by default, undeployed proposal): score the unscored backlog on a half-hourly
+    weekday slot instead of from every ingest run, so the 2-core FinBERT container starts about 30x
+    less often. The caller must then stop dispatching scoring from news_ingest.
     """
     local = now.astimezone(NEW_YORK)
     hour, minute, weekday = local.hour, local.minute, local.weekday()
@@ -779,6 +867,8 @@ def due_jobs(now: datetime) -> list[str]:
     if on_weekday and clock in _LABEL_SLOTS:
         due.append(JOB_LABEL)
     if on_weekday and clock == _SCORE_BACKLOG_SLOT:
+        due.append(JOB_SCORE_BACKLOG)
+    elif batch_scoring and in_ingest_window and (minute in _BATCH_SCORE_MINUTES or clock in _BATCH_EXTRA_SLOTS):
         due.append(JOB_SCORE_BACKLOG)
     if weekday == 5 and clock in _EVAL_SLOTS:
         due.append(JOB_EVAL)

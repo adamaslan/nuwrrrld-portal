@@ -1,11 +1,11 @@
-"""Modal deployment of the 4th ("AWS-Modal") pipeline: Alpaca news ingest and
+"""Modal deployment of the 5th ("AWS-Modal") pipeline: Alpaca news ingest and
 scoring, accuracy metrics, and the news weight fed into confluence.
 
 Design: docs/fin-api-and-4th-aws-modal-pipeline.md (§5.1 jobs, §6 scoring, §7
 accuracy, §8.3 weight governance). Pure logic lives in news_core.py (unit
 tested offline), I/O in news_io.py; this file is the Modal wiring.
 
-Jobs (all functions of the `nwf4` app):
+Jobs (all functions of the `nwf5` app):
 
     news_ingest          Alpaca news -> Neon, universe-filtered, story-clustered
     news_score_articles  lexicon + FinBERT -> ensemble per article (LLM scorer OFF)
@@ -15,11 +15,13 @@ Jobs (all functions of the `nwf4` app):
     news_accuracy_eval   weekly metrics + weight decision (shadow until the gate passes)
     alpaca_live_poller   IEX snapshots for the live set -> Neon live_prices + DynamoDB
 
-**One cron, not seven.** Modal's Starter plan caps cron schedules per account,
-and this app needs eight. `tick` is the only scheduled function: it runs every
-minute, asks news_core.due_jobs() which jobs §5.1 schedules for that minute (in
-America/New_York, DST-correct), and spawns them. Each job is idempotent, so the
-retry slots in due_jobs() are safe.
+**Four cron schedules, no minute polling.** Three market-data batch starts run
+at 09:00, 13:00 and 17:00 America/New_York on weekdays (`batch_0900`,
+`batch_1300`, `batch_1700`). Each one checks the NYSE trading day, then runs its
+jobs in order and reports which step, if any, failed. `weekly_accuracy_eval`
+runs Saturday 10:00 and only computes metrics. The per-minute `tick` is gone;
+news_core.due_jobs() remains as the reference schedule that the tests compare
+against.
 
 **The news weight stays 0.** Nothing here changes a card score. The evaluator
 only appends rows to `confluence_news_weights`; it keeps `status='shadow'`,
@@ -56,7 +58,8 @@ from datetime import date, datetime, timedelta, timezone
 
 import modal
 
-APP_NAME = "nwf4"
+APP_NAME = "nwf5"
+DISPATCH_ENV = {"NWF5_DISPATCH_ENABLED": "1", "NEWS_BATCH_SCORING": "1"}
 
 app = modal.App(APP_NAME)
 
@@ -66,10 +69,11 @@ LOCAL_SOURCES = ("news_core", "news_io")
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .pip_install("httpx~=0.28", "boto3~=1.35", "asyncpg~=0.30")
+    .env(DISPATCH_ENV)
     .add_local_python_source(*LOCAL_SOURCES)
 )
 
-# FinBERT image: CPU torch only. Weights are cached on the nwf4-models Volume
+# FinBERT image: CPU torch only. Weights are cached on the shared nwf4-models Volume
 # (HF_HOME) so only the first scoring run downloads them.
 ml_image = (
     modal.Image.debian_slim(python_version="3.12")
@@ -119,6 +123,11 @@ VOLUME_Z_BUCKETS = (("<1", None, 1.0), ("1-2", 1.0, 2.0), (">=2", 2.0, None))
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _dispatcher_enabled(value: str | None) -> bool:
+    """Keep the replacement scheduler inert until the old app is retired."""
+    return value == "1"
 
 
 # ── smoke ────────────────────────────────────────────────────────────────────
@@ -182,12 +191,12 @@ def smoke() -> dict:
 
 
 @app.function(image=image, secrets=[market_secret, db_secret, aws_secret], timeout=300)
-def news_ingest() -> dict:
+def news_ingest(batch_scoring: bool = False) -> dict:
     """Alpaca news since the cursor -> Neon. Idempotent: Neon ON CONFLICT plus the nwf_seen pre-filter."""
-    return asyncio.run(_ingest())
+    return asyncio.run(_ingest(batch_scoring))
 
 
-async def _ingest() -> dict:
+async def _ingest(batch_scoring: bool = False) -> dict:
     import news_core as nc
     import news_io as io
 
@@ -266,8 +275,8 @@ async def _ingest() -> dict:
 
         if fetched:
             store.set_cursor(NEWS_STREAM, max(io.parse_iso(a["created_at"]) for a in fetched))
-        if new_ids:
-            news_score_articles.spawn(new_ids)
+        if new_ids and not batch_scoring:
+            await news_score_articles.spawn.aio(new_ids)
 
         summary = {"pages": pages, "fetched": len(fetched), "universe_matched": len(matched),
                    "new": len(new_ids), "budget_exhausted": budget_stopped,
@@ -302,14 +311,14 @@ async def _load_story_refs(conn, tickers, since):
     image=ml_image, secrets=[db_secret], volumes={"/models": models_volume},
     cpu=2.0, memory=3072, timeout=900,
 )
-def news_score_articles(article_ids: list[int] | None = None) -> dict:
+def news_score_articles(article_ids: list[int] | None = None, finalize_batch: bool = False) -> dict:
     """Lexicon + FinBERT -> ensemble_v1 per article. The LLM scorer (llm_v1) is OFF by decision.
 
     Fails closed: if FinBERT can't run, nothing is written and the articles stay
     unscored (and are counted as unscored by news_aggregate) rather than being
     scored by the lexicon alone.
     """
-    return asyncio.run(_score(article_ids))
+    return asyncio.run(_score(article_ids, finalize_batch))
 
 
 def _finbert_outputs(texts):
@@ -338,7 +347,7 @@ def _finbert_outputs(texts):
     return outputs
 
 
-async def _score(article_ids) -> dict:
+async def _score(article_ids, finalize_batch: bool = False) -> dict:
     import news_core as nc
     import news_io as io
 
@@ -355,7 +364,8 @@ async def _score(article_ids) -> dict:
                     ORDER BY created_at LIMIT $2""",
                 nc.SCORER_VERSION, SCORE_BACKLOG_LIMIT)
         if not rows:
-            return {"scored": 0}
+            finalized = await _maybe_finalize_batch_aggregate(conn, nc) if finalize_batch else False
+            return {"scored": 0, "final_aggregate_dispatched": finalized}
 
         lexicon = [nc.lexicon_score(r["headline"], r["summary"]) for r in rows]
         texts = [f"{r['headline']}. {(r['summary'] or '')[:FINBERT_MAX_CHARS_SUMMARY]}".strip() for r in rows]
@@ -376,9 +386,31 @@ async def _score(article_ids) -> dict:
         )
         summary = {"scored": len(rows), "llm": "disabled"}
         await io.log_run(conn, "news-score", "ok", summary, items_total=len(rows))
+        if finalize_batch:
+            summary["final_aggregate_dispatched"] = await _maybe_finalize_batch_aggregate(conn, nc)
         return summary
     finally:
         await conn.close()
+
+
+async def _maybe_finalize_batch_aggregate(conn, nc) -> bool:
+    """After a backlog batch, dispatch a deferred final as soon as its session window is fully scored."""
+    now = _utcnow().astimezone(nc.NEW_YORK)
+    if now.weekday() >= 5 or (now.hour, now.minute) < (16, 5):
+        return False
+    cutoff = nc.session_cutoff(now.date())
+    window_start = cutoff - timedelta(hours=nc.AGGREGATE_WINDOW_HOURS)
+    unscored = await conn.fetchval(
+        """SELECT COUNT(*) FROM news_articles a
+            WHERE a.created_at > $1 AND a.created_at <= $2
+              AND NOT EXISTS (SELECT 1 FROM news_article_scores s
+                              WHERE s.article_id = a.article_id AND s.scorer = $3)""",
+        window_start, cutoff, nc.SCORER_VERSION)
+    if unscored:
+        return False
+    # The aggregate checks trading-day status and is idempotent if an earlier retry already completed.
+    await news_aggregate.spawn.aio(None, False, False, True)
+    return True
 
 
 # ── news_corroborate ─────────────────────────────────────────────────────────
@@ -445,13 +477,14 @@ async def _corroborate() -> dict:
 
 
 @app.function(image=image, secrets=[market_secret, db_secret, aws_secret], timeout=600)
-def news_aggregate(session: str | None = None, preview: bool = False, force: bool = False) -> dict:
+def news_aggregate(session: str | None = None, preview: bool = False, force: bool = False,
+                   batch_scoring: bool = False) -> dict:
     """Per-ticker news_score for one session (§6.4). `preview` is the 09:20 pre-open look: its rows are
     flagged and replaced by the 16:05 final; the labeler ignores them."""
-    return asyncio.run(_aggregate(session, preview, force))
+    return asyncio.run(_aggregate(session, preview, force, batch_scoring))
 
 
-async def _aggregate(session_arg, preview, force) -> dict:
+async def _aggregate(session_arg, preview, force, batch_scoring: bool = False) -> dict:
     import news_core as nc
     import news_io as io
 
@@ -474,19 +507,27 @@ async def _aggregate(session_arg, preview, force) -> dict:
         window_start = cutoff - timedelta(hours=nc.AGGREGATE_WINDOW_HOURS)
         universe = await io.load_universe(conn)
 
-        rows = await conn.fetch(
-            """SELECT s.ticker, a.article_id, a.created_at, a.source, a.corroborated,
-                      s.relevance, s.novelty, s.story_id, e.polarity, e.confidence, e.event_type
-                 FROM news_articles a
-                 JOIN news_article_symbols s USING (article_id)
-                 JOIN news_article_scores e ON e.article_id = a.article_id AND e.scorer = $3
-                WHERE a.created_at > $1 AND a.created_at <= $2""",
-            window_start, cutoff, nc.SCORER_VERSION)
-        unscored = await conn.fetchval(
-            """SELECT COUNT(*) FROM news_articles a
-                WHERE a.created_at > $1 AND a.created_at <= $2
-                  AND NOT EXISTS (SELECT 1 FROM news_article_scores e WHERE e.article_id = a.article_id AND e.scorer = $3)""",
-            window_start, cutoff, nc.SCORER_VERSION)
+        rows_sql = """SELECT s.ticker, a.article_id, a.created_at, a.source, a.corroborated,
+                              s.relevance, s.novelty, s.story_id, e.polarity, e.confidence, e.event_type
+                         FROM news_articles a
+                         JOIN news_article_symbols s USING (article_id)
+                         JOIN news_article_scores e ON e.article_id = a.article_id AND e.scorer = $3
+                        WHERE a.created_at > $1 AND a.created_at <= $2"""
+        unscored_sql = """SELECT COUNT(*) FROM news_articles a
+                            WHERE a.created_at > $1 AND a.created_at <= $2
+                              AND NOT EXISTS (SELECT 1 FROM news_article_scores e
+                                              WHERE e.article_id = a.article_id AND e.scorer = $3)"""
+        if batch_scoring:
+            # In batch mode, count and scored rows share one snapshot; a final is only written if that
+            # same snapshot shows complete scoring. The default mode keeps its historical read path.
+            async with conn.transaction(isolation="repeatable_read", readonly=True):
+                unscored = await conn.fetchval(unscored_sql, window_start, cutoff, nc.SCORER_VERSION)
+                if nc.final_deferred_for_unscored(unscored, preview, force, batch_scoring):
+                    return {"deferred": f"{unscored} unscored articles in window; final not written, a later score pass retries"}
+                rows = await conn.fetch(rows_sql, window_start, cutoff, nc.SCORER_VERSION)
+        else:
+            rows = await conn.fetch(rows_sql, window_start, cutoff, nc.SCORER_VERSION)
+            unscored = await conn.fetchval(unscored_sql, window_start, cutoff, nc.SCORER_VERSION)
 
         signals = defaultdict(list)
         for r in rows:
@@ -505,7 +546,8 @@ async def _aggregate(session_arg, preview, force) -> dict:
                 components["preview"] = True
             upserts.append((ticker, session, nc.SCORER_VERSION, cutoff, result.news_score, result.news_state,
                             result.n_articles, result.n_stories, z, result.top_event, result.top_article_id,
-                            json.dumps(components)))
+                            json.dumps(components), preview))
+        # A preview may refresh a preview row but never replace a final row for the same session.
         await conn.executemany(
             """INSERT INTO news_ticker_scores (ticker, session_date, scorer_version, cutoff_at, news_score, news_state,
                                                n_articles, n_stories, volume_z, top_event, top_article_id, components)
@@ -514,7 +556,9 @@ async def _aggregate(session_arg, preview, force) -> dict:
                  cutoff_at = EXCLUDED.cutoff_at, news_score = EXCLUDED.news_score, news_state = EXCLUDED.news_state,
                  n_articles = EXCLUDED.n_articles, n_stories = EXCLUDED.n_stories, volume_z = EXCLUDED.volume_z,
                  top_event = EXCLUDED.top_event, top_article_id = EXCLUDED.top_article_id,
-                 components = EXCLUDED.components, computed_at = now()""",
+                 components = EXCLUDED.components, computed_at = now()
+               WHERE $13::boolean = false
+                  OR COALESCE(news_ticker_scores.components->>'preview', 'false') = 'true'""",
             upserts)
         summary = {"session": str(session), "preview": preview, "tickers": len(upserts), "scored": filled,
                    "unscored_articles_in_window": unscored}
@@ -797,28 +841,93 @@ async def _poll() -> dict:
         await conn.close()
 
 
-# ── dispatcher: the only scheduled function ──────────────────────────────────
+# ── bounded three-start schedule ────────────────────────────────────────────
 
 
-@app.function(image=image, schedule=modal.Cron("* * * * *"), timeout=60)
-def tick() -> list[str]:
-    """Every minute: spawn the jobs news_core.due_jobs() says are scheduled for this minute (ET)."""
-    import news_core as nc
-
-    launchers = {
-        nc.JOB_INGEST: lambda: news_ingest.spawn(),
-        nc.JOB_CORROBORATE: lambda: news_corroborate.spawn(),
-        nc.JOB_AGGREGATE_PREVIEW: lambda: news_aggregate.spawn(None, True),
-        nc.JOB_AGGREGATE_FINAL: lambda: news_aggregate.spawn(None, False),
-        nc.JOB_LABEL: lambda: news_label_outcomes.spawn(),
-        nc.JOB_EVAL: lambda: news_accuracy_eval.spawn(),
-        nc.JOB_POLLER: lambda: alpaca_live_poller.spawn(),
-        nc.JOB_SCORE_BACKLOG: lambda: news_score_articles.spawn(None),  # separate from news_ingest's targeted scoring
+@app.function(image=image, timeout=30)
+def dispatch_status() -> dict[str, bool]:
+    """Report deployed dispatcher flags without contacting providers or databases."""
+    return {
+        "dispatcher_enabled": _dispatcher_enabled(os.environ.get("NWF5_DISPATCH_ENABLED")),
+        "batch_scoring_enabled": os.environ.get("NEWS_BATCH_SCORING") == "1",
     }
-    due = nc.due_jobs(_utcnow())
-    for job in due:
-        launchers[job]()
-    return due
+
+
+def _batch_plan(slot: str) -> list:
+    """Ordered (name, start) steps for one ET batch slot.
+
+    Each start is a lambda, so the job name resolves when the step runs. Order matters: scoring
+    must see this run's ingest, corroboration follows scoring, and the final follows the score.
+    """
+    intake = [
+        ("ingest", lambda: news_ingest.remote.aio(True)),
+        ("score", lambda: news_score_articles.remote.aio(None, False)),
+        ("corroborate", lambda: news_corroborate.remote.aio()),
+        ("price_snapshot", lambda: alpaca_live_poller.remote.aio()),
+    ]
+    if slot == "09:00":
+        return intake + [("preview_aggregate", lambda: news_aggregate.remote.aio(None, True, False, True))]
+    if slot == "13:00":
+        return intake
+    if slot == "17:00":
+        # The final is the only final writer in batch mode: score runs with finalize_batch False,
+        # so no second final is spawned. A final deferred for unscored articles is reported as such.
+        return intake + [
+            ("final_aggregate", lambda: news_aggregate.remote.aio(None, False, False, True)),
+            ("label", lambda: news_label_outcomes.remote.aio()),
+        ]
+    raise ValueError(f"unknown batch slot {slot!r}")
+
+
+async def _batch_start(slot: str) -> dict:
+    """Run one ET batch slot: trading-day gate, then its steps in order.
+
+    Stops at the first failed step and names it, so a partial slot is never reported as complete.
+    A non-trading day starts nothing. Years with no holiday rule raise, which fails the slot closed.
+    """
+    if not _dispatcher_enabled(os.environ.get("NWF5_DISPATCH_ENABLED")):
+        return {"slot": slot, "status": "disabled"}
+    import news_core as nc
+    if not nc.is_trading_day(_utcnow().astimezone(nc.NEW_YORK).date()):
+        return {"slot": slot, "status": "skipped_non_trading_day"}
+    steps = []
+    for name, start in _batch_plan(slot):
+        try:
+            result = await start()
+        except Exception as exc:  # the exception type only; error text can carry provider detail
+            return {"slot": slot, "status": "partial", "steps": steps, "failed": name, "error": type(exc).__name__}
+        steps.append({"name": name, "result": result})
+    return {"slot": slot, "status": "complete", "steps": steps}
+
+
+# One slot can run several sequential jobs, so its timeout is set above the sum of the step
+# timeouts (ingest 300 + score 900 + corroborate 300 + poller 90 + aggregate 600 + label 900 s).
+BATCH_TIMEOUT_SECONDS = 3600
+
+
+@app.function(image=image, schedule=modal.Cron("0 9 * * 1-5", timezone="America/New_York"),
+              timeout=BATCH_TIMEOUT_SECONDS, retries=0, max_containers=1, scaledown_window=30)
+async def batch_0900() -> dict:
+    return await _batch_start("09:00")
+
+
+@app.function(image=image, schedule=modal.Cron("0 13 * * 1-5", timezone="America/New_York"),
+              timeout=BATCH_TIMEOUT_SECONDS, retries=0, max_containers=1, scaledown_window=30)
+async def batch_1300() -> dict:
+    return await _batch_start("13:00")
+
+
+@app.function(image=image, schedule=modal.Cron("0 17 * * 1-5", timezone="America/New_York"),
+              timeout=BATCH_TIMEOUT_SECONDS, retries=0, max_containers=1, scaledown_window=30)
+async def batch_1700() -> dict:
+    return await _batch_start("17:00")
+
+
+@app.function(image=image, schedule=modal.Cron("0 10 * * 6", timezone="America/New_York"),
+              timeout=1200, retries=0, max_containers=1, scaledown_window=30)
+def weekly_accuracy_eval() -> dict:
+    """Weekly metrics only; never starts market-data ingestion or snapshots."""
+    return news_accuracy_eval.remote()
 
 
 # ── entrypoints ──────────────────────────────────────────────────────────────
