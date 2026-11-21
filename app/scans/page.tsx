@@ -6,6 +6,7 @@ import {
   type CardRole, type EvidenceLevel, type FamilyCode,
 } from "@/lib/shared/se1-catalog";
 import { matchScanQuestion } from "@/lib/shared/se1/ask";
+import { askS26 } from "@/lib/shared/se1/s26-ask";
 import "./scans.css";
 
 export const metadata: Metadata = {
@@ -16,6 +17,25 @@ export const metadata: Metadata = {
 const ROLES: CardRole[] = ["screen", "explain", "confirm", "risk", "value", "context"];
 
 type Params = { family?: string; role?: string; min?: string; q?: string; ask?: string };
+
+/** S26-015 slice: a labelled synthetic run behind the question. Renders nothing when no registered recipe fits. */
+function S26Result({ question }: { question: string }) {
+  const r = askS26(question);
+  if (r.kind === "none" || !r.result.ok) return null;
+  const { rows, blocked } = r.result;
+  return (
+    <div>
+      <p><strong>{r.s26_id}</strong> ran on a <strong>synthetic fixture</strong>, not market data. It is unvalidated (E0).</p>
+      {rows.map((row) => (
+        <p key={`${row.scan_id}-${row.ticker}`}>
+          <code>{row.scan_id}</code> · {row.ticker} · {row.flag ? "flagged" : "not flagged"} · as of {row.provenance.as_of} ·
+          source {row.provenance.source} · <EvidenceBadge level={row.evidence_level} />
+        </p>
+      ))}
+      {blocked.map((b) => <p key={`${b.scan_id}-${b.ticker}`}>Blocked: <code>{b.scan_id}</code> {b.ticker}, {b.reason}.</p>)}
+    </div>
+  );
+}
 
 /** A2: which written card answers a plain-language question. Deterministic word overlap, no model call.
  *  A tie asks the reader to choose; nothing is run. */
@@ -57,6 +77,7 @@ export default async function ScansPage({ searchParams }: { searchParams: Promis
         <input id="ev-ask-q" name="ask" defaultValue={ask} placeholder="e.g. is the 50 day above the 200 day" maxLength={120} />
         <button type="submit">Ask</button>
         {ask && <AskResult question={ask} />}
+        {ask && <S26Result question={ask} />}
       </form>
       <form className="ev-filters" method="get" aria-label="Filter scan cards">
         <input name="q" defaultValue={p.q ?? ""} placeholder="Search" aria-label="Search" maxLength={80} />
