@@ -54,6 +54,70 @@ describe("nulogdash quality evidence", () => {
     expect(quality.metrics[0].verdict).not.toBe("meets_target");
   });
 
+  it("does not count inherited object keys as workload item outcomes", () => {
+    const quality = evaluateQualityEvidence({
+      source: { name: "fixture", version: "fixture-v1", runId: "synthetic-run", evaluatorVersion: "fixture-eval-v1" },
+      cutoffAt: "2026-11-20T21:00:00Z",
+      evidenceScope: "Synthetic regression fixture.",
+      workload: { eligible: 2, attempted: 2, useful: 1, skipped: 0, deferred: 0, errors: 0, items: [{ id: "one", status: "useful" }, { id: "two", status: "toString" }] } as unknown as QualityEvidenceInput["workload"],
+      metrics: [{ id: "accuracy", label: "Accuracy", observed: 0.99, eligibleDenominator: 2, measuredDenominator: 2, target: { operator: ">=", value: 0.8, rationale: "Synthetic target." } }],
+    });
+
+    expect(quality.workload.verdict).toBe("blocked");
+    expect(quality.metrics[0].verdict).toBe("blocked");
+  });
+
+  it("rejects a measured denominator larger than the eligible denominator", () => {
+    const quality = evaluateQualityEvidence({
+      source: { name: "fixture", version: "fixture-v1", runId: "synthetic-run", evaluatorVersion: "fixture-eval-v1" },
+      cutoffAt: "2026-11-20T21:00:00Z",
+      evidenceScope: "Synthetic regression fixture.",
+      workload: { eligible: 1, attempted: 1, useful: 1, skipped: 0, deferred: 0, errors: 0, items: [{ id: "one", status: "useful" }] },
+      metrics: [{ id: "accuracy", label: "Accuracy", observed: 0.99, eligibleDenominator: 1, measuredDenominator: 2, target: { operator: ">=", value: 0.8, rationale: "Synthetic target." } }],
+    });
+
+    expect(quality.metrics[0].verdict).toBe("blocked");
+  });
+
+  it("does not pass a metric whose cutoff is not a timestamp", () => {
+    const quality = evaluateQualityEvidence({
+      source: { name: "fixture", version: "fixture-v1", runId: "synthetic-run", evaluatorVersion: "fixture-eval-v1" },
+      cutoffAt: "not-a-date",
+      evidenceScope: "Synthetic regression fixture.",
+      workload: { eligible: 1, attempted: 1, useful: 1, skipped: 0, deferred: 0, errors: 0, items: [{ id: "one", status: "useful" }] },
+      metrics: [{ id: "accuracy", label: "Accuracy", observed: 0.99, eligibleDenominator: 1, measuredDenominator: 1, target: { operator: ">=", value: 0.8, rationale: "Synthetic target." } }],
+    });
+
+    expect(quality.metrics[0].verdict).toBe("blocked");
+  });
+
+  it("does not grade a numeric target that has no recorded rationale", () => {
+    const quality = evaluateQualityEvidence({
+      source: { name: "fixture", version: "fixture-v1", runId: "synthetic-run", evaluatorVersion: "fixture-eval-v1" },
+      cutoffAt: "2026-11-20T21:00:00Z",
+      evidenceScope: "Synthetic regression fixture.",
+      workload: { eligible: 1, attempted: 1, useful: 1, skipped: 0, deferred: 0, errors: 0, items: [{ id: "one", status: "useful" }] },
+      metrics: [{ id: "accuracy", label: "Accuracy", observed: 0.99, eligibleDenominator: 1, measuredDenominator: 1, target: { operator: ">=", value: 0.8 } }] as unknown as QualityEvidenceInput["metrics"],
+    });
+
+    expect(quality.metrics[0].verdict).toBe("missing");
+    expect(quality.metrics[0].verdict).not.toBe("meets_target");
+  });
+
+  it("does not render a non-string display reason from a versioned artifact", () => {
+    const quality = readQualityEvidence({
+      schemaVersion: "nulogdash-quality/v1",
+      source: { name: "fixture", version: "fixture-v1", runId: "synthetic-run", evaluatorVersion: "fixture-eval-v1" },
+      cutoffAt: "2026-11-20T21:00:00Z",
+      evidenceScope: "Synthetic regression fixture.",
+      workload: { eligible: 0, attempted: 0, useful: 0, skipped: 0, deferred: 0, errors: 0, items: [] },
+      metrics: [],
+      displayReason: { toString: "not text" },
+    });
+
+    expect(quality.displayReason).toBeNull();
+  });
+
   it("preserves a measured numeric zero as a real value when its evidence is complete", () => {
     const quality = evaluateQualityEvidence({
       source: { name: "fixture", version: "fixture-v1", runId: "synthetic-run", evaluatorVersion: "fixture-eval-v1" },

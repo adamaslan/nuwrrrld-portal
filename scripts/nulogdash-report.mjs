@@ -54,10 +54,10 @@ const results = [...run.results].sort(
 );
 const counts = results.reduce((acc, r) => { acc[r.status] = (acc[r.status] ?? 0) + 1; return acc; }, {});
 const total = results.length;
-// A failed feature still ran — it's distinct from blocked/not_run, which
-// never got the chance to. Excluding fail understated coverage whenever any
-// feature legitimately failed.
-const exercised = (counts.pass ?? 0) + (counts.fail ?? 0);
+// "Accepted response" coverage counts only probes that matched their accepted
+// response contract. A failed probe ran, but it did not return an accepted
+// response, so it is reported in its own count and not in this figure.
+const exercised = counts.pass ?? 0;
 const notExercised = (counts.blocked ?? 0) + (counts.not_run ?? 0);
 const coverage = total ? Math.round((exercised / total) * 100) : 0;
 
