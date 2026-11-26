@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UNTERMINATED_QUOTE_ERROR, parseTickerCsv, parseTickerCsvChecked } from "@/lib/watchlist-csv";
+import { MAX_CSV_FILE_BYTES, UNTERMINATED_QUOTE_ERROR, dedupeTickers, parseTickerCsv, parseTickerCsvChecked } from "@/lib/watchlist-csv";
 
 describe("parseTickerCsv", () => {
   it("reads a one-column list with no header", () => {
@@ -74,5 +74,30 @@ describe("malformed and legacy input", () => {
 
   it("returns a header-only file as no tickers without an error", () => {
     expect(parseTickerCsvChecked("ticker\n")).toEqual({ tickers: [], error: null });
+  });
+});
+
+describe("dedupeTickers", () => {
+  it("collapses repeats case-insensitively, keeps first-seen order, drops blanks", () => {
+    expect(dedupeTickers(["AAPL", "msft", "aapl", "", " MSFT ", "GOOG"])).toEqual(["AAPL", "msft", "GOOG"]);
+  });
+
+  it("turns a synthetic lot-level export into its unique symbols", () => {
+    const accounts = ["roth", "ira", "taxable"];
+    const symbols = Array.from({ length: 161 }, (_, i) => `S${i}`);
+    const lines = ["Account,Symbol,Description,Quantity"];
+    for (const acct of accounts) {
+      for (let lot = 0; lot < 12; lot++) {
+        for (const s of symbols) lines.push(`${acct},${s},"Lot ${lot}, desc",1`);
+      }
+    }
+    lines.push("roth,,Pending Activity,0");
+    const csv = lines.join("\n");
+    const { tickers, error } = parseTickerCsvChecked(csv);
+    expect(error).toBeNull();
+    expect(tickers.length).toBeGreaterThan(500);
+    expect(csv.length).toBeGreaterThan(64 * 1024);
+    expect(csv.length).toBeLessThan(MAX_CSV_FILE_BYTES);
+    expect(dedupeTickers(tickers)).toEqual(symbols);
   });
 });

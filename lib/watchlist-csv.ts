@@ -3,7 +3,12 @@
  * re-validates every value (lib/watchlist-import.ts), so nothing here is a
  * security boundary.
  */
-export const MAX_CSV_FILE_BYTES = 64 * 1024;
+/**
+ * Read-side cap only: the file never leaves the browser. What is uploaded is the
+ * deduped ticker list, which the server bounds separately (MAX_IMPORT_ROWS,
+ * MAX_IMPORT_BODY_BYTES). 1 MiB leaves ~8x headroom over a 1.5k-row lot-level export (~125 KB).
+ */
+export const MAX_CSV_FILE_BYTES = 1024 * 1024;
 const HEADER_NAMES = ["ticker", "symbol"];
 
 /**
@@ -88,4 +93,21 @@ export function parseTickerCsvChecked(text: string): TickerCsvResult {
 /** Tickers only; a malformed file yields [] (fail closed). Use parseTickerCsvChecked for the reason. */
 export function parseTickerCsv(text: string): string[] {
   return parseTickerCsvChecked(text).tickers;
+}
+
+/**
+ * Collapses repeats (case-insensitive, first spelling wins) and drops blank cells.
+ * Lot-level exports repeat a symbol once per lot and per account, so row counts
+ * must be judged after this, not before.
+ */
+export function dedupeTickers(raw: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const t of raw) {
+    const key = t.trim().toUpperCase();
+    if (key === "" || seen.has(key)) continue;
+    seen.add(key);
+    out.push(t.trim());
+  }
+  return out;
 }
