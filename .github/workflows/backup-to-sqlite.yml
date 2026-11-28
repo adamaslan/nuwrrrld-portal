@@ -11,10 +11,11 @@ name: Backup Neon to SQLite
 # Requires Node 22+ for the built-in `node:sqlite` module the backup script
 # uses (no npm dependency) — do not lower node-version below 22 here.
 on:
-  schedule:
+  # PAUSED 2026-11-28 (Neon quota), re-enable on/after 2026-12-01
+  # schedule:
     # 03:00 UTC daily — after hydrate-universe's 22:30 UTC weekday run and
     # precompute-ai's 00:10 UTC daily run, so the snapshot captures both.
-    - cron: '0 3 * * *'
+    # - cron: '0 3 * * *'
   workflow_dispatch:
     inputs:
       tables:
