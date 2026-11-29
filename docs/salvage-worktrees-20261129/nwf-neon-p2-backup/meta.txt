@@ -1,0 +1,6 @@
+path: nuwrrrld-portal/nwf-neon-p2-backup
+branch: perf/backup-incremental-daily-bars
+head: 42f8136a93e39ed59b771d9009c509bc782782a7
+--- ls-remote --heads origin perf/backup-incremental-daily-bars ---
+
+--- git status --porcelain ---

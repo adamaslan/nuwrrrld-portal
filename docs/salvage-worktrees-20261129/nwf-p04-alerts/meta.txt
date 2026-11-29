@@ -1,0 +1,21 @@
+path: nuwrrrld-portal/nwf-p04-alerts
+branch: adamaslan/nwf-p04-alerts
+head: e2b7ba9043131bf73af93eaa3ab8b5895c23c930
+--- ls-remote --heads origin adamaslan/nwf-p04-alerts ---
+
+--- git status --porcelain ---
+ M .github/actions/market-gate/workflows.test.mjs
+ M .github/workflows/signal-freshness-check.yml
+ M app/api/health/route.ts
+ M app/api/pipeline/hydrate-universe/route.ts
+ M scripts/check-card-freshness.mjs
+ M scripts/test-upsert-workflow-failure-issue.sh
+ M scripts/upsert-workflow-failure-issue.sh
+?? .agents/
+?? .codex/
+?? __tests__/p04-pipeline-alerting.test.ts
+?? docs/p04-pending/
+?? docs/p04-scheduled-pipeline-alert-audit.md
+?? lib/shared/card-freshness.ts
+?? scripts/check-missed-runs.mjs
+?? scripts/check-portal-health.mjs

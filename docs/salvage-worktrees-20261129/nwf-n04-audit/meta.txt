@@ -1,0 +1,11 @@
+path: nuwrrrld-portal/nwf-n04-audit
+branch: adamaslan/nwf-n04-audit
+head: e2b7ba9043131bf73af93eaa3ab8b5895c23c930
+--- ls-remote --heads origin adamaslan/nwf-n04-audit ---
+
+--- git status --porcelain ---
+ M docs/wiki-portal/decision-exact-offset-and-fresh-price-for-followed-tickers.md
+ M docs/wiki-portal/incident-2026-10-04-followed-tickers-never-produced-data.md
+?? .agents/
+?? .codex/
+?? docs/n04-operating-gaps-audit.md

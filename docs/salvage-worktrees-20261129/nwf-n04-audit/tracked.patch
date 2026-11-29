@@ -1,0 +1,93 @@
+diff --git a/docs/wiki-portal/decision-exact-offset-and-fresh-price-for-followed-tickers.md b/docs/wiki-portal/decision-exact-offset-and-fresh-price-for-followed-tickers.md
+index cf97759..2f2ac50 100644
+--- a/docs/wiki-portal/decision-exact-offset-and-fresh-price-for-followed-tickers.md
++++ b/docs/wiki-portal/decision-exact-offset-and-fresh-price-for-followed-tickers.md
+@@ -40,6 +40,18 @@ recent observation. Entry prices came from `live_prices` with no date check.
+ 6. **Every accepted price records its source** (`price_source` on picks and
+    observations), so a vendor switch appears in the data.
+ 
++## Alternatives considered
++
++- Score against the latest available close versus the close due for each fixed
++  horizon. The decision uses the due offset so a late observation cannot silently
++  change the label.
++- Borrow a later close when the due close is absent versus mark that horizon
++  void. The decision marks it void to keep the sample honest.
++- Require `live_prices` only versus use a bounded source chain. The decision
++  uses the documented freshness-checked fallback chain and records the source.
++- Use a holiday-aware exchange calendar versus weekday offsets with one weekday
++  of lag. The decision chose the simpler weekday rule and documents its limit.
++
+ ## Why
+ 
+ - A benchmark that is wrong with no error is worse than one that is empty. An
+@@ -57,6 +69,14 @@ recent observation. Entry prices came from `live_prices` with no date check.
+ - `daily_bars` closes are split-adjusted, while `live_prices` quotes are raw.
+   A split on a pick's ticker mid-horizon would distort the return. This is
+   noted, not handled.
++
++## Consequences
++
++- A missing or stale price can reduce the scored sample, but cannot silently
++  create a wrong hit-rate from a later observation.
++- Every accepted price carries a source label so vendor changes can be audited.
++- The weekday calendar and raw-versus-split-adjusted difference remain known
++  limitations, not hidden assumptions.
+ - Alpaca's last trade is an IEX print, not the official closing auction. The
+   fallback is labelled `alpaca_iex`, so the difference can be checked later.
+ 
+@@ -69,7 +89,14 @@ recent observation. Entry prices came from `live_prices` with no date check.
+ - Tests: `__tests__/followed-tickers-horizon-exit.test.ts`,
+   `__tests__/followed-tickers-price.test.ts`.
+ 
+-## Related
++## Validated by
++
++- `__tests__/followed-tickers-horizon-exit.test.ts`
++- `__tests__/followed-tickers-price.test.ts`
++- Source review of `resolveFollowedPrice` and `horizonExit`; this validates the
++  code contract, not current production-data freshness.
++
++## See also
+ 
+ - [[incident-2026-10-04-followed-tickers-never-produced-data]] — the failures that
+   made this decision necessary
+diff --git a/docs/wiki-portal/incident-2026-10-04-followed-tickers-never-produced-data.md b/docs/wiki-portal/incident-2026-10-04-followed-tickers-never-produced-data.md
+index 9c3e0ca..235eca3 100644
+--- a/docs/wiki-portal/incident-2026-10-04-followed-tickers-never-produced-data.md
++++ b/docs/wiki-portal/incident-2026-10-04-followed-tickers-never-produced-data.md
+@@ -38,6 +38,16 @@ Three latent defects would have corrupted the data once the pipeline ran:
+ Selection also never wrote a row to the pipeline run log, so the console could
+ not show failed or skipped selection attempts at all.
+ 
++## Root cause
++
++Three independent workflow defects prevented the benchmark from producing a
++complete cohort: the secret precheck called an API the default workflow token
++could not access; the daily time gate expected a cron hour GitHub did not
++deliver; and entry prices were limited to a small live-price table, silently
++excluding most candidates. Separate observer defects would have corrupted
++results after launch: horizons used a later close, the flip counter read the
++wrong key, completed picks were re-judged, and monthly selection had no run log.
++
+ ## Detection
+ 
+ Found by a read-only check, not by any alert: the production table counts were
+@@ -66,7 +76,7 @@ Fixed in the unblock-and-correctness PR (branch `fix/followed-tickers-unblock`):
+ - Resolved picks (`y1` scored) drop out of the daily council loop.
+ - Selection writes to the pipeline run log, including dry runs and skips.
+ 
+-## Still open (human action, not code)
++## Open items
+ 
+ - The Alpaca rung needs `ALPACA_API_KEY` and `ALPACA_API_SECRET` in the
+   production deployment environment. As of this writing they are present in
+@@ -76,7 +86,7 @@ Fixed in the unblock-and-correctness PR (branch `fix/followed-tickers-unblock`):
+ - The first cohort freeze and first forced observation are one-way production
+   writes. They wait on the owner's explicit go.
+ 
+-## Lessons
++## Impact on design
+ 
+ - A green workflow that skipped its only job is a failure. The gate and the
+   status line need to agree.

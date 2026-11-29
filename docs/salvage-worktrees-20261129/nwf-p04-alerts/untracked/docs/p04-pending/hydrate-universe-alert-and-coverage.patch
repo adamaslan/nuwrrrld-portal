@@ -1,0 +1,129 @@
+diff --git a/.github/workflows/hydrate-universe.yml b/.github/workflows/hydrate-universe.yml
+index c5e6d53..d7bc537 100644
+--- a/.github/workflows/hydrate-universe.yml
++++ b/.github/workflows/hydrate-universe.yml
+@@ -82,6 +82,9 @@ on:
+ permissions:
+   contents: read
+   issues: write
++  # The recovery path reads this run's own metadata so an older green run
++  # cannot close an issue a newer failure updated.
++  actions: read
+ 
+ # Serialize runs: `cancel-in-progress: false` lets an in-flight run finish and
+ # holds the next one *pending* — it queues, it does not skip. (A third trigger
+@@ -179,7 +182,12 @@ jobs:
+           node scripts/hydrate-local.mjs "${args[@]}" 2>&1 | tee hydrate.log
+ 
+       - name: Summarize
++        id: summarize
+         if: always()
++        env:
++          # Served symbols / attempted below this fails the run. Last green
++          # baseline (run 38495088573, 2026-10-14): 1008/1033 = 97.6%.
++          MIN_HYDRATION_COVERAGE: '0.9'
+         run: |
+           set -euo pipefail
+           # This step is `if: always()`, so it also runs after the hydrate step
+@@ -231,6 +239,9 @@ jobs:
+ 
+           if [ "${status:-}" = "skipped" ] && [ "${total:-0}" -eq 0 ]; then
+             echo "::notice::hydration lane skipped by the runtime clock gate"
++            # A clock-gated skip proves nothing about the writer, so it must
++            # not close an open failure issue.
++            echo "outcome=skipped" >> "$GITHUB_OUTPUT"
+             exit 0
+           fi
+           if [ "${status:-}" = "fail" ]; then
+@@ -268,6 +279,17 @@ jobs:
+             echo "::warning::${post} row(s) failed to post; compute succeeded but the portal rejected them"
+           fi
+ 
++          # Partial coverage is a failure below the floor, not a warning: a run
++          # that served 60% of the universe leaves 40% of cards silently stale.
++          served=$(( ${total:-0} - ${unservable:-0} - ${calc:-0} - ${post:-0} ))
++          if [ "${total:-0}" -gt 0 ]; then
++            if ! awk -v s="$served" -v t="$total" -v m="$MIN_HYDRATION_COVERAGE" 'BEGIN { exit !(s / t >= m) }'; then
++              echo "::error::hydration coverage ${served}/${total} is below the ${MIN_HYDRATION_COVERAGE} floor"
++              exit 1
++            fi
++          fi
++          echo "outcome=ok" >> "$GITHUB_OUTPUT"
++
+       - name: Upload hydration log
+         if: always()
+         uses: actions/upload-artifact@v4
+@@ -279,52 +301,26 @@ jobs:
+ 
+       # Phase 1.4 — make the silence audible. Eleven consecutive red runs went
+       # unnoticed for 15 days because a failed scheduled workflow notifies
+-      # nobody by default. This opens ONE tracking issue on the first failure
+-      # and adds a comment on each subsequent one, so the outage is visible on
+-      # the issues tab and via issue notifications. Closing the issue is the
+-      # human ack; a later green run does not auto-close it.
+-      - name: Open or update the hydration-failure tracking issue
+-        if: failure()
+-        uses: actions/github-script@v7
+-        with:
+-          script: |
+-            const label = 'hydration-failure';
+-            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+-            const body = [
+-              `Nightly universe hydration failed.`,
+-              ``,
+-              `- run: ${runUrl}`,
+-              `- workflow: \`${context.workflow}\``,
+-              `- trigger: \`${context.eventName}\``,
+-              `- commit: ${context.sha}`,
+-              ``,
+-              `The most common cause is a missing repo secret ` +
+-              `(\`PORTAL_PUSH_SECRET\`, \`ALPACA_API_KEY\`, \`ALPACA_API_SECRET\`) — ` +
+-              `see \`scripts/sync-hydration-secrets.sh\` and \`docs/manual-setup-todo.md\`. ` +
+-              `Close this issue once a run is green again.`,
+-            ].join('\n');
++      # nobody by default. P04 moved this onto the shared upsert script: one
++      # tracking issue (same title and label as before, so the open issue keeps
++      # collecting comments), a phone push on the first failure and every
++      # third repeat, and auto-close on the next scheduled run that actually
++      # wrote cards (a clock-gated skip does not count as recovery).
++      - name: Update hydration alert
++        if: always() && !cancelled() && (failure() || (github.event_name == 'schedule' && steps.summarize.outputs.outcome == 'ok'))
++        env:
++          GH_TOKEN: ${{ github.token }}
++          ALERT_MODE: ${{ job.status == 'failure' && 'failure' || 'recovery' }}
++          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
++          ISSUE_LABEL: hydration-failure
++        run: |
++          export RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
++          export ISSUE_TITLE="Nightly universe hydration is failing"
++          export ISSUE_BODY="Nightly universe hydration failed.
+ 
+-            const existing = await github.rest.issues.listForRepo({
+-              owner: context.repo.owner,
+-              repo: context.repo.repo,
+-              state: 'open',
+-              labels: label,
+-              per_page: 1,
+-            });
++          - run: ${RUN_URL}
++          - trigger: \`${{ github.event_name }}\`
++          - commit: ${{ github.sha }}
+ 
+-            if (existing.data.length > 0) {
+-              await github.rest.issues.createComment({
+-                owner: context.repo.owner,
+-                repo: context.repo.repo,
+-                issue_number: existing.data[0].number,
+-                body: `Another failed run — ${runUrl}`,
+-              });
+-            } else {
+-              await github.rest.issues.create({
+-                owner: context.repo.owner,
+-                repo: context.repo.repo,
+-                title: 'Nightly universe hydration is failing',
+-                body,
+-                labels: [label],
+-              });
+-            }
++          The most common cause is a missing repo secret (\`PORTAL_PUSH_SECRET\`, \`ALPACA_API_KEY\`, \`ALPACA_API_SECRET\`) — see \`scripts/sync-hydration-secrets.sh\` and \`docs/manual-setup-todo.md\`. A later scheduled run that writes cards closes this issue."
++          bash scripts/upsert-workflow-failure-issue.sh
