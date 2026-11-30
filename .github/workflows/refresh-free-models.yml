@@ -33,6 +33,7 @@ jobs:
           node-version: '20'
 
       - name: Refresh FREE_MODEL_CHAIN
+        id: refresh
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           MODEL_CHAIN_SIZE: '4'
@@ -57,7 +58,16 @@ jobs:
           echo "::error title=refresh-free-models failed::Exited $code — chain left untouched."
           exit "$code"
 
+      - name: Save refreshed chain for the live smoke workflow
+        if: steps.refresh.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: free-model-chain-candidate
+          path: lib/openrouter.ts
+          retention-days: 1
+
       - name: Open PR if the chain changed
+        id: chain-pr
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ github.token }}
@@ -73,6 +83,47 @@ jobs:
 
             Merge to redeploy. If this PR is empty/absent, the chain was already current.
           delete-branch: true
+
+      - name: Calculate model-chain changes
+        id: chain-delta
+        if: steps.refresh.outcome == 'success' && steps.chain-pr.outcome == 'success'
+        env:
+          BASE_SHA: ${{ github.sha }}
+        run: node scripts/free-model-chain-diff.mjs >> "$GITHUB_OUTPUT"
+
+      - name: Notify successful refresh
+        if: steps.refresh.outcome == 'success' && steps.chain-pr.outcome == 'success'
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          CHAIN_CHANGED: ${{ steps.chain-delta.outputs.changed }}
+          MODELS_ADDED: ${{ steps.chain-delta.outputs.added }}
+          MODELS_REMOVED: ${{ steps.chain-delta.outputs.removed }}
+          PR_NUMBER: ${{ steps.chain-pr.outputs.pull-request-number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$NTFY_TOPIC" ]; then
+            echo "::notice::NTFY_TOPIC is unset; success notification was not sent."
+            exit 0
+          fi
+          if [[ ! "$NTFY_TOPIC" =~ ^[A-Za-z0-9_-]+$ ]]; then
+            echo "::warning::NTFY_TOPIC is invalid; notification was not sent."
+            exit 0
+          fi
+          curl --silent --fail --max-time 10 --request POST \
+            --header 'Title: Free-model refresh succeeded' \
+            --header 'Priority: default' \
+            --header 'Tags: white_check_mark' \
+            --data-binary "Weekly refresh succeeded. Run: ${RUN_URL}" \
+            "https://ntfy.sh/${NTFY_TOPIC}" || echo "::warning::ntfy success delivery failed"
+          if [ "$CHAIN_CHANGED" = true ]; then
+            PR_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/pull/${PR_NUMBER}"
+            curl --silent --fail --max-time 10 --request POST \
+              --header 'Title: Free-model chain updated' \
+              --header 'Priority: high' \
+              --header 'Tags: rotating_light' \
+              --data-binary "Added: ${MODELS_ADDED:-none}; removed: ${MODELS_REMOVED:-none}. PR #${PR_NUMBER:-not-created}: ${PR_URL}" \
+              "https://ntfy.sh/${NTFY_TOPIC}" || echo "::warning::ntfy model-change delivery failed"
+          fi
 
   # ── Notify on failure ──────────────────────────────────────────────────
   # This weekly cron has gone red on scheduled runs before with nothing

@@ -24,7 +24,7 @@
  */
 import { runSeat } from "@/lib/openrouter";
 
-const MCP_URL = process.env.MCP_BACKEND_URL ?? "https://gcp3-backend-cif7ppahzq-uc.a.run.app";
+const MCP_URL = process.env.MCP_BACKEND_URL;
 const GROUNDING_TIMEOUT_MS = 8_000;
 
 /** Answer budget. `runSeat`'s own 1200 is the smallest budget that

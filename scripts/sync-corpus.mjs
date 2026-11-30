@@ -10,14 +10,15 @@
  *
  * Files about the RAG tooling rather than trading are excluded — they would
  * compile into "evidence" about pipelines, not markets. A file removed
- * upstream is removed here too (git history keeps it; the PR shows it).
+ * upstream is archived from the live corpus directory; its PR includes both
+ * the removal and the preserved archive copy.
  *
  * Zero deps, native fetch. GITHUB_TOKEN is optional (raises the API rate
  * limit); the source repo is public.
  *
  * Exit codes: 0 = success (changed or not), 1 = fetch/IO failure.
  */
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -25,6 +26,10 @@ const SOURCE_REPO = "adamaslan/ai-text-opt";
 const SOURCE_DIR = "docs/trader-qa";
 const repoRoot = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const TARGET_DIR = join(repoRoot, "corpus", "trader-qa");
+const MAX_FILE_BYTES = 1_000_000;
+const MAX_FILE_LINES = 10_000;
+const MAX_TOTAL_BYTES = 20_000_000;
+const MAX_TOTAL_LINES = 100_000;
 
 /** Outlines, previews, and RAG-tooling notes — not trading content. */
 export const EXCLUDED_FILES = new Set([
@@ -74,14 +79,30 @@ async function main() {
     // corpus; refuse rather than mirror the emptiness into a delete-everything PR.
     throw new Error(`no includable .md files under ${SOURCE_REPO}/${SOURCE_DIR}`);
   }
+  const sourceFiles = [];
+  let totalBytes = 0;
+  let totalLines = 0;
+  for (const path of sourcePaths) {
+    const text = await fetchRaw(path);
+    const bytes = Buffer.byteLength(text, "utf8");
+    const lines = text.split("\n").length;
+    if (bytes > MAX_FILE_BYTES || lines > MAX_FILE_LINES) {
+      throw new Error(`${path} exceeds corpus guard (${bytes} bytes, ${lines} lines)`);
+    }
+    totalBytes += bytes;
+    totalLines += lines;
+    if (totalBytes > MAX_TOTAL_BYTES || totalLines > MAX_TOTAL_LINES) {
+      throw new Error(`source corpus exceeds aggregate guard (${totalBytes} bytes, ${totalLines} lines)`);
+    }
+    sourceFiles.push({ path, text });
+  }
   await mkdir(TARGET_DIR, { recursive: true });
 
   const wanted = new Set();
   let written = 0;
-  for (const path of sourcePaths) {
+  for (const { path, text } of sourceFiles) {
     const name = path.split("/").pop();
     wanted.add(name);
-    const text = await fetchRaw(path);
     const target = join(TARGET_DIR, name);
     if ((await readIfExists(target)) === text) continue;
     await writeFile(target, text);
@@ -92,9 +113,12 @@ async function main() {
   let removed = 0;
   for (const name of await readdir(TARGET_DIR)) {
     if (name.endsWith(".md") && !wanted.has(name)) {
-      await rm(join(TARGET_DIR, name));
+      const archivedName = `${Date.now()}-${name}`;
+      const archiveDir = join(repoRoot, "file-archive", "corpus", "trader-qa");
+      await mkdir(archiveDir, { recursive: true });
+      await rename(join(TARGET_DIR, name), join(archiveDir, archivedName));
       removed++;
-      console.log(`  removed ${name} (gone upstream or now excluded)`);
+      console.log(`  archived ${name} (gone upstream or now excluded)`);
     }
   }
 

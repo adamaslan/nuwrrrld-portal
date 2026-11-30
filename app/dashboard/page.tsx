@@ -10,7 +10,7 @@ import { HealthBanner } from "./HealthBanner";
 import type { IndexChip, MoverChip } from "./DashboardCockpit";
 import "./dashboard.css";
 
-const MCP_URL = process.env.MCP_BACKEND_URL ?? "https://gcp3-backend-cif7ppahzq-uc.a.run.app";
+const MCP_URL = process.env.MCP_BACKEND_URL;
 
 interface IndexEntry {
   symbol?: string;

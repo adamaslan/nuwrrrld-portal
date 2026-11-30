@@ -20,7 +20,7 @@ on:
         required: false
         type: choice
         options: ['iex', 'sip']
-        default: 'iex'
+        default: 'sip'
       limit:
         description: 'Cap symbols for the bar fetch (blank = all). Smoke test.'
         required: false
@@ -56,18 +56,18 @@ jobs:
 
       - name: Store daily bars
         env:
-          PORTAL_URL: ${{ secrets.PORTAL_URL || 'https://financial.nuwrrrld.com' }}
+          PORTAL_URL: ${{ secrets.PORTAL_URL }}
           PORTAL_PUSH_SECRET: ${{ secrets.PORTAL_PUSH_SECRET }}
           ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
           ALPACA_API_SECRET: ${{ secrets.ALPACA_API_SECRET }}
           IN_BACKFILL: ${{ github.event.inputs.backfillDays }}
-          IN_FEED: ${{ github.event.inputs.feed }}
+          IN_FEED: ${{ github.event.inputs.feed || 'sip' }}
           IN_LIMIT: ${{ github.event.inputs.limit }}
           IN_DRY_RUN: ${{ github.event.inputs.dryRun }}
         run: |
           set -euo pipefail
-          if [ -z "${PORTAL_PUSH_SECRET}" ] || [ -z "${ALPACA_API_KEY}" ] || [ -z "${ALPACA_API_SECRET}" ]; then
-            echo "::error::PORTAL_PUSH_SECRET / ALPACA_API_KEY / ALPACA_API_SECRET must all be set — see scripts/sync-hydration-secrets.sh"
+          if [ -z "${PORTAL_URL}" ] || [ -z "${PORTAL_PUSH_SECRET}" ] || [ -z "${ALPACA_API_KEY}" ] || [ -z "${ALPACA_API_SECRET}" ]; then
+            echo "::error::PORTAL_URL / PORTAL_PUSH_SECRET / ALPACA_API_KEY / ALPACA_API_SECRET must all be set — see scripts/sync-hydration-secrets.sh"
             exit 1
           fi
           args=()
@@ -80,12 +80,12 @@ jobs:
       - name: Run the engine (shadow)
         if: github.event.inputs.dryRun != 'true'
         env:
-          PORTAL_URL: ${{ secrets.PORTAL_URL || 'https://financial.nuwrrrld.com' }}
+          PORTAL_URL: ${{ secrets.PORTAL_URL }}
           PORTAL_PUSH_SECRET: ${{ secrets.PORTAL_PUSH_SECRET }}
-          IN_FEED: ${{ github.event.inputs.feed }}
+          IN_FEED: ${{ github.event.inputs.feed || 'sip' }}
         run: |
           set -euo pipefail
-          node scripts/engine-run.mjs --mode=shadow --feed="${IN_FEED:-iex}" 2>&1 | tee run.log
+          node scripts/engine-run.mjs --mode=shadow --feed="${IN_FEED:-sip}" 2>&1 | tee run.log
 
       - name: Summarize
         if: always()
@@ -109,3 +109,24 @@ jobs:
             run.log
           retention-days: 7
           if-no-files-found: ignore
+
+  notify:
+    name: Failure notification
+    needs: [engine]
+    if: failure() && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Open or update engine failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_MODE: failure
+          ISSUE_TITLE: Engine nightly failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ISSUE_BODY: "The shadow engine workflow failed after successful hydration. Review the run logs and hydration freshness before retrying."
+        run: bash scripts/upsert-workflow-failure-issue.sh

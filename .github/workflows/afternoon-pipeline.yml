@@ -116,7 +116,6 @@ jobs:
             -d "{\"dry_run\": ${{ inputs.dry_run || false }}, \"session\": \"afternoon\"}")
           echo "status=$STATUS" >> "$GITHUB_OUTPUT"
           echo "signals HTTP $STATUS"
-          jq . /tmp/signals.json 2>/dev/null || cat /tmp/signals.json
           if [[ "$STATUS" != 2* ]]; then
             echo "::error::signals refresh returned HTTP $STATUS"
             exit 1
@@ -134,7 +133,6 @@ jobs:
             -d "{\"dry_run\": ${{ inputs.dry_run || false }}, \"session\": \"afternoon\"}")
           echo "status=$STATUS" >> "$GITHUB_OUTPUT"
           echo "council HTTP $STATUS"
-          jq . /tmp/council.json 2>/dev/null || cat /tmp/council.json
           if [[ "$STATUS" != 2* ]]; then
             echo "::error::council run returned HTTP $STATUS"
             exit 1
@@ -150,7 +148,6 @@ jobs:
             -H "Authorization: Bearer $CRON_SECRET" \
             -H "Content-Type: application/json" \
             -d "{\"dry_run\": ${{ inputs.dry_run || false }}, \"session\": \"afternoon\"}")
-          jq . /tmp/theses.json 2>/dev/null || cat /tmp/theses.json
           if [[ "$STATUS" != 2* ]]; then
             echo "::error::theses score returned HTTP $STATUS"
             exit 1

@@ -36,7 +36,7 @@ if (!SECRET) fail("PORTAL_PUSH_SECRET is not set");
 
 const flag = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const MODE = flag("mode") ?? "shadow";
-const FEED = flag("feed") ?? "iex";
+const FEED = flag("feed") ?? "sip";
 const LIMIT = Number(flag("limit") ?? 400);
 if (!["shadow", "live"].includes(MODE)) fail("--mode must be shadow or live");
 if (!["iex", "sip"].includes(FEED)) fail("--feed must be iex or sip");

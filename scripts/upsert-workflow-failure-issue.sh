@@ -108,6 +108,7 @@ if [[ -n "$existing_issue" ]]; then
     --body "Failed again:
 
 ${ISSUE_BODY}"
+  notify_phone "Failure: ${RUN_URL:-}" high rotating_light
 else
   gh issue create \
     --repo "$GITHUB_REPOSITORY" \

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import sql from "@/lib/db";
 import { PRICES } from "@/lib/stripe";
 
-const MCP_URL = process.env.MCP_BACKEND_URL ?? "https://gcp3-backend-cif7ppahzq-uc.a.run.app";
+const MCP_URL = process.env.MCP_BACKEND_URL;
 const TIMEOUT_MS = 5_000;
 
 type DepStatus = "ok" | "degraded" | "down" | "not_configured";
@@ -30,6 +30,7 @@ async function withTimeout<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<
 }
 
 async function checkMcp(): Promise<DepResult> {
+  if (!MCP_URL) return { status: "not_configured", latencyMs: null, error: "MCP_BACKEND_URL not set" };
   const start = Date.now();
   try {
     const res = await withTimeout((signal) => fetch(`${MCP_URL}/health`, { signal }));

@@ -12,7 +12,7 @@ export const globalDigestCache: { digest: DigestPayload | null; pushedAt: number
   pushedAt: 0,
 };
 
-const MCP_URL = process.env.MCP_BACKEND_URL ?? "https://gcp3-backend-cif7ppahzq-uc.a.run.app";
+const MCP_URL = process.env.MCP_BACKEND_URL;
 const FETCH_TIMEOUT_MS = 8_000;
 
 // Per-user cache: Neon is the durable store (survives serverless cold starts —

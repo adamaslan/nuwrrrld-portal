@@ -116,6 +116,14 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      # The runner image does not guarantee AWS CLI; hydration uses it to
+      # reserve the shared Alpaca request budget before fetching bars.
+      - name: Install AWS CLI
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes awscli
+          aws --version
+
       # The script needs only @neondatabase/serverless-free plain fetch, but it
       # imports from scripts/lib/, so the repo must be installed to run it.
       - name: Install dependencies

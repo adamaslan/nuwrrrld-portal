@@ -2,24 +2,19 @@ name: Live model-chain smoke
 
 # The only tests that touch real LLM providers (__tests__/live) never ran
 # unattended (docs/gha-tests-and-cloud-parity.md §3.3 K). This runs the cheap
-# one weekly: FREE_MODEL_CHAIN reachability, every council seat answering, and
+# checks after the free-model refresh: FREE_MODEL_CHAIN reachability, every council seat answering, and
 # the fetchWithModelFallback path. Every chain entry is a $0 free-tier id, and
 # one of the tests asserts exactly that.
 #
-# It also runs on PRs that change the chain or these tests, so a chain edit is
-# checked against live providers before it merges.
+# The refresh workflow publishes its proposed chain as a short-lived artifact;
+# this workflow installs that candidate and probes it before the PR merges.
 
 on:
-  schedule:
-    - cron: '35 7 * * 1'   # Mondays 07:35 UTC, after refresh-free-models (06:17)
-  workflow_dispatch: {}
-  pull_request:
+  workflow_run:
+    workflows: ['Refresh free model chain']
+    types: [completed]
     branches: [main]
-    paths:
-      - lib/openrouter.ts
-      - __tests__/live/**
-      - test/live-setup.ts
-      - .github/workflows/live-smoke.yml
+  workflow_dispatch: {}
 
 concurrency:
   group: live-smoke-${{ github.ref }}
@@ -30,14 +25,29 @@ permissions:
 
 jobs:
   model-chain:
-    # Fork PRs get no secrets; skip rather than fail on a missing key.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Download the refreshed model-chain candidate
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@v4
+        with:
+          name: free-model-chain-candidate
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: /tmp/free-model-chain-candidate
+
+      - name: Install refreshed model-chain candidate
+        if: github.event_name == 'workflow_run'
+        run: cp /tmp/free-model-chain-candidate/openrouter.ts lib/openrouter.ts
 
       - uses: actions/setup-node@v4
         with:
@@ -57,3 +67,25 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: npx vitest run --project live __tests__/live/model-chain.live.test.ts
+
+  notify:
+    name: Failure notification
+    needs: [model-chain]
+    if: failure() && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Open or update live-smoke failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_MODE: failure
+          ISSUE_TITLE: Live model-chain smoke failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ISSUE_BODY: "Live model-chain smoke failed. Review the provider response and free-tier budget before retrying."
+        run: bash scripts/upsert-workflow-failure-issue.sh

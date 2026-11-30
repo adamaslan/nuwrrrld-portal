@@ -9,7 +9,7 @@ import type { HoldFoldPayload } from "@/lib/shared/holdfold-map";
 // importers of "@/app/api/holdfold/route" keep resolving.
 export type { HoldFoldVerdict, HoldFoldPayload } from "@/lib/shared/holdfold-map";
 
-const MCP_URL = process.env.MCP_BACKEND_URL ?? "https://gcp3-backend-cif7ppahzq-uc.a.run.app";
+const MCP_URL = process.env.MCP_BACKEND_URL;
 const TIMEOUT_MS = 8_000;
 
 async function fetchSignals(): Promise<unknown> {

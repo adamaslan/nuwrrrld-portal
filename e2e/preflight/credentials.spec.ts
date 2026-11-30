@@ -79,11 +79,11 @@ test.describe("Credential preflight — core liveness", () => {
     expect(res.status(), "OpenRouter rejected the key (401 = revoked/typo)").toBe(200);
   });
 
-  test("MCP_BACKEND_URL points at a live GCP Cloud Run service", async ({ request }) => {
-    const base = process.env.MCP_BACKEND_URL;
-    test.skip(!base, "MCP_BACKEND_URL unset — falls back to the hardcoded default");
-    const res = await request.get(`${base}/health`, { timeout: 15_000 });
-    // First hit may be a cold start; 5xx here is the cold-start signature.
-    expect(res.status(), "MCP backend unhealthy or cold-starting past timeout").toBe(200);
+  test("Portal health route responds without a slot 1 backend URL", async ({ request }) => {
+    const res = await request.get("/api/health", { timeout: 15_000 });
+    expect(res.status(), "portal health route failed").toBe(200);
+    const body = await res.json();
+    expect(body).toHaveProperty("mcp");
+    expect(body).toHaveProperty("neon");
   });
 });

@@ -16,7 +16,7 @@ import { cacheTtlMinutes, isCacheFresh, normalizeTicker } from "@/lib/shared/sig
 // route) keep resolving them from here; their canonical home is signal-policy.
 export { normalizeTicker, isCacheFresh } from "@/lib/shared/signal-policy";
 
-const MCP_URL = process.env.MCP_BACKEND_URL ?? "https://gcp3-backend-cif7ppahzq-uc.a.run.app";
+const MCP_URL = process.env.MCP_BACKEND_URL;
 const FETCH_TIMEOUT_MS = 8_000;
 
 interface CachedEntry {

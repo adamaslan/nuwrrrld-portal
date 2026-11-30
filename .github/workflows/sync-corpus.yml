@@ -10,12 +10,14 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   sync:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
@@ -33,13 +35,34 @@ jobs:
         with:
           branch: chore/sync-corpus
           base: main
-          add-paths: corpus/trader-qa/**
           commit-message: 'chore(corpus): sync trader-qa from ai-text-opt'
           title: 'chore(corpus): weekly trader-qa sync from ai-text-opt'
           body: |
             Automated sync of `corpus/trader-qa/` from `adamaslan/ai-text-opt`
             (`docs/trader-qa/`, minus `EXCLUDED_FILES` in `scripts/sync-corpus.mjs`).
+            Files removed upstream are archived under `file-archive/corpus/trader-qa/`.
 
             Review the diff as corpus content: whatever merges here gets compiled
             into `grounding_pack` and cited to the council as evidence.
           delete-branch: true
+
+  notify:
+    name: Failure notification
+    needs: [sync]
+    if: failure() && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Open or update sync failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_MODE: failure
+          ISSUE_TITLE: Weekly corpus sync failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ISSUE_BODY: "Scheduled corpus sync failed. Inspect the run log before retrying or merging corpus content."
+        run: bash scripts/upsert-workflow-failure-issue.sh
