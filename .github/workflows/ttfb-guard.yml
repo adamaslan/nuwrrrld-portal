@@ -1,0 +1,49 @@
+name: TTFB guard
+
+# Nothing failed when the landing page regressed from 2 s to 7 s (docs/global-nwf
+# todo FE23). This fetches public pages and fails when BOTH of two samples exceed
+# the budget, so a single cold start does not page anyone. Read-only, no secrets.
+
+on:
+  schedule:
+    - cron: '20 13 * * 1-5'   # weekdays 13:20 UTC, during US market prep
+  workflow_dispatch: {}
+
+concurrency:
+  group: ttfb-guard
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ttfb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE: https://financial.nuwrrrld.com
+    steps:
+      - name: Check TTFB budgets
+        run: |
+          set -u
+          fail=0
+          # path:budget_seconds
+          for spec in "/:3.0" "/signals:2.0" "/api/council/sample:3.0" "/api/health:5.0"; do
+            path="${spec%%:*}"; budget="${spec##*:}"
+            samples=()
+            for i in 1 2; do
+              t=$(curl -s -o /dev/null -w '%{time_starttransfer}' --max-time 30 "$SITE$path" || echo 99)
+              samples+=("$t")
+              sleep 2
+            done
+            over=0
+            for t in "${samples[@]}"; do
+              awk -v t="$t" -v b="$budget" 'BEGIN{exit !(t>b)}' && over=$((over+1))
+            done
+            echo "$path budget=${budget}s samples=${samples[*]}"
+            if [ "$over" -eq 2 ]; then
+              echo "::error::$path exceeded ${budget}s on both samples (${samples[*]})"
+              fail=1
+            fi
+          done
+          exit $fail

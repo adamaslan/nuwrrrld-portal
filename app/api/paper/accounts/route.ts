@@ -15,6 +15,8 @@ import { PAPER_ACCOUNTS, type PaperAccount } from "@/lib/shared/paper-policy";
 import { buildLeaderboardView, RUN_LOOKUP_FAILED, type LeaderboardVM, type AccountMetrics, type LatestRunSummary } from "@/lib/shared/paper-view";
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
+// Edge cache so a cold function instance (empty module cache) is not what visitors wait on.
+const PUBLIC_CACHE = { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } };
 let cache: { data: LeaderboardVM; expiresAt: number } | null = null;
 
 async function generate(): Promise<LeaderboardVM> {
@@ -42,12 +44,12 @@ async function generate(): Promise<LeaderboardVM> {
 
 export async function GET() {
   if (cache && cache.expiresAt > Date.now()) {
-    return NextResponse.json(cache.data);
+    return NextResponse.json(cache.data, PUBLIC_CACHE);
   }
   try {
     const data = await generate();
     cache = { data, expiresAt: Date.now() + CACHE_TTL_MS };
-    return NextResponse.json(data);
+    return NextResponse.json(data, PUBLIC_CACHE);
   } catch (err) {
     console.error("[paper/accounts] error", err);
     return NextResponse.json({ error: "paper portfolios unavailable" }, { status: 503 });
