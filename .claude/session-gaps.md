@@ -334,3 +334,11 @@
 - end reason: other
 - next session: run the `end-session` skill early (while context is
   still >50%) to produce a real handoff instead of this stub.
+
+## [2026-09-29 21:32] session ended with no handoff written
+- branch: `feat/paper-policy-v2-migration`
+- uncommitted files: 0
+- unpushed commits: 2
+- end reason: other
+- next session: run the `end-session` skill early (while context is
+  still >50%) to produce a real handoff instead of this stub.
