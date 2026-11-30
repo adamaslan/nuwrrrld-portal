@@ -4,7 +4,7 @@ import { getCouncilSample } from "@/app/dashboard/holdfold/council-sample";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@clerk/nextjs/server";
-import { adaptLiveSignals } from "@/lib/digest";
+import { adaptLiveSignals, type SignalPayload } from "@/lib/digest";
 import { flagLive } from "@/lib/flags";
 import { SmoothScroll } from "@/components/landing/SmoothScroll";
 import { Reveal } from "@/components/landing/Reveal";
@@ -15,22 +15,35 @@ import { CouncilScrollDebate } from "@/components/landing/CouncilScrollDebate";
 import { RiskSpotlight } from "@/components/landing/RiskSpotlight";
 import { HowItWorks } from "@/components/landing/HowItWorks";
 import { PublicCouncilDemo } from "@/components/landing/PublicCouncilDemo";
+import { PublicVerdictRecord } from "@/components/landing/PublicVerdictRecord";
 import { PreLoginNav, PreLoginFooter } from "@/components/landing/PreLoginShell";
 import TwoAudiences from "@/components/landing/TwoAudiences";
 import "./landing.css";
 
 async function fetchLandingData() {
-  // The track record is hidden during the dark launch, so skip its query too.
-  const [signals, council] = await Promise.allSettled([
-    getStoredSignals(), getCouncilSample(),
-    flagLive("backtest_hit_rates") ? getAggregateTrackRecord() : Promise.resolve(null),
-  ]);
-  const digest = signals.status === "fulfilled" ? adaptLiveSignals(signals.value) : null;
+  const [signalResult, council] = await Promise.allSettled([getStoredSignals(), getCouncilSample()]);
+  let digest: ReturnType<typeof adaptLiveSignals> | null = null;
+  if (signalResult.status === "fulfilled") {
+    try {
+      digest = adaptLiveSignals(signalResult.value);
+    } catch {
+      // Keep the landing page usable when an upstream payload is malformed.
+    }
+  }
+  const freshSignals = digest?.signals.filter((signal) => !signal.isStale) ?? [];
+  const signalState = !digest
+    ? "unavailable"
+    : freshSignals.length > 0
+      ? "fresh"
+      : digest.signals.length > 0
+        ? "stale"
+        : "empty";
   return {
-    topSignals: digest?.signals.slice(0, 4) ?? null,
+    topSignals: freshSignals.slice(0, 4),
+    signalState,
     council: council.status === "fulfilled" ? council.value : null,
 
-    coverage: coverageFromDigest(digest),
+    coverage: coverageFromSignals(freshSignals),
   };
 }
 
@@ -41,13 +54,13 @@ async function fetchLandingData() {
  * here keeps the landing page honest on days the tracked universe changes size,
  * instead of hardcoding a number that quietly drifts away from the engine.
  */
-function coverageFromDigest(digest: ReturnType<typeof adaptLiveSignals> | null) {
-  if (!digest || digest.signals.length === 0) return null;
-  const checks = digest.signals.reduce(
+function coverageFromSignals(signals: readonly SignalPayload[]) {
+  if (signals.length === 0) return null;
+  const checks = signals.reduce(
     (sum, s) => sum + (s.signalCounts?.total ?? s.indicators.length),
     0,
   );
-  return { tickers: digest.signals.length, checks };
+  return { tickers: signals.length, checks };
 }
 
 export default async function Home() {
@@ -58,7 +71,7 @@ export default async function Home() {
 }
 
 async function LandingContent() {
-  const { topSignals, council, coverage } = await fetchLandingData();
+  const { topSignals, signalState, council, coverage } = await fetchLandingData();
 
   return (
     <div className="nwf-landing">
@@ -123,27 +136,32 @@ async function LandingContent() {
                 <div className="statusbar"><span>9:41</span><span>Signals</span></div>
                 <div className="app-title">
                   <strong>Today</strong>
-                  <span className="pill">{topSignals ? `${topSignals.length} reads` : "Live"}</span>
+                  <span className="pill">{signalState === "fresh" ? `${topSignals.length} fresh reads` : "Sample preview"}</span>
                 </div>
                 <div className="brief-card">
-                  {topSignals ? topSignals.map((sig) => {
-                    const pct = sig.confidence === "high" ? 91 : sig.confidence === "medium" ? 65 : 40;
+                  {signalState === "fresh" ? topSignals.map((sig) => {
                     const cls = sig.direction === "bullish" ? "up" : sig.direction === "bearish" ? "down" : "flat";
                     const label = sig.direction === "bullish" ? "BUY" : sig.direction === "bearish" ? "SELL" : "HOLD";
                     return (
                       <div key={sig.id} className="signal-row">
                         <b>{sig.ticker}</b>
-                        <div className="bar"><span style={{ width: `${pct}%` }} /></div>
+                        <span className="signal-confidence">{sig.confidence} confidence</span>
                         <span className={cls}>{label}</span>
                       </div>
                     );
                   }) : (
                     <>
-                      <p className="sample-data-tag">Sample data — live backend unavailable</p>
-                      <div className="signal-row"><b>SOXX</b><div className="bar"><span style={{ width: "91%" }} /></div><span className="up">BUY</span></div>
-                      <div className="signal-row"><b>XLK</b><div className="bar"><span style={{ width: "74%" }} /></div><span className="up">BUY</span></div>
-                      <div className="signal-row"><b>JETS</b><div className="bar"><span style={{ width: "58%" }} /></div><span className="flat">HOLD</span></div>
-                      <div className="signal-row"><b>XLE</b><div className="bar"><span style={{ width: "36%" }} /></div><span className="down">SELL</span></div>
+                      <p className="sample-data-tag">
+                        {signalState === "stale"
+                          ? "Illustrative sample — stored signals are stale"
+                          : signalState === "empty"
+                            ? "Illustrative sample — no stored signals yet"
+                            : "Illustrative sample — live signal data unavailable"}
+                      </p>
+                      <div className="signal-row"><b>SOXX</b><span className="signal-confidence">High confidence</span><span className="up">BUY</span></div>
+                      <div className="signal-row"><b>XLK</b><span className="signal-confidence">High confidence</span><span className="up">BUY</span></div>
+                      <div className="signal-row"><b>JETS</b><span className="signal-confidence">Medium confidence</span><span className="flat">HOLD</span></div>
+                      <div className="signal-row"><b>XLE</b><span className="signal-confidence">Low confidence</span><span className="down">SELL</span></div>
                     </>
                   )}
                 </div>
@@ -417,6 +435,8 @@ async function LandingContent() {
           )}
         </div>
       </section>
+
+      <PublicVerdictRecord />
 
       <HowItWorks />
 

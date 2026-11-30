@@ -197,14 +197,14 @@ SEO stay server-rendered.
 - [x] Scroll-reveal sections (`Reveal`); stat counters (`StatCounter`).
 
 **Phase 3 — Sell the core features**
-- [ ] Sticky scroll-through council debate (replaces the three static phones).
-- [ ] Dedicated RISK-seat section.
-- [ ] "How it works" in 3 plain-language steps.
+- [x] Sticky scroll-through council debate (replaces the three static phones) — `components/landing/CouncilScrollDebate.tsx`.
+- [x] Dedicated RISK-seat section — `components/landing/RiskSpotlight.tsx`.
+- [x] "How it works" in 3 plain-language steps — `components/landing/HowItWorks.tsx`.
 
 **Phase 4 — Viral loop**
-- [ ] Public no-login "ask the council" demo (rate-limited, cached, 1/day/IP).
-- [ ] `/api/og/verdict/[ticker]` share cards + `/verdict/[ticker]` public pages.
-- [ ] Public rolling track record from the verdict ledger.
+- [ ] Public no-login "ask the council" demo (rate-limited, cached, 1/day/IP). UI and API are implemented (`components/landing/PublicCouncilDemo.tsx`, `app/api/council/public/route.ts`), but `council_public_demo` remains off while answer safety is unresolved.
+- [x] `/api/og/verdict/[ticker]` share cards + `/verdict/[ticker]` public pages — `app/api/og/verdict/[ticker]/route.tsx`, `app/verdict/[ticker]/page.tsx`.
+- [x] Public rolling 30-day record of directions from the verdict ledger — shown on `/` and `/track-record` as calls recorded by direction. It is clearly labeled as a call record, not a win rate, because this ledger does not store settled outcomes.
 
 ---
 

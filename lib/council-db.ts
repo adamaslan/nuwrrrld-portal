@@ -100,6 +100,73 @@ export async function recentVerdicts(
   }
 }
 
+export interface PublicVerdictRecordSummary {
+  total: number;
+  bullish: number;
+  bearish: number;
+  neutral: number;
+  latestTicker: string | null;
+  latestAt: string | null;
+}
+
+function normalizeCreatedAt(value: Date | string): string {
+  if (value instanceof Date) return value.toISOString();
+  const timestamp = String(value);
+  if (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(timestamp)) return timestamp;
+  return `${timestamp.replace(" ", "T")}Z`;
+}
+
+/**
+ * A 30-day summary of ticker verdicts already exposed by the public verdict
+ * pages. This is a record of calls, not a performance score: the verdict
+ * ledger does not store settled outcomes.
+ */
+export async function recentPublicVerdictRecord(): Promise<PublicVerdictRecordSummary | null> {
+  try {
+    // Use a timestamp literal accepted by both Postgres and the repo's SQLite
+    // backup path; SQLite stores these columns as `YYYY-MM-DD HH:mm:ss` text.
+    const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .replace("T", " ")
+      .replace("Z", "+00:00");
+    const [counts, latest] = await Promise.all([
+      sql`
+        SELECT count(*) AS total,
+               sum(CASE WHEN direction = 'bullish' THEN 1 ELSE 0 END) AS bullish,
+               sum(CASE WHEN direction = 'bearish' THEN 1 ELSE 0 END) AS bearish,
+               sum(CASE WHEN direction = 'neutral' THEN 1 ELSE 0 END) AS neutral
+        FROM council_verdicts
+        WHERE ticker IS NOT NULL AND ticker <> ''
+          AND created_at >= ${since}
+          AND direction IN ('bullish', 'bearish', 'neutral')
+      `,
+      sql`
+        SELECT ticker, created_at
+        FROM council_verdicts
+        WHERE ticker IS NOT NULL AND ticker <> ''
+          AND created_at >= ${since}
+          AND direction IN ('bullish', 'bearish', 'neutral')
+        ORDER BY created_at DESC
+        LIMIT 1
+      `,
+    ]);
+    const total = Number(counts[0]?.total ?? 0);
+    if (!Number.isFinite(total) || total <= 0) return null;
+    return {
+      total,
+      bullish: Number(counts[0]?.bullish ?? 0),
+      bearish: Number(counts[0]?.bearish ?? 0),
+      neutral: Number(counts[0]?.neutral ?? 0),
+      latestTicker: latest[0]?.ticker ? String(latest[0].ticker) : null,
+      latestAt: latest[0]?.created_at
+        ? normalizeCreatedAt(latest[0].created_at as Date | string)
+        : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Daily deliberation quota (WS2.6). Returns whether the user may run another
  * deliberation today and, if so, records it. Fails OPEN: if the DB is

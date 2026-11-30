@@ -503,7 +503,7 @@
 
 .nwf-landing .signal-row {
   display: grid;
-  grid-template-columns: 54px 1fr 54px;
+  grid-template-columns: minmax(44px, auto) minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 10px 0;
@@ -517,6 +517,13 @@
 
 .nwf-landing .signal-row b {
   font-size: 0.9rem;
+}
+
+.nwf-landing .signal-confidence {
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-align: right;
+  text-transform: capitalize;
 }
 
 .nwf-landing .bar {
@@ -1084,6 +1091,62 @@
   color: var(--muted);
   font-size: 0.9rem;
   line-height: 1.55;
+}
+
+/* ── Public rolling verdict record ── */
+.nwf-landing .public-verdict-record {
+  padding: clamp(56px, 8vw, 96px) 0;
+  background: #f4f7f9;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.nwf-landing .public-verdict-record h2 {
+  margin-bottom: 12px;
+}
+
+.nwf-landing .public-verdict-record-copy {
+  max-width: 680px;
+  margin-bottom: 24px;
+}
+
+.nwf-landing .public-verdict-record-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  max-width: 800px;
+}
+
+.nwf-landing .public-verdict-record-grid article {
+  display: grid;
+  gap: 4px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+}
+
+.nwf-landing .public-verdict-record-grid strong {
+  color: var(--ink);
+  font-size: 1.8rem;
+  line-height: 1;
+  letter-spacing: -0.05em;
+}
+
+.nwf-landing .public-verdict-record-grid span,
+.nwf-landing .public-verdict-record-latest,
+.nwf-landing .public-verdict-record-empty {
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+
+.nwf-landing .public-verdict-record-latest {
+  margin-top: 16px;
+}
+
+.nwf-landing .public-verdict-record-latest a {
+  color: #0077a8;
+  font-weight: 800;
 }
 
 /* ── RISK spotlight section ── */
