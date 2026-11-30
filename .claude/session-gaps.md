@@ -334,3 +334,19 @@
 - end reason: other
 - next session: run the `end-session` skill early (while context is
   still >50%) to produce a real handoff instead of this stub.
+
+## [2026-10-18 18:51] session ended with no handoff written
+- branch: `codex/todo1b2-infra`
+- uncommitted files: 9
+- unpushed commits: 0
+- end reason: other
+- next session: run the `end-session` skill early (while context is
+  still >50%) to produce a real handoff instead of this stub.
+
+## [2026-10-20 19:11] session ended with no handoff written
+- branch: `codex/todo1b2-infra`
+- uncommitted files: 10
+- unpushed commits: 0
+- end reason: other
+- next session: run the `end-session` skill early (while context is
+  still >50%) to produce a real handoff instead of this stub.

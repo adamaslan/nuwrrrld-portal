@@ -21,11 +21,12 @@ not project-level isolation.
   `ALPACA_API_SECRET` to its own Secret Manager container; it never assumes
   the proposed `ALPACA_SECRET_KEY` name exists. Secret containers follow the
   env var names: `nwf-new-alpaca-api-key`, `nwf-new-alpaca-api-secret`,
-  `nwf-new-openrouter-api-key` and the matching `nwf-shadow-*` names, all
-  in `ttb-lang1` but with separate access bindings.
+  `nwf-hydration-openrouter-api-key` and the matching `nwf-shadow-*` names,
+  all in `ttb-lang1` but with separate access bindings. The `core` slot
+  gets only the two Alpaca containers.
 - The live backend references an `OPENROUTER_API_KEY` Secret Manager secret.
-  The Terraform foundation declares distinct empty `nwf-new-*` containers
-  in `ttb-lang1`. The temporary shadow deployment uses `nwf-shadow-*`
+  The Terraform root declares distinct empty `nwf-hydration-*` and
+  `nwf-core-*` containers in `ttb-lang1`. The temporary shadow deployment uses `nwf-shadow-*`
   containers in that project, with versions copied from
   the portal's local environment via `sync-shadow-secrets.mjs` with the
   explicit `shadow` slot argument.
@@ -91,11 +92,14 @@ After the new slot's Terraform foundation is applied, populate its
 empty secret containers with Node.js 20.12 or newer:
 
 ```bash
-node infra/sync-shadow-secrets.mjs .env.local ttb-lang1 new
+node infra/sync-shadow-secrets.mjs .env.local ttb-lang1 hydration
+node infra/sync-shadow-secrets.mjs .env.local ttb-lang1 core
 ```
 
 The script requires an explicit slot, checks for existing enabled versions,
-and does not print credential values. Both slots use `ttb-lang1` but distinct
+and does not print credential values. It writes only the secrets each slot
+declares: `hydration` gets three, `core` gets the two Alpaca values. All
+slots use `ttb-lang1` but distinct
 secret names. The temporary shadow slot uses `ttb-lang1 shadow`. Do not run either command before its
 secret containers exist.
 
@@ -123,17 +127,18 @@ secret containers exist.
    terraform show phase1.tfplan
    ```
 
-   The 2026-10-17 cloud plan has 17 creates, 0 changes, and 0 destroys, all in
-   `ttb-lang1`. Review the whole saved plan for deletion, replacement, IAM
+   The two-slot refactor's plan has 30 creates, 0 changes, and 0 destroys, all
+   in `ttb-lang1`. The earlier single-slot plan had 17 creates. Review the whole saved plan for deletion, replacement, IAM
    scope, and project identity before an authorized `terraform apply
    phase1.tfplan`. The backend uses state locking and bucket versioning for
    recovery. Never commit state, plans, backend configuration, or populated
    tfvars.
 
 The foundation grants GitHub's trusted numeric repository ID on the chosen
-branch permission to impersonate only the new deploy service account. That
-service account can write only the new image repository. The runtime identity
-can read only the new slot's three secret containers. No identity receives a
+branch permission to impersonate only that slot's deploy service account. Each
+deploy service account can write only its slot's image repository. Each
+runtime identity can read only its own slot's secret containers: three for
+`hydration`, two for `core`. No identity receives a
 role on an existing `gcp3-backend` resource. All grants are within the shared
 project and apply to newly named resources. Project administrators and shared
 quotas remain common to both slots. Cloud Run, Firestore, scheduling,
