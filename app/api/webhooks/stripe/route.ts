@@ -97,20 +97,21 @@ export async function POST(req: NextRequest) {
 async function syncSubscriptionToClerk(sub: Stripe.Subscription) {
   const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
 
-  // Resolve Clerk user via clerk_user_id stored on the Stripe customer at creation.
-  const clerk = await clerkClient();
-  const stripe = getStripe();
-  const customer = await stripe.customers.retrieve(customerId);
-  if (customer.deleted) throw new Error("Stripe customer deleted before entitlement sync");
-
   // Checkout stamps the user on subscription_data before customer metadata
-  // necessarily arrives. Use that binding during out-of-order delivery.
-  const clerkUserId = sub.metadata?.clerk_user_id || (customer as Stripe.Customer).metadata?.clerk_user_id;
+  // necessarily arrives. Prefer that binding, including when Stripe has since
+  // deleted the customer and its metadata is no longer retrievable.
+  let clerkUserId = sub.metadata?.clerk_user_id;
+  if (!clerkUserId) {
+    const customer = await getStripe().customers.retrieve(customerId);
+    if (customer.deleted) throw new Error("Stripe customer deleted before entitlement sync");
+    clerkUserId = (customer as Stripe.Customer).metadata?.clerk_user_id;
+  }
   if (!clerkUserId) {
     // Do not acknowledge success: checkout may stamp the binding later.
     throw new Error("Stripe subscription has no Clerk user binding yet");
   }
 
+  const clerk = await clerkClient();
   const rawStatus = sub.status as SubscriptionStatus;
   const tier: SubscriptionTier = tierFromStatus(rawStatus);
 
