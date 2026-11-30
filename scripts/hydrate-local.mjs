@@ -76,6 +76,42 @@ function assertSafePortalUrl(url) {
 
 const PORTAL_URL = (process.env.PORTAL_URL ?? env.PORTAL_URL ?? "http://localhost:3000").replace(/\/$/, "");
 assertSafePortalUrl(PORTAL_URL);
+const REPLAY_FIXTURE_PATH = process.env.NWF_HYDRATION_REPLAY_FIXTURE;
+const REPLAY_REQUEST_ID = process.env.NWF_ALPACA_REPLAY_REQUEST_ID;
+const replayFixture = REPLAY_FIXTURE_PATH
+  ? JSON.parse(readFileSync(REPLAY_FIXTURE_PATH, "utf8"))
+  : null;
+const replayRecord = replayFixture?.records?.find(record =>
+  record.provider === "alpaca" && record.requestId === REPLAY_REQUEST_ID,
+);
+if (REPLAY_FIXTURE_PATH && !replayRecord) {
+  throw new Error(`No Alpaca replay record found for request ID ${REPLAY_REQUEST_ID ?? "(unset)"}`);
+}
+
+if (replayFixture) {
+  const portal = new URL(PORTAL_URL);
+  if (!["localhost", "127.0.0.1", "::1"].includes(portal.hostname)) {
+    throw new Error("Offline vendor replay requires PORTAL_URL to use a loopback host");
+  }
+  const liveFetch = globalThis.fetch.bind(globalThis);
+  globalThis.fetch = async (input, init) => {
+    const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+    if (url.origin === portal.origin) return liveFetch(input, init);
+    if (url.hostname === "data.alpaca.markets" && url.pathname === "/v2/stocks/bars") {
+      if (replayRecord.error === "timeout") throw new DOMException("Synthetic Alpaca timeout", "TimeoutError");
+      const requested = (url.searchParams.get("symbols") ?? "").split(",").filter(Boolean).sort();
+      const recorded = Object.keys(replayRecord.body?.bars ?? {}).sort();
+      if (requested.some(symbol => !recorded.includes(symbol))) {
+        throw new Error(`Unexpected offline Alpaca symbols: ${requested.filter(symbol => !recorded.includes(symbol)).join(",")}`);
+      }
+      return new Response(replayRecord.rawBody ?? JSON.stringify(replayRecord.body), {
+        status: replayRecord.status,
+        headers: replayRecord.headers ?? { "content-type": "application/json" },
+      });
+    }
+    throw new Error(`Offline replay blocked outbound request to ${url.origin}${url.pathname}`);
+  };
+}
 const PORTAL_PUSH_SECRET = process.env.PORTAL_PUSH_SECRET ?? env.PORTAL_PUSH_SECRET;
 const ALPACA_API_KEY = process.env.ALPACA_API_KEY ?? env.ALPACA_API_KEY;
 const ALPACA_API_SECRET = process.env.ALPACA_API_SECRET ?? env.ALPACA_API_SECRET;
@@ -152,8 +188,8 @@ if (HOST !== "gha" && HOST !== "modal" && HOST !== "local") {
 
 // ── guards ────────────────────────────────────────────────────────────────
 if (!PORTAL_PUSH_SECRET) throw new Error("PORTAL_PUSH_SECRET is not set");
-if (!ALPACA_API_KEY) throw new Error("ALPACA_API_KEY is not set");
-if (!ALPACA_API_SECRET) throw new Error("ALPACA_API_SECRET is not set");
+if (!replayFixture && !ALPACA_API_KEY) throw new Error("ALPACA_API_KEY is not set");
+if (!replayFixture && !ALPACA_API_SECRET) throw new Error("ALPACA_API_SECRET is not set");
 
 // CHUNK_SIZE, LOOKBACK_DAYS and MIN_BARS now come from the one shared source
 // (lib/shared/hydration-constants.json) so this lane and Modal cannot drift —

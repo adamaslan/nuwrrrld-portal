@@ -9,6 +9,7 @@ import { getUsedTokensToday, addTokenUsage } from "@/lib/nuai-db";
 import { getWatchlist } from "@/lib/watchlist-store";
 import { getOrFetchDigest } from "@/lib/digest-cache";
 import { fetchTickerSignalBrief } from "@/lib/shared/signal-lookup";
+import { buildNuAiGroundingPrompt } from "@/lib/nuai-grounding";
 
 // Matches a bare uppercase ticker-like token (2-5 letters) in free text.
 const TICKER_TOKEN_RE = /\b[A-Z]{2,5}\b/g;
@@ -97,10 +98,6 @@ export async function POST(req: NextRequest) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return NextResponse.json({ error: "AI not configured" }, { status: 503 });
 
-  const contextLine = portfolioContext.length > 0
-    ? `The user currently holds: ${portfolioContext.join(", ")}.`
-    : "The user has not connected a portfolio yet.";
-
   // Give Nu AI access to the app's own data — the user's watchlist and the
   // latest signals digest — so it can answer questions grounded in what the
   // app is actually showing, not just generic knowledge. Both are best-effort:
@@ -110,18 +107,6 @@ export async function POST(req: NextRequest) {
     getWatchlist(userId).catch(() => []),
     getOrFetchDigest(userId).catch(() => null),
   ]);
-
-  const watchlistLine = watchlist.length > 0
-    ? `The user's watchlist: ${watchlist.map(w => w.ticker).join(", ")}.`
-    : "The user has not added any tickers to their watchlist yet.";
-
-  const digestLine = digest && Array.isArray(digest.signals) && digest.signals.length > 0
-    ? `Latest signals digest (generated ${digest.generatedAt}): ` +
-      digest.signals
-        .slice(0, 8)
-        .map(s => `${s.ticker} ${s.direction} (${s.confidence} confidence)`)
-        .join("; ") + "."
-    : "No live signals digest is currently available.";
 
   // If the user's question names a ticker we actually track (watchlist or
   // digest), fetch that ticker's REAL DATA brief — same grounding pattern as
@@ -137,21 +122,14 @@ export async function POST(req: NextRequest) {
   const tickerBrief = mentionedTicker
     ? await fetchTickerSignalBrief(mentionedTicker).catch(() => null)
     : null;
-  const tickerLine = tickerBrief ? `=== REAL DATA: ${mentionedTicker} ===\n${tickerBrief}` : null;
-
-  const systemPrompt = [
-    "You are Nu AI, a financial information assistant for NuWrrrld Financial.",
-    "You help users understand their portfolio, market signals, and financial concepts.",
-    NU_AI_DISCLAIMER,
-    "Never provide specific buy/sell price targets or personalised trading advice.",
-    "If you are uncertain, say so clearly rather than guessing.",
-    "This app tracks sector/industry ETFs and the user's own watchlist, not individual stocks in general — " +
-      "if asked about a ticker outside that scope, say so plainly rather than apologizing as if something is broken.",
-    contextLine,
-    watchlistLine,
-    digestLine,
-    ...(tickerLine ? [tickerLine] : []),
-  ].join("\n");
+  const systemPrompt = buildNuAiGroundingPrompt({
+    disclaimer: NU_AI_DISCLAIMER,
+    portfolioContext,
+    watchlist,
+    digest,
+    ticker: mentionedTicker,
+    tickerBrief,
+  });
 
   const controller = new AbortController();
   let timer = setTimeout(() => controller.abort(), 30_000);
