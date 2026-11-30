@@ -21,6 +21,26 @@ export interface UniverseGraphRow {
   score: number;
   /** Session the card describes (YYYY-MM-DD), not when it was written. */
   barDate: string;
+  /** Producer run that wrote the card (`ticker_cards.source_run_id`). Null for cards written before run ids existed. */
+  sourceRunId?: string | null;
+}
+
+/** Which producer runs the shown cards came from, so the page can name its lineage. */
+export interface RunLineage {
+  /** Distinct run ids, sorted. One entry means a single run wrote the whole view. */
+  runIds: string[];
+  /** Cards with no run id: they cannot be attributed to a run. */
+  unattributed: number;
+}
+
+export function runLineage(rows: readonly Pick<UniverseGraphRow, "sourceRunId">[]): RunLineage {
+  const ids = new Set<string>();
+  let unattributed = 0;
+  for (const row of rows) {
+    if (row.sourceRunId) ids.add(row.sourceRunId);
+    else unattributed += 1;
+  }
+  return { runIds: [...ids].sort(), unattributed };
 }
 
 /** One day of the stacked action timeline. */

@@ -44,7 +44,7 @@ SELECT COUNT(DISTINCT ticker) AS tickers_with_cards, MAX(bar_date) AS latest_bar
 
 ## 3. Measured results
 
-Pending Step 2.
+Pending Step 2. First attempt (2026-11-30) failed: Neon returned HTTP 402, "Your account or project has exceeded the quota." The connection itself works; the project is over its plan limit. Retry after the quota is restored (see `docs/nuai-signals-01-remaining-todo.md`).
 
 ## 4. Robustness checklist: NWF against signals-app (plan §7)
 
@@ -53,10 +53,10 @@ Each gap has an owner field. Owners are not assigned yet, so each one is a decis
 | # | Item | NWF today | Gap | Owner |
 |---|---|---|---|---|
 | R1 | Publication gate before LLM | No module found (§1) | Open | unassigned |
-| R2 | Run lineage and revision markers | `ticker_cards.source_run_id` is stored, but no page shows it | Open | unassigned |
+| R2 | Run lineage and revision markers | `ticker_cards.source_run_id` shown on the universe page (`runLineage`, `app/scans/universe/page.tsx`) | Done for the universe page (this branch); revision markers still open | Claude (this branch) |
 | R3 | Partial-run detection | No aggregate records attempted vs. completed symbols | Blocked on schema (migration needs owner confirmation) | unassigned |
 | R4 | Empty, stale, and partial states | Universe graphs page shows all three (`components/universe/UniverseCharts.tsx`, `lib/shared/universe-graph-policy.ts`) | Done for the universe page only | Claude (this branch) |
-| R5 | E2E against the production build output | Playwright config exists; no spec for the universe page | Open | unassigned |
+| R5 | E2E against the production build output | Spec written (`e2e/frontend/universe-graphs.spec.ts`), listed by Playwright, not run (needs dev server, DATABASE_URL, auth storage state) | Written, unverified | Claude (this branch) |
 | R6 | Symbology normalization at the boundary | Covered by an existing test (§1) | Done | n/a |
 
 ## 5. What this branch changes
@@ -66,11 +66,16 @@ Each gap has an owner field. Owners are not assigned yet, so each one is a decis
 - `components/universe/UniverseCharts.tsx` and its test: inline-SVG charts, each with its data date and source.
 - `app/scans/universe/page.tsx`: read-only page, `force-dynamic`, `noindex`. It reads the existing `ticker_cards` table. It does not read a daily aggregate, because none exists yet.
 - `scripts/nuai-phase0-measure.mjs`: read-only counts (§2).
+- `lib/shared/universe-graph-policy.ts` `runLineage`, with 4 unit tests (R2).
+- `app/scans/universe/page.tsx`: shows the source run id, or the count of runs, plus unattributed cards.
+- `e2e/frontend/universe-graphs.spec.ts`: R5 spec, not yet run.
+- Phase 2 (filter and sort) already exists on `app/dashboard/signals/SignalsClient.tsx`, backed by `lib/shared/signalFilters.ts`. The public `/signals` page is a static preview and has no filters, by design.
 
 ## 6. Not done, and why
 
-- Phase 2 (interactive filter and sort) is not started.
+- Phase 2 on the dashboard signals list is already present (see §5); no new filter UI was built here.
 - The Phase 3 daily aggregate table is not built. Adding it changes the schema, which needs owner confirmation.
 - No provider calls, database writes, deployments, or merges were made.
 
 <!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session unknown | 2026-11-30 | author -->
+<!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 197610fd | 2026-11-30 | editor -->

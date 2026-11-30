@@ -5,6 +5,7 @@ import { latestCardBarDate, topCards } from "@/lib/ticker-cards-db";
 import {
   dailyActionCounts,
   heatmapCells,
+  runLineage,
   scoreDistribution,
   universeFreshness,
   type UniverseGraphRow,
@@ -33,8 +34,10 @@ export default async function UniverseGraphsPage() {
     action: c.action,
     score: c.score,
     barDate: c.barDate,
+    sourceRunId: c.sourceRunId,
   }));
   const freshness = universeFreshness({ latestBarDate: latest, runPartial: RUN_PARTIAL, now: new Date() });
+  const lineage = runLineage(rows);
   const hasData = rows.length > 0 && latest !== null;
   const latestDate = latest ?? "none";
 
@@ -46,6 +49,10 @@ export default async function UniverseGraphsPage() {
       {hasData ? (
         <>
           <p>{rows.length} stock cards in this view. Latest session {latestDate}, {freshness.ageDays} day(s) old.</p>
+          <p data-testid="run-lineage">
+            {lineage.runIds.length === 1 ? `Source run ${lineage.runIds[0]}` : `${lineage.runIds.length} source runs`}
+            {lineage.unattributed > 0 ? `, ${lineage.unattributed} card(s) with no run id` : ""}.
+          </p>
           <h2>Actions</h2>
           <ActionTimeline days={dailyActionCounts(rows)} source={SOURCE} />
           <h2>Score bands</h2>

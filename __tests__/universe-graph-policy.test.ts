@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dailyActionCounts,
   heatmapCells,
+  runLineage,
   scoreDistribution,
   universeFreshness,
   type UniverseGraphRow,
@@ -102,5 +103,28 @@ describe("universeFreshness", () => {
 
   it("prefers stale over partial when both hold", () => {
     expect(universeFreshness({ latestBarDate: "2026-11-01", runPartial: true, now }).state).toBe("stale");
+  });
+});
+
+describe("runLineage", () => {
+  it("names the single run when every card came from one run", () => {
+    expect(runLineage([{ sourceRunId: "run-b" }, { sourceRunId: "run-b" }])).toEqual({
+      runIds: ["run-b"],
+      unattributed: 0,
+    });
+  });
+
+  it("lists distinct runs in sorted order and counts cards with no run id", () => {
+    expect(
+      runLineage([{ sourceRunId: "run-b" }, { sourceRunId: "run-a" }, { sourceRunId: null }, { sourceRunId: "run-b" }]),
+    ).toEqual({ runIds: ["run-a", "run-b"], unattributed: 1 });
+  });
+
+  it("treats rows that omit the field as unattributed", () => {
+    expect(runLineage([{}, {}])).toEqual({ runIds: [], unattributed: 2 });
+  });
+
+  it("is empty for no rows", () => {
+    expect(runLineage([])).toEqual({ runIds: [], unattributed: 0 });
   });
 });
