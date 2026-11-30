@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NWF5 App Verify</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky section nav + one reading column; run timeline as a vertical rail; setup as a checkable, copyable list. */
+:root{
+  --bg:#f4f7f8; --surface:#ffffff; --surface-2:#eaf0f2; --fg:#13202a; --muted:#566874; --line:#d5dfe4;
+  --accent:#0a7c76; --accent-fg:#ffffff; --accent-soft:#d6efec;
+  --ok:#1b7f4b; --ok-soft:#dcf1e4; --warn:#98640a; --warn-soft:#f8ecd0; --fail:#b3322b; --fail-soft:#f8dedb;
+  --code-bg:#101c24; --code-fg:#d7e6ee; --code-line:#26394a;
+  --sans:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0d1419; --surface:#141e25; --surface-2:#1b2830; --fg:#e3edf2; --muted:#93a7b3; --line:#27363f;
+  --accent:#4fd1c5; --accent-fg:#06211f; --accent-soft:#12383a;
+  --ok:#5fd394; --ok-soft:#14301f; --warn:#e7b04f; --warn-soft:#38290e; --fail:#ff8a80; --fail-soft:#3b1a18;
+  --code-bg:#0a1116; --code-fg:#d7e6ee; --code-line:#22323d; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0d1419; --surface:#141e25; --surface-2:#1b2830; --fg:#e3edf2; --muted:#93a7b3; --line:#27363f;
+  --accent:#4fd1c5; --accent-fg:#06211f; --accent-soft:#12383a;
+  --ok:#5fd394; --ok-soft:#14301f; --warn:#e7b04f; --warn-soft:#38290e; --fail:#ff8a80; --fail-soft:#3b1a18;
+  --code-bg:#0a1116; --code-fg:#d7e6ee; --code-line:#22323d; color-scheme:dark}
+
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:4.5rem}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 var(--sans);padding-inline:16px;padding-block:0 4rem}
+.wrap{max-width:62rem;margin-inline:auto}
+h1,h2,h3{text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:clamp(1.7rem,4vw,2.4rem);font-weight:700;letter-spacing:-.02em}
+h2{font-size:1.35rem;font-weight:650;letter-spacing:-.01em}
+h3{font-size:1rem;font-weight:650}
+p{margin:0;max-width:68ch}
+a{color:var(--accent)}
+code,.mono{font-family:var(--mono);font-size:.86em}
+:not(pre)>code{background:var(--surface-2);padding:.1em .38em;border-radius:4px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+
+/* nav */
+nav.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);border-bottom:1px solid var(--line);margin-inline:-16px;padding-inline:16px}
+nav.top .row{max-width:62rem;margin-inline:auto;display:flex;align-items:center;gap:1rem;height:3.2rem}
+nav.top .brand{font-family:var(--mono);font-weight:500;font-size:.85rem;white-space:nowrap}
+nav.top ul{display:flex;gap:.2rem;list-style:none;margin:0;padding:0;overflow-x:auto;flex:1;min-width:0;scrollbar-width:none}
+nav.top a{display:block;padding:.35rem .65rem;border-radius:6px;color:var(--muted);text-decoration:none;font-size:.88rem;white-space:nowrap}
+nav.top a:hover,nav.top a.on{background:var(--surface-2);color:var(--fg)}
+#theme{background:none;border:1px solid var(--line);color:var(--fg);border-radius:6px;padding:.3rem .6rem;font:inherit;font-size:.82rem;cursor:pointer}
+
+header.hero{padding-block:2.6rem 1.6rem;display:grid;gap:1rem}
+.eyebrow{font-family:var(--mono);font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.lede{color:var(--muted);font-size:1.05rem}
+.meta{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.4rem}
+.pill{display:inline-flex;align-items:center;gap:.4rem;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:.2rem .7rem;font-size:.8rem}
+.pill b{font-weight:600}
+.dot{width:.55rem;height:.55rem;border-radius:50%;background:var(--warn)}
+
+section{padding-block:2.2rem;border-top:1px solid var(--line);display:grid;gap:1.1rem}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.9rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1rem 1.1rem;display:grid;gap:.4rem;align-content:start;min-width:0}
+.card .k{font-family:var(--mono);font-size:.74rem;color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
+.card p{font-size:.92rem;color:var(--muted)}
+
+/* clock strip */
+.clock{display:grid;grid-template-columns:repeat(5,1fr);gap:.4rem;font-family:var(--mono);font-size:.74rem}
+.clock div{padding:.55rem .5rem;border:1px solid var(--line);border-radius:6px;background:var(--surface);min-width:0}
+.clock div.me{background:var(--accent);color:var(--accent-fg);border-color:var(--accent)}
+.clock span{display:block;color:inherit;opacity:.75}
+.clock strong{font-weight:500;font-size:.8rem}
+
+/* tables */
+.scroll{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;vertical-align:top;padding:.65rem .85rem;border-bottom:1px solid var(--line)}
+th{font-size:.74rem;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);font-weight:600;background:var(--surface-2);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td:first-child{white-space:nowrap}
+tr.hl td{background:var(--accent-soft)}
+
+/* run timeline */
+ol.steps{list-style:none;margin:0;padding:0;display:grid;gap:0}
+ol.steps>li{display:grid;grid-template-columns:2.2rem 1fr;gap:0 .9rem;position:relative;padding-bottom:1.3rem}
+ol.steps>li::before{content:"";position:absolute;left:1.05rem;top:2.2rem;bottom:0;width:1px;background:var(--line)}
+ol.steps>li:last-child::before{display:none}
+.n{width:2.2rem;height:2.2rem;border-radius:50%;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font-family:var(--mono);font-weight:500;font-size:.85rem}
+.n.skip{background:var(--surface-2);color:var(--muted);border:1px dashed var(--muted)}
+.step-body{min-width:0;display:grid;gap:.35rem}
+.step-body p{color:var(--muted);font-size:.92rem}
+.call{font-family:var(--mono);font-size:.78rem;color:var(--fg);background:var(--surface-2);padding:.25rem .5rem;border-radius:5px;overflow-wrap:anywhere;justify-self:start}
+
+/* status chips */
+.chip{display:inline-block;font-family:var(--mono);font-size:.72rem;font-weight:500;padding:.12rem .5rem;border-radius:999px;text-transform:uppercase;letter-spacing:.04em}
+.chip.ok{background:var(--ok-soft);color:var(--ok)} .chip.warn{background:var(--warn-soft);color:var(--warn)}
+.chip.fail{background:var(--fail-soft);color:var(--fail)} .chip.todo{background:var(--surface-2);color:var(--muted)}
+
+/* callout */
+.callout{border:1px solid var(--line);border-left:4px solid var(--warn);background:var(--surface);border-radius:8px;padding:.9rem 1.1rem;display:grid;gap:.3rem}
+.callout.accent{border-left-color:var(--accent)}
+.callout strong{font-weight:650}
+.callout p{font-size:.92rem;color:var(--muted)}
+
+/* findings */
+.findings{display:grid;gap:.5rem}
+.finding{display:grid;grid-template-columns:auto 1fr;gap:.2rem .8rem;align-items:baseline;padding:.65rem .9rem;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.finding .d{color:var(--muted);font-size:.9rem;min-width:0}
+
+/* setup */
+.progress{display:flex;align-items:center;gap:.8rem;font-size:.85rem;color:var(--muted)}
+.bar{flex:1;height:6px;border-radius:99px;background:var(--surface-2);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+.setup{display:grid;gap:.9rem}
+details.step{background:var(--surface);border:1px solid var(--line);border-radius:10px}
+details.step[open]{border-color:var(--accent)}
+details.step>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:.8rem;padding:.8rem 1rem}
+details.step>summary::-webkit-details-marker{display:none}
+details.step>summary h3{flex:1;min-width:0}
+details.step>summary::after{content:"+";font-family:var(--mono);color:var(--muted)}
+details.step[open]>summary::after{content:"–"}
+.chk{width:1.15rem;height:1.15rem;accent-color:var(--accent);flex:none}
+.inner{padding:0 1rem 1rem;display:grid;gap:.75rem}
+.inner p{font-size:.92rem;color:var(--muted)}
+.expect{font-size:.88rem;color:var(--muted);border-left:3px solid var(--line);padding-left:.7rem}
+.expect b{color:var(--fg);font-weight:600}
+.codebox{position:relative;border-radius:8px;background:var(--code-bg);border:1px solid var(--code-line);min-width:0}
+.codebox pre{margin:0;padding:.85rem 1rem;padding-right:4.6rem;overflow-x:auto;color:var(--code-fg);font:400 .8rem/1.55 var(--mono)}
+.copy{position:absolute;top:.5rem;right:.5rem;font:500 .74rem var(--mono);background:var(--code-line);color:var(--code-fg);border:0;border-radius:5px;padding:.3rem .55rem;cursor:pointer}
+.copy:hover{background:var(--accent);color:var(--accent-fg)}
+.tag{font-family:var(--mono);font-size:.72rem;background:var(--accent-soft);color:var(--accent);padding:.1rem .45rem;border-radius:4px;white-space:nowrap}
+
+ul.plain{margin:0;padding-left:1.1rem;display:grid;gap:.55rem;max-width:70ch}
+ul.plain li::marker{color:var(--muted)}
+footer{padding-top:2rem;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}
+
+@media (max-width:640px){
+  .clock{grid-template-columns:repeat(2,1fr)}
+  nav.top .brand{display:none}
+  .finding{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.bar i{transition:none}}
+</style>
+</head>
+<body>
+
+<nav class="top"><div class="row">
+  <span class="brand">nwf5</span>
+  <ul id="navlinks">
+    <li><a href="#overview">Overview</a></li>
+    <li><a href="#run">One run</a></li>
+    <li><a href="#decisions">Decisions</a></li>
+    <li><a href="#verified">Verified</a></li>
+    <li><a href="#setup">Setup</a></li>
+    <li><a href="#caveats">Caveats</a></li>
+  </ul>
+  <button id="theme" type="button" aria-label="Toggle theme">Theme</button>
+</div></nav>
+
+<div class="wrap">
+<header class="hero" id="overview">
+  <div class="eyebrow">Pipeline 5 · Modal app nwf5</div>
+  <h1>A 1 PM check of the whole app, with the emails that go with it</h1>
+  <p class="lede">Every weekday the job verifies data freshness, pages and dependencies, refreshes live prices, checks again, sends users their digest, and emails you the result through Resend.</p>
+  <div class="meta">
+    <span class="pill"><span class="dot"></span><b>Not deployed</b> code is in a worktree, setup pending</span>
+    <span class="pill"><b>Schedule</b> <span class="mono">0 13 * * 1-5</span> America/New_York</span>
+    <span class="pill"><b>Updated</b> 2026-10-09</span>
+  </div>
+</header>
+
+<section>
+  <h2>Where it fits</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>#</th><th>Pipeline</th><th>Runs on</th><th>Owns</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>GitHub Actions</td><td>GitHub runners</td><td>Nightly card hydration, paper portfolios, followed tickers, precompute, backups, CI</td></tr>
+      <tr><td>2</td><td>GCP</td><td>Cloud Run + Firestore</td><td>gcp3 <code>/signals</code>, holdfold, mcp-finance1</td></tr>
+      <tr><td>3</td><td>Modal</td><td>Modal</td><td>Free-model refresh, homebase apps</td></tr>
+      <tr><td>4</td><td>AWS-Modal (nwf4)</td><td>Modal + DynamoDB + Neon</td><td>Alpaca news ingest and scoring, live-price poller</td></tr>
+      <tr class="hl"><td>5</td><td><strong>App verify (nwf5)</strong></td><td>Modal, 13:00 ET Mon–Fri</td><td><strong>App-wide verification, midday live prices, owner report, user digests</strong></td></tr>
+    </tbody>
+  </table></div>
+  <div class="cards">
+    <div class="card"><span class="k">Cloud-only</span><h3>No laptop in the loop</h3><p>Config from Modal Secrets, targets are the portal's public HTTPS surface, no yfinance, and <code>PORTAL_URL</code> has no default. A loopback host is rejected.</p></div>
+    <div class="card"><span class="k">Secrets held</span><h3>Bearer keys only</h3><p><code>PORTAL_URL</code>, <code>CRON_SECRET</code>, <code>PORTAL_PUSH_SECRET</code> and the Alpaca data key. No database URL, and no Resend key.</p></div>
+    <div class="card"><span class="k">Email path</span><h3>Sent from Vercel</h3><p>The portal holds <code>RESEND_API_KEY</code>, so the compute host never sees it. Same pattern as hydration.</p></div>
+  </div>
+</section>
+
+<section id="run">
+  <h2>What one run does</h2>
+  <div class="clock" aria-label="Where 13:00 sits in the trading day">
+    <div><span>09:30 ET</span><strong>Open</strong></div>
+    <div><span>12:00</span><strong>Midday paper slot</strong></div>
+    <div class="me"><span>13:00 ET</span><strong>nwf5 runs</strong></div>
+    <div><span>16:00</span><strong>Close</strong></div>
+    <div><span>18:30</span><strong>Card hydration</strong></div>
+  </div>
+  <ol class="steps">
+    <li><span class="n">1</span><div class="step-body"><h3>Verify, before</h3>
+      <p>One read-only pass over Neon, graded by pure thresholds. Cards by trading days old, coverage of the universe, live-price age, precompute, digest cache, paper runs, grounding pack. Mondays allow 48 extra hours for the weekend.</p>
+      <span class="call">GET /api/pipeline/app-verify · Bearer CRON_SECRET</span></div></li>
+    <li><span class="n">2</span><div class="step-body"><h3>Dependencies and pages</h3>
+      <p>Health route for Neon, MCP, Stripe, OpenRouter and Clerk. Eight public pages must not return 4xx or 5xx. Three signed-in pages only need to avoid 5xx, since a redirect to sign-in is correct.</p>
+      <span class="call">GET /api/health · 8 public + 3 protected pages</span></div></li>
+    <li><span class="n">3</span><div class="step-body"><h3>Hydrate live prices</h3>
+      <p>Alpaca snapshots (IEX feed, 150 symbols per call) for every active ticker, about 1,033 today. nwf4's poller covers about 250. <code>BRK-B</code> goes to Alpaca as <code>BRK.B</code> and comes back as <code>BRK-B</code>. If Alpaca fails the run fails closed, with no fallback vendor.</p>
+      <span class="call">Alpaca /v2/stocks/snapshots → POST /api/signals/live · Bearer PORTAL_PUSH_SECRET</span></div></li>
+    <li><span class="n skip">3b</span><div class="step-body"><h3>Cards: reported, not rebuilt <span class="chip todo">skipped by design</span></h3>
+      <p>The card script fetches daily bars with no end date, so at 13:00 it would build every card from an unfinished bar. Stale cards are reported and left for the 18:30 ET run.</p></div></li>
+    <li><span class="n">4</span><div class="step-body"><h3>Verify, after</h3>
+      <p>Same checks again. The report lists the ones hydration fixed.</p></div></li>
+    <li><span class="n">5</span><div class="step-body"><h3>User digest emails <span class="chip warn">off until enabled</span></h3>
+      <p>"Daily" users every run, "weekly" users on Mondays. Recipients come from Clerk <code>retentionPrefs.emailDigest</code>, and an unset preference counts as weekly. Resend batch endpoint, 100 per call. Nothing sends until <code>USER_EMAILS_ENABLED=true</code> is set on Vercel. Before that it reports how many users are eligible.</p>
+      <span class="call">POST /api/pipeline/email-digest · Bearer CRON_SECRET</span></div></li>
+    <li><span class="n">6</span><div class="step-body"><h3>Report to you</h3>
+      <p>Writes a <code>pipeline_run_log</code> row (<code>pipeline = 'app-verify'</code>) and emails <code>OPS_REPORT_EMAILS</code>, falling back to <code>NULOGDASH_ADMIN_EMAILS</code>. The Modal run is marked failed if anything is red after hydration or the report could not be delivered, after the email has gone out.</p>
+      <span class="call">POST /api/pipeline/app-report · Bearer CRON_SECRET</span></div></li>
+  </ol>
+</section>
+
+<section id="decisions">
+  <h2>Grading rules</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Check</th><th>OK</th><th>Warn</th><th>Fail</th></tr></thead>
+    <tbody>
+      <tr><td>Cards fresh</td><td>under 2 trading days old</td><td>2 days</td><td>3+ days, or no cards</td></tr>
+      <tr><td>Card coverage</td><td>90%+ of active universe</td><td>50–90%</td><td>under 50%, or empty universe</td></tr>
+      <tr><td>Live prices</td><td>newest within 30 min</td><td>within 24 h (+48 h on Monday)</td><td>older, or no rows</td></tr>
+      <tr><td>Precompute, digest cache</td><td>within 36 h</td><td>within 72 h</td><td>older, or no rows</td></tr>
+      <tr><td>Paper runs</td><td>within 26 h, latest slot not failed</td><td>latest slot failed</td><td>no runs</td></tr>
+      <tr><td>Grounding pack</td><td>has rules</td><td>empty</td><td>never fails</td></tr>
+    </tbody>
+  </table></div>
+  <p class="expect" style="max-width:70ch">The grounding pack is graded <b>warn</b>, not fail. Production has an empty pack today, and a permanently red run gets ignored. The Monday allowance applies to the daily-job and live-price rows.</p>
+</section>
+
+<section id="verified">
+  <h2>What was checked before shipping</h2>
+  <p>All local and read-only. The freshness check ran against production Neon at 12:17 ET on 2026-10-09.</p>
+  <div class="findings">
+    <div class="finding"><span class="chip ok">ok</span><span class="d"><strong>Cards</strong> 1008 of 1033 tickers (98%), latest bar 2026-10-09</span></div>
+    <div class="finding"><span class="chip ok">ok</span><span class="d"><strong>Live prices</strong> 251 tickers, newest under a minute old</span></div>
+    <div class="finding"><span class="chip ok">ok</span><span class="d"><strong>Precompute AI</strong> last write 10 h ago · <strong>Paper runs</strong> 16 h ago</span></div>
+    <div class="finding"><span class="chip warn">warn</span><span class="d"><strong>Signal digest cache</strong> last write 41 h ago</span></div>
+    <div class="finding"><span class="chip warn">warn</span><span class="d"><strong>Grounding pack</strong> is empty (0 rows) in production. A real finding from the first run.</span></div>
+    <div class="finding"><span class="chip ok">ok</span><span class="d"><strong>Alpaca snapshots</strong> tested live with AAPL, BRK-B, SPY, ZZZZQ. Three priced, ZZZZQ reported missing, <code>BRK-B</code> mapped both ways.</span></div>
+    <div class="finding"><span class="chip ok">ok</span><span class="d"><strong>Loopback guard</strong> rejects <code>http://localhost:3000</code> as <code>PORTAL_URL</code></span></div>
+    <div class="finding"><span class="chip ok">ok</span><span class="d"><strong>Tests</strong> 14 new unit tests pass, and the full unit suite passes (933). Lint is clean.</span></div>
+    <div class="finding"><span class="chip todo">not run</span><span class="d">The three new routes on a deployed build, a real Resend send, a real scheduled Modal run. These need the setup below.</span></div>
+  </div>
+</section>
+
+<section id="setup">
+  <h2>Setup</h2>
+  <p>Run these in order after the PR merges and Vercel has deployed it. Tick a step when it's done; your ticks are kept in this browser only.</p>
+  <div class="progress"><span id="plabel">0 of 8 done</span><div class="bar"><i id="pbar"></i></div></div>
+  <div class="setup">
+
+    <details class="step" open><summary><input class="chk" type="checkbox" id="c1" aria-label="Step 1 done"><h3>1. Preflight</h3><span class="tag">terminal</span></summary><div class="inner">
+      <div class="codebox"><pre>cd ~/code/nuwrrrld-portal
+export PATH="/opt/homebrew/Caskroom/miniforge/base/bin:$PATH"
+modal --version &amp;&amp; modal secret list | grep -E 'nuwrrrld-market|nuwrrrld-verify'
+vercel env ls production 2&gt;&amp;1 | grep -E 'RESEND_API_KEY|CRON_SECRET|PORTAL_PUSH_SECRET|OPS_REPORT_EMAILS|USER_EMAILS_ENABLED'
+grep -cE '^(CRON_SECRET|PORTAL_PUSH_SECRET)=.+' .env.local</pre><button class="copy" type="button">Copy</button></div>
+      <p class="expect"><b>Expect</b> a Modal version, a <code>nuwrrrld-market</code> row and no <code>nuwrrrld-verify</code> yet, <code>CRON_SECRET</code> and <code>PORTAL_PUSH_SECRET</code> on Vercel, no <code>RESEND_API_KEY</code> yet, and <code>2</code> on the last line.</p>
+    </div></details>
+
+    <details class="step"><summary><input class="chk" type="checkbox" id="c2" aria-label="Step 2 done"><h3>2. Resend domain and key</h3><span class="tag">dashboard + terminal</span></summary><div class="inner">
+      <p><strong>Dashboard:</strong> <a href="https://resend.com/domains" target="_blank" rel="noopener">resend.com/domains</a>. Add <code>financial.nuwrrrld.com</code>, add the SPF and DKIM records it shows at your DNS host, and wait for <em>Verified</em>. Then create a sending-access key at <a href="https://resend.com/api-keys" target="_blank" rel="noopener">resend.com/api-keys</a>. Don't paste the key into chat.</p>
+      <div class="codebox"><pre>cd ~/code/nuwrrrld-portal
+read -rs "RK?Paste Resend API key (hidden): " &amp;&amp; echo &amp;&amp; printf %s "$RK" | vercel env add RESEND_API_KEY production &amp;&amp; unset RK</pre><button class="copy" type="button">Copy</button></div>
+    </div></details>
+
+    <details class="step"><summary><input class="chk" type="checkbox" id="c3" aria-label="Step 3 done"><h3>3. Report recipients and redeploy</h3><span class="tag">terminal</span></summary><div class="inner">
+      <p>Optional. If you skip the first command, the report goes to <code>NULOGDASH_ADMIN_EMAILS</code>. The redeploy applies the new variables.</p>
+      <div class="codebox"><pre>cd ~/code/nuwrrrld-portal
+read -r "OPS?Report recipients (comma-separated): " &amp;&amp; printf %s "$OPS" | vercel env add OPS_REPORT_EMAILS production &amp;&amp; unset OPS</pre><button class="copy" type="button">Copy</button></div>
+      <div class="codebox"><pre>cd ~/code/nuwrrrld-portal &amp;&amp; vercel --prod</pre><button class="copy" type="button">Copy</button></div>
+    </div></details>
+
+    <details class="step"><summary><input class="chk" type="checkbox" id="c4" aria-label="Step 4 done"><h3>4. Create the nuwrrrld-verify Modal Secret</h3><span class="tag">terminal</span></summary><div class="inner">
+      <p>Built from <code>.env.local</code> through a private temp file. Nothing is printed.</p>
+      <div class="codebox"><pre>cd ~/code/nuwrrrld-portal
+export PATH="/opt/homebrew/Caskroom/miniforge/base/bin:$PATH"
+umask 077 &amp;&amp; TMP=$(mktemp) &amp;&amp; \
+  { echo "PORTAL_URL=https://financial.nuwrrrld.com"; echo "NWF_RUNTIME=prod"; \
+    grep -E '^(CRON_SECRET|PORTAL_PUSH_SECRET)=' .env.local; } &gt; "$TMP" &amp;&amp; \
+  modal secret create nuwrrrld-verify --from-dotenv "$TMP"; rm -f "$TMP"</pre><button class="copy" type="button">Copy</button></div>
+      <p class="expect"><b>Expect</b> <code>Created secret nuwrrrld-verify</code>. If the dry run later shows <code>HTTP 401</code> rows, the local secrets differ from Vercel production. Re-run with the production values and add <code>--force</code>.</p>
+    </div></details>
+
+    <details class="step"><summary><input class="chk" type="checkbox" id="c5" aria-label="Step 5 done"><h3>5. Deploy</h3><span class="tag">terminal</span></summary><div class="inner">
+      <div class="codebox"><pre>cd ~/code/nuwrrrld-portal
+export PATH="/opt/homebrew/Caskroom/miniforge/base/bin:$PATH"
+modal deploy deploy/app-verify/modal_app.py</pre><button class="copy" type="button">Copy</button></div>
+      <p class="expect"><b>Expect</b> <code>App deployed</code> and a <code>run</code> function scheduled <code>0 13 * * 1-5</code> in America/New_York.</p>
+    </div></details>
+
+    <details class="step"><summary><input class="chk" type="checkbox" id="c6" aria-label="Step 6 done"><h3>6. Dry run</h3><span class="tag">terminal</span></summary><div class="inner">
+      <p>No writes and no user email. It does send you the report.</p>
+      <div class="codebox"><pre>cd ~/code/nuwrrrld-portal
+export PATH="/opt/homebrew/Caskroom/miniforge/base/bin:$PATH"
+modal run deploy/app-verify/modal_app.py --dry-run</pre><button class="copy" type="button">Copy</button></div>
+      <p class="expect"><b>Expect</b> a final dict with <code>overall</code> and <code>report: {status: 200, logged: true, email: {sent: true}}</code>, and an email with "(dry run)" in the subject.</p>
+    </div></details>
+
+    <details class="step"><summary><input class="chk" type="checkbox" id="c7" aria-label="Step 7 done"><h3>7. Confirm the run was logged</h3><span class="tag">read-only</span></summary><div class="inner">
+      <div class="codebox"><pre>cd ~/code/nuwrrrld-portal &amp;&amp; node --env-file=.env.local -e "
+const {neon}=require('@neondatabase/serverless');const sql=neon(process.env.DATABASE_URL);
+sql\`SELECT run_at, dry_run, summary-&gt;&gt;'overall' AS overall FROM pipeline_run_log WHERE pipeline='app-verify' ORDER BY run_at DESC LIMIT 3\`.then(r=&gt;console.table(r))"</pre><button class="copy" type="button">Copy</button></div>
+      <p class="expect"><b>Expect</b> at least one row with <code>dry_run = true</code>.</p>
+    </div></details>
+
+    <details class="step"><summary><input class="chk" type="checkbox" id="c8" aria-label="Step 8 done"><h3>8. Turn on user digest emails</h3><span class="tag">when ready</span></summary><div class="inner">
+      <p>Do this only when you want real users to receive mail.</p>
+      <div class="codebox"><pre>cd ~/code/nuwrrrld-portal &amp;&amp; printf true | vercel env add USER_EMAILS_ENABLED production &amp;&amp; vercel --prod</pre><button class="copy" type="button">Copy</button></div>
+      <p class="expect"><b>Expect</b> on the next run, the report's user-email rows read <code>sent N/N</code> instead of <code>not sent (USER_EMAILS_ENABLED is not true)</code>.</p>
+    </div></details>
+  </div>
+</section>
+
+<section id="caveats">
+  <h2>Caveats</h2>
+  <div class="callout"><strong>No Resend key on Vercel yet</strong><p>As of 2026-10-09 <code>RESEND_API_KEY</code> isn't set on production, so every Resend route (this pipeline, digest-email, trial-nudge, launch reminder) currently can't send.</p></div>
+  <ul class="plain">
+    <li><strong>Shared Alpaca rate budget is not reserved.</strong> The DynamoDB reservation helper doesn't exist in any pipeline yet. nwf5 makes about 7 snapshot calls per run, 0.4 s apart. It should adopt the helper when nwf4 ships it.</li>
+    <li><strong><code>live_prices</code> has no source or feed column.</strong> nwf5 rows (Alpaca IEX) can't be told from nwf4 or Finnhub rows. Adding the column is a migration and needs its own confirmed PR.</li>
+    <li><strong>The user fan-out scans Clerk with <code>getUserList</code></strong>, 500 per page, capped at 2,000 users. Fine at founding-user scale. Beyond that it needs a queue.</li>
+    <li><strong>Trial-nudge and launch-reminder emails aren't included.</strong> Trial nudges need a trial-end date that isn't joined anywhere yet.</li>
+    <li><strong><code>NWF_RUNTIME=prod</code> is declared but not enforced.</strong> The guard from the cloud-only plan is still a proposal. nwf5 does enforce its own loopback check on <code>PORTAL_URL</code>.</li>
+  </ul>
+</section>
+
+<footer>Source: <span class="mono">docs/nwf5-app-verify-pipeline.md</span> · code in <span class="mono">deploy/app-verify/modal_app.py</span>, <span class="mono">lib/app-verify.ts</span>, <span class="mono">app/api/pipeline/{app-verify,app-report,email-digest}</span></footer>
+</div>
+
+<script>
+(function(){
+  var KEY="nwf5-setup-v1";
+  function load(){try{return JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){return {}}}
+  function save(s){try{localStorage.setItem(KEY,JSON.stringify(s))}catch(e){}}
+  var state=load(), boxes=[].slice.call(document.querySelectorAll(".chk"));
+  function paint(){
+    var n=boxes.filter(function(b){return b.checked}).length;
+    document.getElementById("plabel").textContent=n+" of "+boxes.length+" done";
+    document.getElementById("pbar").style.width=(n/boxes.length*100)+"%";
+  }
+  boxes.forEach(function(b){
+    b.checked=!!state[b.id];
+    b.addEventListener("click",function(e){e.stopPropagation()});
+    b.addEventListener("change",function(){state[b.id]=b.checked;save(state);paint()});
+  });
+  paint();
+
+  [].forEach.call(document.querySelectorAll(".copy"),function(btn){
+    btn.addEventListener("click",function(){
+      var pre=btn.parentNode.querySelector("pre"), text=pre.textContent;
+      function done(ok){btn.textContent=ok?"Copied":"Select + copy";setTimeout(function(){btn.textContent="Copy"},1600)}
+      function fallback(){var r=document.createRange();r.selectNodeContents(pre);var s=getSelection();s.removeAllRanges();s.addRange(r);done(false)}
+      if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(function(){done(true)},fallback)}else fallback();
+    });
+  });
+
+  var links=[].slice.call(document.querySelectorAll("#navlinks a"));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute("href"))});
+  function spy(){
+    var y=window.scrollY+90, cur=0;
+    secs.forEach(function(s,i){if(s&&s.offsetTop<=y)cur=i});
+    links.forEach(function(a,i){a.classList.toggle("on",i===cur)});
+  }
+  window.addEventListener("scroll",spy,{passive:true});spy();
+
+  var root=document.documentElement;
+  document.getElementById("theme").addEventListener("click",function(){
+    var dark=root.getAttribute("data-theme")==="dark"||(!root.getAttribute("data-theme")&&matchMedia("(prefers-color-scheme: dark)").matches);
+    root.setAttribute("data-theme",dark?"light":"dark");
+  });
+})();
+</script>
+</body>
+</html>

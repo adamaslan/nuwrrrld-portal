@@ -1791,3 +1791,12 @@ Expect one row from each.
 - **Why it can't be code**: needs the key and the model list checked against the OpenRouter dashboard.
 - **Unblocks**: e2e shards 1 and 4 (a visibility assertion and the `AI unavailable` health check); both PRs failed identically with unrelated diffs, and #225 merged past it.
 - **Added**: 2026-10-07
+
+### Pipeline 5 (`nwf5`) — Resend key, Modal secret, deploy (added 2026-10-09)
+
+- **From**: PR adding `deploy/app-verify/modal_app.py` (1 PM hydrate + verify + email).
+- **Blocked on**: a Resend account with `financial.nuwrrrld.com` verified and a sending API key; `RESEND_API_KEY` is **not** set on Vercel production as of 2026-10-09, so every Resend route (this pipeline, digest-email, trial-nudge, launch/remind) currently returns 503 / "not sent".
+- **Why it can't be code**: domain DNS verification and key creation are Resend-dashboard actions.
+- **Unblocks**: the owner report email and the user digest fan-out.
+- **Steps**: copy-paste, in order — [docs/nwf5-app-verify-pipeline.md §4](nwf5-app-verify-pipeline.md#4-setup-terminal-ready) Steps 1–8.
+- **Added**: 2026-10-09

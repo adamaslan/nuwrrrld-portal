@@ -29,6 +29,12 @@ const envSchema = z.object({
   // analysis and the batch /signals feed are two different upstream services.
   MCP_ANALYZE_URL: z.string().url().optional(),
   RESEND_API_KEY: z.string().optional(),
+  // Pipeline 5 (nwf5, deploy/app-verify): run-report recipients (comma list;
+  // falls back to NULOGDASH_ADMIN_EMAILS), sender override, and the switch
+  // that lets its user-digest fan-out actually send ("true" only).
+  OPS_REPORT_EMAILS: z.string().optional(),
+  RESEND_FROM: z.string().optional(),
+  USER_EMAILS_ENABLED: z.enum(["true", "false"]).optional(),
   // Bearer secret for the one-shot Product Hunt launch-reminder route.
   LAUNCH_REMIND_SECRET: z.string().optional(),
   DISCORD_FEEDBACK_WEBHOOK_URL: z.string().url().optional(),

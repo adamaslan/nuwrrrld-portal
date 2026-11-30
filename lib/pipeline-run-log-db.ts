@@ -20,6 +20,7 @@ export type PipelineName =
   | "hydrate-universe"
   | "paper-portfolios"
   | "gcp3-signals"
+  | "app-verify"
   | "homebase-signals"
   | "signal-articles"
   | "litmus-54";

@@ -7,14 +7,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { clerkClient } from "@clerk/nextjs/server";
 import { bearerTokenMatches } from "@/lib/http-auth";
-import { adaptLiveSignals } from "@/lib/digest";
+import { fetchTopSignalsHtml, renderDigestEmail } from "@/lib/email/digest";
+import { sendEmail } from "@/lib/email/resend";
 
-const SITE_URL = "https://financial.nuwrrrld.com";
 const MCP_URL = process.env.MCP_BACKEND_URL;
-
-function escHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-}
 
 export async function POST(req: NextRequest) {
   const secret = process.env.CRON_SECRET;
@@ -45,51 +41,10 @@ export async function POST(req: NextRequest) {
   const prefs = user.privateMetadata?.retentionPrefs as { emailDigest?: string } | undefined;
   if (prefs?.emailDigest === "off") return NextResponse.json({ skipped: true });
 
-  let signalHtml = "<p>No signals available this week.</p>";
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8_000);
-  try {
-    const sRes = await fetch(`${MCP_URL}/signals`, {
-      signal: controller.signal,
-      next: { revalidate: 900 },
-    });
-    if (sRes.ok) {
-      const digest = adaptLiveSignals(await sRes.json());
-      const top3 = (digest?.signals ?? []).slice(0, 3);
-      if (top3.length > 0) {
-        signalHtml = `<ul>${top3.map(s =>
-          `<li><strong>${escHtml(s.ticker ?? '')}</strong> — ${escHtml(s.title ?? '')} <em>(${escHtml(s.direction ?? '')})</em></li>`
-        ).join("")}</ul>`;
-      }
-    }
-  } catch { /* signals unavailable — send without */ } finally {
-    clearTimeout(timer);
-  }
-
-  const name = escHtml(user.firstName ?? "there");
-  const html = `
-<p>Hi ${name},</p>
-<p>Here are your top signals this week:</p>
-${signalHtml}
-<p><a href="${SITE_URL}/dashboard/signals" style="background:#2563eb;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:bold;">See full digest →</a></p>
-<p style="font-size:11px;color:#9ca3af;">Not financial advice. <a href="${SITE_URL}/dashboard/settings">Manage email preferences</a></p>
-  `.trim();
-
-  try {
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${resendKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from: "NuWrrrld Financial <noreply@financial.nuwrrrld.com>",
-        to: [verifiedEmail],
-        subject: "Your weekly signal digest",
-        html,
-      }),
-    });
-    if (!res.ok) return NextResponse.json({ error: "email failed" }, { status: 502 });
-  } catch {
-    return NextResponse.json({ error: "network error sending email" }, { status: 502 });
-  }
+  const signalHtml = await fetchTopSignalsHtml(MCP_URL);
+  const { subject, html } = renderDigestEmail(user.firstName, signalHtml, "weekly");
+  const result = await sendEmail({ to: [verifiedEmail], subject, html });
+  if (!result.sent) return NextResponse.json({ error: "email failed" }, { status: 502 });
 
   return NextResponse.json({ sent: true, to: verifiedEmail });
 }
