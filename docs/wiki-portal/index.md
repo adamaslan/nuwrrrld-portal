@@ -150,6 +150,7 @@ Recorded design decisions — the *why* behind the architecture.
 - [[decision-verdict-pages-indexable-when-recorded]] — verdict pages are listed in the sitemap and indexable only for tickers with a recorded verdict; empty ones are noindex
 - [[decision-public-track-record-counts-only]] — the public /track-record page shows aggregate hit/miss/flat/unpriced counts per horizon and withholds the rate under 30 decisive calls; never a ticker or price
 - [[decision-precompute-ai-at-quota-reset]] — batch AI runs just after OpenRouter's UTC-midnight reset and is served from cache, so the daily allowance goes to interactive calls
+- [[decision-incremental-sqlite-backup]] — opt-in `--incremental-base` backups read only changed `daily_bars` rows (every other table stays full); a restore chain refuses gaps, schema changes and deletes
 - [[decision-pending-signals-queue]] — watchlist-add enqueues a `pending_signals` row instead of calling gcp3 inline
 - [[decision-no-shared-alpaca-budget]] — Alpaca requests are paced or counted per pipeline; no AWS-backed shared budget
 - [[decision-dynamo-capacity-fit-free-tier]] — the four `nwf_*` tables are sized to the always-free 25 RCU / 25 WCU with no headroom (pipeline 4/4, cache 2/2, locks 1/1); 34/34 as coded would have billed
@@ -165,6 +166,7 @@ Recorded design decisions — the *why* behind the architecture.
 - [[decision-local-signal-chat-over-missing-gcp3-agent]] — the same call made a second time: `/api/signals/{ticker}/chat` proxied to a gcp3 agent that was never registered and 503'd for its entire life, so the portal now grounds and answers it locally, upstream-first, with an `X-Signal-Chat-Source` header
 - [[decision-clerk-subdomain-without-satellite]] — financial.nuwrrrld.com uses `allowed_origins`, not Clerk's paid satellite-domain feature; `change_domain` silently no-ops if misused as an "add a subdomain" call
 - [[decision-engine-shadow-mode-first]] — the engine writes only its own tables and is promoted by a pre-committed checklist, not switched in; older signal writers stay until then
+- [[decision-engine-gate-on-skipped-hydration]] — Engine nightly skips only when its triggering hydration run explicitly reported `status=skipped written=0 total=0` and the last engine run succeeded; every missing or ambiguous input runs it. Activation is a staged workflow change
 - [[decision-agent-model-tiers]] — coding agents (Claude Code, Codex) follow one tiered rule set in `AGENTS.md`: judgment stays in the main session, bulk reads/edits go to cheaper tiers returning summaries, one `TODO.md` item per session
 
 ---
