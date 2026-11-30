@@ -1,0 +1,762 @@
+diff --git a/app/dashboard/nulogdash/nulogdash.css b/app/dashboard/nulogdash/nulogdash.css
+index b0fb0ec..51e6890 100644
+--- a/app/dashboard/nulogdash/nulogdash.css
++++ b/app/dashboard/nulogdash/nulogdash.css
+@@ -51,6 +51,31 @@
+ .nld-reason summary { color: var(--text-dim); font-size: .8rem; }
+ .nld-reason p { margin: .35rem 0 0; font-size: .8rem; color: var(--text-dim); white-space: pre-wrap; word-break: break-word; }
+ 
++.nld-quality { border: 1px solid var(--border); border-radius: 12px; padding: 1rem 1.25rem; background: var(--surface); }
++.nld-quality-note { margin: 0 0 .8rem; color: #f59e0b; font-weight: 600; }
++.nld-quality-scope { color: var(--text-dim); font-size: .82rem; }
++.nld-quality-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: .5rem .8rem; margin: .8rem 0; }
++.nld-quality-meta div { min-width: 0; }
++.nld-quality-meta dt { color: var(--text-dim); font-size: .68rem; text-transform: uppercase; letter-spacing: .05em; }
++.nld-quality-meta dd { margin: .15rem 0 0; color: var(--text); font-size: .78rem; overflow-wrap: anywhere; }
++.nld-quality-workload { display: flex; flex-wrap: wrap; gap: .4rem .8rem; align-items: baseline; border-block: 1px solid var(--border); padding: .7rem 0; font-size: .8rem; }
++.nld-quality-workload strong { color: var(--text); }
++.nld-quality-workload span, .nld-quality-workload p { color: var(--text-dim); margin: 0; }
++.nld-quality-scroll { overflow-x: auto; margin-top: .8rem; }
++.nld-quality-scroll-hint { display: none; color: var(--text-dim); font-size: .72rem; }
++.nld-quality-table { min-width: 720px; }
++.nld-quality-table small { display: block; margin-top: .2rem; color: var(--text-dim); font-size: .72rem; max-width: 46ch; }
++.nld-quality-verdict { display: inline-block; font-size: .72rem; font-weight: 600; color: var(--text-dim); }
++.nld-quality-verdict--meets_target { color: var(--bull, #22c55e); }
++.nld-quality-verdict--misses_target, .nld-quality-verdict--blocked { color: var(--bear, #ef4444); }
++.nld-quality-verdict--insufficient, .nld-quality-verdict--missing { color: #f59e0b; }
++@media (max-width: 640px) {
++  .nld-quality { padding: .85rem; }
++  .nld-quality-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  .nld-quality-workload { align-items: flex-start; flex-direction: column; }
++  .nld-quality-scroll-hint { display: block; }
++}
++
+ /* ── pipeline runs (/dashboard/nulogdash/pipelines) ─────────────────────── */
+ 
+ /* Tab strip between the feature sweep and the pipeline-run log. Only two
+diff --git a/app/dashboard/nulogdash/page.test.tsx b/app/dashboard/nulogdash/page.test.tsx
+index 9befbe0..70e1455 100644
+--- a/app/dashboard/nulogdash/page.test.tsx
++++ b/app/dashboard/nulogdash/page.test.tsx
+@@ -1,8 +1,9 @@
+ import { describe, expect, it } from "vitest";
+ import { render, screen } from "@testing-library/react";
+ import { axe } from "jest-axe";
+-import { MfaNotice, StatusBadge, FeatureRow } from "./page";
++import { MfaNotice, StatusBadge, FeatureRow, QualityEvidencePanel } from "./page";
+ import type { FeatureResult } from "@/lib/nulogdash";
++import { unrecoveredNewsAccuracyEvidence, evaluateQualityEvidence } from "@/lib/nulogdash-quality.mjs";
+ 
+ function feature(overrides: Partial<FeatureResult> = {}): FeatureResult {
+   return {
+@@ -124,3 +125,23 @@ describe("FeatureRow", () => {
+     expect(container.querySelector("tr")).toHaveClass("nld-row--blocked");
+   });
+ });
++
++describe("QualityEvidencePanel", () => {
++  it("renders missing quality separately from successful operational probes", () => {
++    const quality = evaluateQualityEvidence(unrecoveredNewsAccuracyEvidence());
++    render(<QualityEvidencePanel quality={quality} />);
++    expect(screen.getByRole("heading", { name: /quality evidence/i })).toBeInTheDocument();
++    expect(screen.getAllByText(/not recorded/i).length).toBeGreaterThan(0);
++    expect(screen.getByText(/not deployed parity/i)).toBeInTheDocument();
++    expect(screen.getByText("Hit rate")).toBeInTheDocument();
++    expect(screen.getAllByText("Not recorded").length).toBeGreaterThan(1);
++    expect(screen.getByRole("region", { name: /quality metrics/i })).toBeInTheDocument();
++    expect(screen.getByText(/scroll the metrics table horizontally/i)).toBeInTheDocument();
++  });
++
++  it("has no accessibility violations", async () => {
++    const quality = evaluateQualityEvidence(unrecoveredNewsAccuracyEvidence());
++    const { container } = render(<QualityEvidencePanel quality={quality} />);
++    expect(await axe(container)).toHaveNoViolations();
++  });
++});
+diff --git a/app/dashboard/nulogdash/page.tsx b/app/dashboard/nulogdash/page.tsx
+index 4b2923b..1bb48b2 100644
+--- a/app/dashboard/nulogdash/page.tsx
++++ b/app/dashboard/nulogdash/page.tsx
+@@ -4,6 +4,7 @@ import type { Metadata } from "next";
+ import Link from "next/link";
+ import { getLatestRun, isNulogdashAdmin, canPerformAdminAction, summarizeCounts, splitResults } from "@/lib/nulogdash";
+ import type { FeatureResult, FeatureStatus } from "@/lib/nulogdash";
++import type { QualityEvidence } from "@/lib/nulogdash-quality.mjs";
+ import "./nulogdash.css";
+ 
+ export const metadata: Metadata = {
+@@ -84,6 +85,76 @@ export function FeatureRow({ result }: { result: FeatureResult }) {
+   );
+ }
+ 
++const QUALITY_LABEL: Record<string, string> = {
++  measured: "Measured",
++  meets_target: "Meets target",
++  misses_target: "Misses target",
++  insufficient: "Insufficient evidence",
++  blocked: "Blocked",
++  missing: "Not recorded",
++};
++
++const qualityValue = (value: number | null | undefined) =>
++  value === null || value === undefined ? "Not recorded" : String(value);
++
++function metricDimensions(metric: QualityEvidence["metrics"][number]) {
++  const dimensions = metric.dimensions;
++  if (!dimensions) return "Horizon, window, slice, and scorer version not recorded.";
++  const parts = [
++    dimensions.horizonDays === null ? null : `${dimensions.horizonDays}-session horizon`,
++    dimensions.windowSessions === null ? null : `${dimensions.windowSessions}-session window`,
++    dimensions.sliceKind && dimensions.sliceValue ? `${dimensions.sliceKind}: ${dimensions.sliceValue}` : null,
++    dimensions.scorerVersion,
++  ].filter(Boolean);
++  return parts.length ? parts.join(" · ") : "Horizon, window, slice, and scorer version not recorded.";
++}
++
++export function QualityEvidencePanel({ quality }: { quality: QualityEvidence }) {
++  const workload = quality.workload;
++  return (
++    <section className="nld-quality" aria-labelledby="nld-quality-title">
++      <h2 id="nld-quality-title">Quality evidence</h2>
++      {quality.displayReason && <p className="nld-quality-note">{quality.displayReason}</p>}
++      <dl className="nld-quality-meta">
++        <div><dt>Source</dt><dd>{quality.source.name ?? "Not recorded"}</dd></div>
++        <div><dt>Source version</dt><dd>{quality.source.version ?? "Not recorded"}</dd></div>
++        <div><dt>Source run</dt><dd>{quality.source.runId ?? "Not recorded"}</dd></div>
++        <div><dt>Evaluator</dt><dd>{quality.source.evaluatorVersion ?? "Not recorded"}</dd></div>
++        <div><dt>Cutoff</dt><dd>{quality.cutoffAt ?? "Not recorded"}</dd></div>
++      </dl>
++      <p className="nld-quality-scope">{quality.evidenceScope}</p>
++      <div className="nld-quality-workload">
++        <strong>Useful workload coverage</strong>
++        <span>{QUALITY_LABEL[workload.verdict] ?? "Not recorded"}</span>
++        <span>{qualityValue(workload.useful)} useful / {qualityValue(workload.eligible)} eligible</span>
++        <span>{qualityValue(workload.attempted)} attempted · {qualityValue(workload.skipped)} skipped · {qualityValue(workload.deferred)} deferred · {qualityValue(workload.errors)} errors</span>
++        {workload.reason && <p>{workload.reason}</p>}
++      </div>
++      {quality.metrics.length === 0 ? (
++        <p className="nld-empty">No quality metrics were recorded.</p>
++      ) : (
++        <>
++        <p className="nld-quality-scroll-hint">Scroll the metrics table horizontally to see targets and evidence status.</p>
++        <div className="nld-quality-scroll" role="region" aria-label="Quality metrics, horizontally scrollable" tabIndex={0}>
++          <table className="nld-table nld-quality-table">
++            <thead><tr><th>Metric / dimensions</th><th>Observed</th><th>Measured / eligible</th><th>Target and rationale</th><th>Evidence status</th></tr></thead>
++            <tbody>{quality.metrics.map((metric) => (
++              <tr key={metric.id}>
++                <td>{metric.label}<small>{metricDimensions(metric)}</small></td>
++                <td>{metric.valueState === "null" ? "NULL" : qualityValue(metric.observed)}</td>
++                <td>{qualityValue(metric.measuredDenominator)} / {qualityValue(metric.eligibleDenominator)}</td>
++                <td>{metric.target.value === null ? "No numeric target specified" : `${metric.target.operator === ">=" ? "≥" : "≤"} ${metric.target.value}`}<small>{metric.target.rationale}</small></td>
++                <td><span className={`nld-quality-verdict nld-quality-verdict--${metric.verdict}`}>{QUALITY_LABEL[metric.verdict ?? "missing"] ?? "Not recorded"}</span>{metric.reason && <small>{metric.reason}</small>}</td>
++              </tr>
++            ))}</tbody>
++          </table>
++        </div>
++        </>
++      )}
++    </section>
++  );
++}
++
+ export default async function NulogdashPage() {
+   const { userId } = await auth();
+   if (!userId) redirect("/sign-in?redirect_url=/dashboard/nulogdash");
+@@ -117,11 +188,10 @@ export default async function NulogdashPage() {
+   // into the same results array nulogdash.mjs's tier: "api" rows land in —
+   // see docs/wiki-portal/entity-playwright-e2e.md. Split BEFORE aggregating:
+   // browser rows are individual test outcomes, not feature-inventory rows,
+-  // so including them in the headline's `total`/`notExercised` inflated
++  // so including them in the endpoint-probe headline inflated
+   // "features not run end-to-end" with every skipped Playwright spec.
+   const featureResults = run.results.filter((r) => r.tier !== "browser");
+   const counts = summarizeCounts(featureResults);
+-  const notExercised = counts.blocked + counts.not_run;
+   const total = featureResults.length;
+ 
+   const { notExercised: notExercisedResults, exercised: exercisedResults } = splitResults(featureResults);
+@@ -138,10 +208,12 @@ export default async function NulogdashPage() {
+         Last run {new Date(run.runAt).toLocaleString()} · {run.branch}@{run.gitSha} · {run.baseUrl}
+       </p>
+ 
++      {run.syntheticFixture && <p className="nld-quality-note">Synthetic display fixture — not production data.</p>}
++
+       {!canMutate && <MfaNotice />}
+ 
+       <div className="nld-headline">
+-        <strong>{notExercised} of {total} features not run end-to-end this pass.</strong>
++        <strong>Operational endpoint probes: {counts.pass} returned accepted responses out of {total} features.</strong>
+         <span className="nld-headline-sub">
+           {counts.pass} pass · {counts.fail} fail · {counts.blocked} blocked · {counts.not_run} not run
+         </span>
+@@ -153,6 +225,8 @@ export default async function NulogdashPage() {
+         )}
+       </div>
+ 
++      {run.qualityEvaluation && <QualityEvidencePanel quality={run.qualityEvaluation} />}
++
+       {run.driftWarnings.length > 0 && (
+         <div className="nld-drift">
+           <strong>Inventory drift ({run.driftWarnings.length}):</strong>
+diff --git a/lib/nulogdash.ts b/lib/nulogdash.ts
+index 166f971..7adc213 100644
+--- a/lib/nulogdash.ts
++++ b/lib/nulogdash.ts
+@@ -1,5 +1,7 @@
+ import { readFileSync, existsSync } from "node:fs";
+ import { join } from "node:path";
++import { readQualityEvidence } from "./nulogdash-quality.mjs";
++import type { QualityEvidence } from "./nulogdash-quality.mjs";
+ 
+ export type FeatureStatus = "pass" | "fail" | "blocked" | "not_run";
+ 
+@@ -21,6 +23,8 @@ export interface ExcludedFeature {
+ }
+ 
+ export interface NulogdashRun {
++  artifactVersion?: "nulogdash-run/v2";
++  syntheticFixture?: boolean;
+   runId: string;
+   runAt: string;
+   gitSha: string;
+@@ -30,6 +34,8 @@ export interface NulogdashRun {
+   results: FeatureResult[];
+   excluded: ExcludedFeature[];
+   driftWarnings: string[];
++  transportOutcome?: { pass: number; fail: number; blocked: number; not_run: number };
++  qualityEvaluation?: QualityEvidence;
+ }
+ 
+ const LATEST_FILE = join(process.cwd(), ".nulogdash", "latest.json");
+@@ -126,7 +132,8 @@ export function primaryEmail(user: EmailIdentity | undefined | null): string {
+ export function getLatestRun(): NulogdashRun | null {
+   if (!existsSync(LATEST_FILE)) return null;
+   try {
+-    return JSON.parse(readFileSync(LATEST_FILE, "utf8")) as NulogdashRun;
++    const parsed = JSON.parse(readFileSync(LATEST_FILE, "utf8")) as NulogdashRun;
++    return { ...parsed, qualityEvaluation: readQualityEvidence(parsed.qualityEvaluation) };
+   } catch {
+     return null;
+   }
+diff --git a/scripts/nulogdash-report.mjs b/scripts/nulogdash-report.mjs
+index f5fba23..cf5df7a 100644
+--- a/scripts/nulogdash-report.mjs
++++ b/scripts/nulogdash-report.mjs
+@@ -24,6 +24,7 @@
+ import { readFileSync, mkdirSync, writeFileSync, existsSync } from "node:fs";
+ import { join } from "node:path";
+ import { spawnSync } from "node:child_process";
++import { readQualityEvidence } from "../lib/nulogdash-quality.mjs";
+ 
+ const ROOT = process.cwd();
+ 
+@@ -44,6 +45,7 @@ if (!existsSync(srcFile)) {
+   process.exit(1);
+ }
+ const run = JSON.parse(readFileSync(srcFile, "utf8"));
++const quality = readQualityEvidence(run.qualityEvaluation);
+ 
+ // ── shaping ─────────────────────────────────────────────────────────────────
+ const STATUS_ORDER = { fail: 0, blocked: 1, not_run: 2, pass: 3 };
+@@ -77,6 +79,44 @@ const slowest = latencies.length ? Math.max(...latencies) : null;
+ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+ const cls = { pass: "ok", fail: "err", blocked: "warn", not_run: "muted" };
+ const ms = (v) => (typeof v === "number" ? `${v.toLocaleString()}ms` : "—");
++const displayValue = (v) => (v === null || v === undefined ? "Not recorded" : String(v));
++const verdictLabel = (v) => ({
++  measured: "Measured", meets_target: "Meets target", misses_target: "Misses target",
++  insufficient: "Insufficient evidence", blocked: "Blocked", missing: "Not recorded",
++}[v] ?? "Not recorded");
++const metricDimensions = (dimensions) => {
++  if (!dimensions) return "Horizon, window, slice, and scorer version not recorded.";
++  const parts = [
++    dimensions.horizonDays == null ? null : `${dimensions.horizonDays}-session horizon`,
++    dimensions.windowSessions == null ? null : `${dimensions.windowSessions}-session window`,
++    dimensions.sliceKind && dimensions.sliceValue ? `${dimensions.sliceKind}: ${dimensions.sliceValue}` : null,
++    dimensions.scorerVersion,
++  ].filter(Boolean);
++  return parts.length ? parts.join(" · ") : "Horizon, window, slice, and scorer version not recorded.";
++};
++const qualityRows = quality.metrics.map((metric) => `<tr>
++  <td>${esc(metric.label)}<small>${esc(metricDimensions(metric.dimensions))}</small></td><td>${esc(metric.valueState === "null" ? "NULL" : displayValue(metric.observed))}</td>
++  <td>${esc(displayValue(metric.measuredDenominator))} / ${esc(displayValue(metric.eligibleDenominator))}</td>
++  <td>${metric.target?.value == null ? "No numeric target specified" : `${esc(metric.target.operator === ">=" ? "≥" : "≤")} ${esc(metric.target.value)}`}<small>${esc(metric.target?.rationale)}</small></td>
++  <td><span class="quality-state quality-${esc(metric.verdict)}">${esc(verdictLabel(metric.verdict))}</span>${metric.reason ? `<small>${esc(metric.reason)}</small>` : ""}</td>
++</tr>`).join("\n");
++const qualityPanel = `<section class="quality-panel" aria-labelledby="quality-title">
++  <h2 id="quality-title">Quality evidence</h2>
++  ${quality.displayReason ? `<p class="quality-warning">${esc(quality.displayReason)}</p>` : ""}
++  <dl class="quality-meta">
++    <div><dt>Source</dt><dd>${esc(quality.source.name ?? "Not recorded")}</dd></div>
++    <div><dt>Source version</dt><dd>${esc(quality.source.version ?? "Not recorded")}</dd></div>
++    <div><dt>Source run</dt><dd>${esc(quality.source.runId ?? "Not recorded")}</dd></div>
++    <div><dt>Evaluator</dt><dd>${esc(quality.source.evaluatorVersion ?? "Not recorded")}</dd></div>
++    <div><dt>Cutoff</dt><dd>${esc(quality.cutoffAt ?? "Not recorded")}</dd></div>
++  </dl>
++  <p class="quality-scope">${esc(quality.evidenceScope)}</p>
++  <div class="quality-workload"><strong>Useful workload coverage</strong><span>${esc(verdictLabel(quality.workload.verdict))}</span>
++    <span>${esc(displayValue(quality.workload.useful))} useful / ${esc(displayValue(quality.workload.eligible))} eligible</span>
++    <span>${esc(displayValue(quality.workload.attempted))} attempted · ${esc(displayValue(quality.workload.skipped))} skipped · ${esc(displayValue(quality.workload.deferred))} deferred · ${esc(displayValue(quality.workload.errors))} errors</span>
++    ${quality.workload.reason ? `<small>${esc(quality.workload.reason)}</small>` : ""}</div>
++  ${qualityRows ? `<p class="quality-scroll-hint">Swipe or scroll the metrics table horizontally to see targets and evidence status.</p><div class="scroll" role="region" aria-label="Quality metrics, horizontally scrollable" tabindex="0"><table><thead><tr><th>Metric / dimensions</th><th>Observed</th><th>Measured / eligible</th><th>Target and rationale</th><th>Evidence status</th></tr></thead><tbody>${qualityRows}</tbody></table></div>` : `<p class="muted">No quality metrics were recorded.</p>`}
++</section>`;
+ 
+ const featureRow = (r) => `<tr class="${r.status === "fail" ? "err" : r.status === "blocked" ? "warn" : ""}">
+   <td><span class="badge ${cls[r.status]}">${esc(r.status)}</span></td>
+@@ -215,6 +255,22 @@ const html = `<!doctype html>
+   .toolbar button.chip.active { color: var(--ink); border-color: var(--accent); background: var(--panel2); }
+   .rowcount { color: var(--muted); font-size: 11.5px; margin: 0 0 8px; }
+   tr.hide { display: none; }
++  .quality-panel { margin: 26px 0; padding: 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
++  .quality-panel h2 { margin-top: 0; }
++  .quality-warning { color: var(--warn); font-weight: 600; }
++  .fixture-banner { border: 1px solid var(--warn); border-radius: 8px; padding: 9px 12px; color: var(--warn); font-weight: 600; margin: 12px 0; }
++  .quality-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
++  .quality-meta dt { color: var(--muted); font-size: 10px; text-transform: uppercase; }
++  .quality-meta dd { margin: 3px 0; overflow-wrap: anywhere; }
++  .quality-scope, .quality-workload { color: var(--muted); font-size: 12px; }
++  .quality-workload { display: flex; flex-wrap: wrap; gap: 8px 14px; border-block: 1px solid var(--line); padding: 10px 0; margin: 12px 0; }
++  .quality-panel td small { display:block; color:var(--muted); margin-top:4px; max-width:42ch; }
++  .quality-scroll-hint { display:none; color:var(--muted); font-size:11px; }
++  .quality-state { font-weight:600; white-space:nowrap; }
++  .quality-missing, .quality-insufficient { color:var(--warn); }
++  .quality-blocked, .quality-misses_target { color:var(--err); }
++  .quality-meets_target { color:var(--ok); }
++  @media (max-width: 640px) { body { padding: 20px 12px 48px; } .quality-panel { padding: 12px; } .quality-workload { flex-direction:column; } .quality-scroll-hint { display:block; } }
+ </style>
+ </head>
+ <body>
+@@ -222,19 +278,20 @@ const html = `<!doctype html>
+   <p class="eyebrow">nulogdash &middot; tier ${esc((run.tiers ?? ["api"]).join(", "))} &middot; run ${esc(run.runId)}</p>
+   <h1>Feature sweep — ${esc(run.runAt)}</h1>
+   <p class="sub">
+-    Every feature in <code>docs/nulogdash-inventory.json</code> fired against <code>${esc(run.baseUrl)}</code>
++    Feature probes from <code>docs/nulogdash-inventory.json</code> ran against <code>${esc(run.baseUrl)}</code>
+     on branch <code>${esc(run.branch)}</code> at <code>${esc(run.gitSha)}</code>.
+-    <b>${exercised} of ${total}</b> features were exercised end-to-end; <b>${notExercised}</b> were not.
++    <b>${exercised} of ${total}</b> endpoint probes returned an accepted response; <b>${notExercised}</b> were blocked or not run. These are operational probe results, not workload-quality measurements.
+     A <span class="badge warn">blocked</span> feature is one whose dependency was unmet, not one that failed —
+     the distinction is the point of this sweep.
+   </p>
++  ${run.syntheticFixture ? `<p class="fixture-banner">Synthetic display fixture — not production data.</p>` : ""}
+ 
+   <div class="cards">
+-    <div class="card"><div class="k">Pass</div><div class="v ok">${counts.pass ?? 0}</div><div class="note">ran, 2xx</div></div>
+-    <div class="card"><div class="k">Fail</div><div class="v err">${counts.fail ?? 0}</div><div class="note">ran, non-2xx or threw</div></div>
++    <div class="card"><div class="k">Accepted endpoint responses</div><div class="v ok">${counts.pass ?? 0}</div><div class="note">probe matched its accepted response contract</div></div>
++    <div class="card"><div class="k">Endpoint probe failures</div><div class="v err">${counts.fail ?? 0}</div><div class="note">non-accepted response or exception</div></div>
+     <div class="card"><div class="k">Blocked</div><div class="v warn">${counts.blocked ?? 0}</div><div class="note">dependency unmet</div></div>
+     <div class="card"><div class="k">Not run</div><div class="v">${counts.not_run ?? 0}</div><div class="note">excluded by design</div></div>
+-    <div class="card"><div class="k">Coverage</div><div class="v ${coverage >= 80 ? "ok" : coverage >= 40 ? "warn" : "err"}">${coverage}%</div><div class="note">${exercised}/${total} exercised</div></div>
++    <div class="card"><div class="k">Endpoint response coverage</div><div class="v">${coverage}%</div><div class="note">${exercised}/${total} probes returned accepted responses</div></div>
+     <div class="card"><div class="k">Slowest</div><div class="v">${slowest !== null ? slowest.toLocaleString() : "—"}</div><div class="note">ms, of ${latencies.length} timed</div></div>
+   </div>
+ 
+@@ -243,6 +300,8 @@ const html = `<!doctype html>
+   </div>
+   <div class="barkey">pass ${counts.pass ?? 0} &middot; fail ${counts.fail ?? 0} &middot; blocked ${counts.blocked ?? 0} &middot; not_run ${counts.not_run ?? 0}</div>
+ 
++  ${qualityPanel}
++
+   <div class="charts">
+     <div class="chartbox">
+       <div class="ck">Status breakdown</div>
+diff --git a/scripts/nulogdash.mjs b/scripts/nulogdash.mjs
+index e8dd2cb..7f03fab 100644
+--- a/scripts/nulogdash.mjs
++++ b/scripts/nulogdash.mjs
+@@ -22,11 +22,25 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+ import { join } from "node:path";
+ import { execSync } from "node:child_process";
+ import { resolveSessionAuth } from "./lib/nulogdash-auth.mjs";
++import { readQualityEvidence, unrecoveredNewsAccuracyEvidence } from "../lib/nulogdash-quality.mjs";
+ 
+ const ROOT = process.cwd();
+ const INVENTORY_FILE = join(ROOT, "docs", "nulogdash-inventory.json");
+ const RUNS_DIR = join(ROOT, ".nulogdash", "runs");
+ const LATEST_FILE = join(ROOT, ".nulogdash", "latest.json");
++const QUALITY_FILE = join(ROOT, ".nulogdash", "quality-evidence.json");
++
++function localQualityEvidence() {
++  if (!existsSync(QUALITY_FILE)) {
++    return readQualityEvidence(unrecoveredNewsAccuracyEvidence());
++  }
++  try {
++    return readQualityEvidence(JSON.parse(readFileSync(QUALITY_FILE, "utf8")));
++  } catch {
++    const quality = unrecoveredNewsAccuracyEvidence();
++    return readQualityEvidence({ ...quality, displayReason: "Quality not recorded: the local quality-evidence artifact could not be read." });
++  }
++}
+ 
+ // `??` only guards against undefined — an env var set to an empty string
+ // (NULOGDASH_BASE_URL= with nothing after it, a common .env.local state) would
+@@ -400,6 +414,7 @@ async function main() {
+   } catch { /* not fatal — git may be unavailable in some run contexts */ }
+ 
+   const run = {
++    artifactVersion: "nulogdash-run/v2",
+     runId: `${Date.now()}`,
+     runAt: new Date().toISOString(),
+     gitSha,
+@@ -409,6 +424,13 @@ async function main() {
+     results,
+     excluded: inventory.excluded,
+     driftWarnings: inventory.driftWarnings,
++    transportOutcome: results.reduce((counts, result) => {
++      counts[result.status] = (counts[result.status] ?? 0) + 1;
++      return counts;
++    }, { pass: 0, fail: 0, blocked: 0, not_run: 0 }),
++    // A route probe has no workload-quality semantics. Read only an optional,
++    // retained local artifact; never infer quality from HTTP or job success.
++    qualityEvaluation: localQualityEvidence(),
+   };
+ 
+   mkdirSync(RUNS_DIR, { recursive: true });
+diff --git a/__tests__/nulogdash-quality.test.ts b/__tests__/nulogdash-quality.test.ts
+new file mode 100644
+index 0000000..7bc3570
+--- /dev/null
++++ b/__tests__/nulogdash-quality.test.ts
+@@ -0,0 +1,68 @@
++import { describe, expect, it } from "vitest";
++import { evaluateQualityEvidence, readQualityEvidence, unrecoveredNewsAccuracyEvidence } from "@/lib/nulogdash-quality.mjs";
++import type { QualityEvidenceInput } from "@/lib/nulogdash-quality.mjs";
++
++describe("nulogdash quality evidence", () => {
++  it("does not grade an operationally successful job as quality when evidence is missing", () => {
++    const evidence = {
++      ...unrecoveredNewsAccuracyEvidence(),
++      jobStatus: "ok",
++    };
++    const quality = evaluateQualityEvidence(evidence);
++
++    expect(quality.metrics[0].verdict).toBe("missing");
++    expect(quality.workload.verdict).toBe("missing");
++    expect(quality.metrics[0].observed).toBeNull();
++    const deltaIc = quality.metrics.find((metric) => metric.id === "delta_ic_h5");
++    expect(deltaIc?.valueState).toBe("null");
++    expect(deltaIc?.observed).toBeNull();
++    expect(deltaIc?.verdict).toBe("missing");
++  });
++
++  it("marks a legacy operational report as quality not recorded", () => {
++    expect(readQualityEvidence(undefined).displayReason).toMatch(/quality not recorded/i);
++  });
++
++  it("fails closed when a versioned artifact is malformed", () => {
++    const quality = readQualityEvidence({
++      schemaVersion: "nulogdash-quality/v1",
++      source: null,
++      cutoffAt: null,
++      evidenceScope: null,
++      workload: null,
++      metrics: [null],
++    });
++    expect(quality.workload.verdict).toBe("blocked");
++    expect(quality.metrics[0].verdict).toBe("blocked");
++  });
++
++  it.each([
++    ["no labels", { eligible: 12, attempted: 12, useful: 0, skipped: 0, deferred: 0, errors: 0, items: [] }],
++    ["skips", { eligible: 2, attempted: 2, useful: 1, skipped: 1, deferred: 0, errors: 0, items: [{ id: "one", status: "useful" }, { id: "two", status: "skipped" }] }],
++    ["deferrals", { eligible: 2, attempted: 2, useful: 1, skipped: 0, deferred: 1, errors: 0, items: [{ id: "one", status: "useful" }, { id: "two", status: "deferred" }] }],
++    ["errors", { eligible: 2, attempted: 2, useful: 1, skipped: 0, deferred: 0, errors: 1, items: [{ id: "one", status: "useful" }, { id: "two", status: "error" }] }],
++  ] as const)("keeps %s from becoming a green quality verdict", (_name, workload) => {
++    const quality = evaluateQualityEvidence({
++      source: { name: "fixture", version: "fixture-v1", runId: "synthetic-run", evaluatorVersion: "fixture-eval-v1" },
++      cutoffAt: "2026-11-20T21:00:00Z",
++      evidenceScope: "Synthetic regression fixture.",
++      workload: workload as unknown as QualityEvidenceInput["workload"],
++      metrics: [{ id: "accuracy", label: "Accuracy", observed: 0.99, eligibleDenominator: 12, measuredDenominator: 12, target: { operator: ">=", value: 0.8, rationale: "Synthetic target." } }],
++    });
++
++    expect(quality.workload.verdict).not.toBe("measured");
++    expect(quality.metrics[0].verdict).not.toBe("meets_target");
++  });
++
++  it("preserves a measured numeric zero as a real value when its evidence is complete", () => {
++    const quality = evaluateQualityEvidence({
++      source: { name: "fixture", version: "fixture-v1", runId: "synthetic-run", evaluatorVersion: "fixture-eval-v1" },
++      cutoffAt: "2026-11-20T21:00:00Z",
++      evidenceScope: "Synthetic regression fixture.",
++      workload: { eligible: 1, attempted: 1, useful: 1, skipped: 0, deferred: 0, errors: 0, items: [{ id: "one", status: "useful" }] },
++      metrics: [{ id: "delta_ic", label: "ΔIC", observed: 0, eligibleDenominator: 1, measuredDenominator: 1, target: { operator: ">=", value: 0, rationale: "Synthetic target." } }],
++    });
++    expect(quality.metrics[0].observed).toBe(0);
++    expect(quality.metrics[0].verdict).toBe("meets_target");
++  });
++});
+diff --git a/docs/nulogdash-quality-artifact-v1.md b/docs/nulogdash-quality-artifact-v1.md
+new file mode 100644
+index 0000000..2d4dd37
+--- /dev/null
++++ b/docs/nulogdash-quality-artifact-v1.md
+@@ -0,0 +1,49 @@
++# nulogdash quality evidence artifact v1
++
++The operational runner may read a retained local JSON result from
++`.nulogdash/quality-evidence.json`. It never retrieves results from a provider,
++database, or live pipeline. The artifact is embedded in
++`.nulogdash/latest.json` as `qualityEvaluation` and shown separately from
++endpoint and pipeline run outcomes.
++
++## Contract
++
++The artifact uses `schemaVersion: "nulogdash-quality/v1"` and records:
++
++- `source`: name, source version, source run ID, and evaluator version. Each
++  unknown value is `null`; the runner does not infer versions from schedules.
++- `cutoffAt` and `evidenceScope`, with an explicit explanation of what the
++  evidence does and does not cover.
++- `workload`: eligible, attempted, useful, skipped, deferred, and error counts,
++  plus item outcomes (`useful`, `skipped`, `deferred`, or `error`). Counts and
++  item outcomes must agree before the workload can be considered measured.
++- `metrics`: `id`, `label`, `observed`, `valueState`, eligible and measured
++  denominators, dimensions (horizon, window, slice, scorer version), and a
++  target with rationale. `valueState` distinguishes a numeric value, source
++  SQL `NULL`, and a value that was not recovered.
++
++The reader derives verdicts from the evidence. A green target result requires
++identified source and evaluator versions, a run ID, cutoff, evidence scope,
++complete useful workload coverage, a numeric value, and positive complete
++denominators. Empty item arrays, zero useful items, missing values, skipped or
++deferred returns, and errors stay missing, insufficient, or blocked. They do
++not receive quality credit because a job or HTTP request returned `ok`.
++
++Old reports without this versioned artifact render “quality not recorded.”
++Unrecognized artifact versions and malformed data fail closed.
++
++## Current retained evidence boundary
++
++GCP9/25 is an attributed offline captured-data checkpoint, not deployed
++parity. The old NWF4 catalog is historical relative to known NWF5, while the
++deployed source version and schedules remain unverified here. News jobs ran,
++but numeric quality values and workload denominators were not recovered. The
++current `deltaIC` observation is SQL `NULL`. A pipeline status of `ok` can
++accompany zero output rows, so operational status is displayed independently.
++
++The metric names and documented gate rationales in the local fixture come from
++the retained `news_accuracy` specification. In particular, the specified
++5-session, 250-session ensemble gate uses rank IC ≥ 0.02, non-overlapping IC
++t-stat ≥ 2, ΔIC ≥ 0.005, and decile monotonicity ≥ 0.6, with at least 120
++sessions and 5,000 scored pairs. These are design targets; this report does
++not claim that a deployed evaluator or schedule used them.
+diff --git a/lib/nulogdash-quality.d.mts b/lib/nulogdash-quality.d.mts
+new file mode 100644
+index 0000000..0855270
+--- /dev/null
++++ b/lib/nulogdash-quality.d.mts
+@@ -0,0 +1,42 @@
++export type QualityVerdict = "measured" | "meets_target" | "misses_target" | "insufficient" | "blocked" | "missing";
++export interface QualityMetric {
++  id: string;
++  label: string;
++  observed: number | null;
++  valueState?: "value" | "null" | "missing";
++  eligibleDenominator: number | null;
++  measuredDenominator: number | null;
++  dimensions?: { horizonDays: number | null; windowSessions: number | null; sliceKind: string | null; sliceValue: string | null; scorerVersion: string | null };
++  target: { operator: ">=" | "<=" | null; value: number | null; rationale: string };
++  verdict?: QualityVerdict;
++  reason?: string | null;
++}
++export interface QualityEvidenceInput {
++  schemaVersion?: string;
++  source: { name: string | null; version: string | null; runId: string | null; evaluatorVersion: string | null };
++  cutoffAt: string | null;
++  evidenceScope: string;
++  workload: {
++    eligible: number | null;
++    attempted: number | null;
++    useful: number | null;
++    skipped: number | null;
++    deferred: number | null;
++    errors: number | null;
++    items: { id: string; status: "useful" | "skipped" | "deferred" | "error" }[];
++    verdict?: QualityVerdict;
++    reason?: string | null;
++  };
++  metrics: QualityMetric[];
++  displayReason?: string | null;
++}
++export interface QualityEvidence extends QualityEvidenceInput {
++  schemaVersion: "nulogdash-quality/v1";
++  workload: QualityEvidenceInput["workload"] & { verdict: QualityVerdict; reason: string | null };
++  metrics: (QualityMetric & { verdict: QualityVerdict; reason: string | null })[];
++}
++export const QUALITY_SCHEMA_VERSION: "nulogdash-quality/v1";
++export function evaluateQualityEvidence(input: QualityEvidenceInput): QualityEvidence;
++export function missingQualityEvidence(reason?: string): QualityEvidence;
++export function readQualityEvidence(raw?: unknown): QualityEvidence;
++export function unrecoveredNewsAccuracyEvidence(): QualityEvidenceInput;
+diff --git a/lib/nulogdash-quality.mjs b/lib/nulogdash-quality.mjs
+new file mode 100644
+index 0000000..3b1b206
+--- /dev/null
++++ b/lib/nulogdash-quality.mjs
+@@ -0,0 +1,164 @@
++/** Versioned, evidence-backed quality results shared by the runner, readers, and HTML report. */
++export const QUALITY_SCHEMA_VERSION = "nulogdash-quality/v1";
++
++const validNumber = (value) => typeof value === "number" && Number.isFinite(value);
++const validCount = (value) => value === null || (Number.isInteger(value) && value >= 0);
++const nullableText = (value) => typeof value === "string" && value.trim() ? value : null;
++
++function sourceIsIdentified(source) {
++  return Boolean(source?.name && source?.version && source?.runId && source?.evaluatorVersion);
++}
++
++function evaluateWorkload(workload) {
++  if (!workload || typeof workload !== "object") {
++    return { eligible: null, attempted: null, useful: null, skipped: null, deferred: null, errors: null, items: [], verdict: "blocked", reason: "Invalid workload evidence." };
++  }
++  const { eligible, attempted, useful, skipped, deferred, errors, items } = workload;
++  if (![eligible, attempted, useful, skipped, deferred, errors].every(validCount) || !Array.isArray(items)) {
++    return { ...workload, verdict: "blocked", reason: "Invalid workload counts or item list." };
++  }
++  if ([eligible, attempted, useful, skipped, deferred, errors].some((value) => value === null)) {
++    return { ...workload, verdict: "missing", reason: "Workload denominators or return counts were not recorded." };
++  }
++  if (eligible === 0 || attempted === 0 || items.length === 0) {
++    return { ...workload, verdict: "insufficient", reason: "No eligible or observed workload items were available." };
++  }
++  const itemCounts = items.reduce((counts, item) => {
++    if (item?.status in counts) counts[item.status] += 1;
++    else counts.invalid += 1;
++    return counts;
++  }, { useful: 0, skipped: 0, deferred: 0, error: 0, invalid: 0 });
++  if (itemCounts.invalid || attempted !== items.length || attempted > eligible || itemCounts.useful !== useful || itemCounts.skipped !== skipped || itemCounts.deferred !== deferred || itemCounts.error !== errors) {
++    return { ...workload, verdict: "blocked", reason: "Workload item outcomes do not match the recorded counts." };
++  }
++  if (errors > 0) return { ...workload, verdict: "blocked", reason: "One or more workload items returned an error." };
++  if (skipped > 0 || deferred > 0) return { ...workload, verdict: "insufficient", reason: "Skipped or deferred work leaves quality coverage incomplete." };
++  if (attempted < eligible || useful === 0) return { ...workload, verdict: "insufficient", reason: "Useful workload coverage is incomplete or empty." };
++  return { ...workload, verdict: "measured", reason: null };
++}
++
++/**
++ * Validate raw quality evidence and derive conservative verdicts. Job/transport
++ * success is intentionally absent: it cannot turn missing evidence green.
++ * @param {object} input
++ */
++export function evaluateQualityEvidence(input) {
++  const workload = evaluateWorkload(input.workload ?? {});
++  const source = {
++    name: nullableText(input.source?.name),
++    version: nullableText(input.source?.version),
++    runId: nullableText(input.source?.runId),
++    evaluatorVersion: nullableText(input.source?.evaluatorVersion),
++  };
++  const cutoffAt = nullableText(input.cutoffAt);
++  const evidenceScope = nullableText(input.evidenceScope) ?? "Not recorded.";
++  const provenanceReady = sourceIsIdentified(source) && Boolean(cutoffAt) && evidenceScope !== "Not recorded.";
++  const metrics = (Array.isArray(input.metrics) ? input.metrics : []).map((rawMetric, index) => {
++    const metric = rawMetric && typeof rawMetric === "object" ? rawMetric : {};
++    const invalidIdentity = !nullableText(metric.id) || !nullableText(metric.label);
++    const target = metric.target && typeof metric.target === "object"
++      ? { operator: metric.target.operator ?? null, value: metric.target.value ?? null, rationale: nullableText(metric.target.rationale) ?? "No target rationale recorded." }
++      : { operator: null, value: null, rationale: "No target rationale recorded." };
++    const eligibleDenominator = metric.eligibleDenominator ?? null;
++    const measuredDenominator = metric.measuredDenominator ?? null;
++    const observed = metric.observed ?? null;
++    const valueState = metric.valueState ?? (observed === null ? "missing" : "value");
++    let verdict = "measured";
++    let reason = null;
++    if (invalidIdentity || workload.verdict === "blocked") {
++      verdict = "blocked";
++      reason = invalidIdentity ? "Metric identity or label is invalid." : workload.reason;
++    } else if (!["value", "null", "missing"].includes(valueState) || (valueState === "value") !== validNumber(observed)) {
++      verdict = "blocked";
++      reason = "Observed value state is inconsistent.";
++    } else if (!provenanceReady || valueState !== "value" || observed === null || eligibleDenominator === null || measuredDenominator === null) {
++      verdict = "missing";
++      reason = "Metric value, provenance, or denominator was not recorded.";
++    } else if (workload.verdict !== "measured" || eligibleDenominator <= 0 || measuredDenominator <= 0 || measuredDenominator < eligibleDenominator) {
++      verdict = "insufficient";
++      reason = "Evidence does not cover the eligible denominator.";
++    } else if (!validNumber(observed) || !validCount(eligibleDenominator) || !validCount(measuredDenominator)) {
++      verdict = "blocked";
++      reason = "Metric value or denominator is invalid.";
++    } else if (target.value !== null && target.value !== undefined) {
++      const { operator, value } = target;
++      const passed = operator === ">=" ? observed >= value : operator === "<=" ? observed <= value : null;
++      if (passed === null || !validNumber(value)) {
++        verdict = "blocked";
++        reason = "Target comparison is invalid.";
++      } else {
++        verdict = passed ? "meets_target" : "misses_target";
++      }
++    }
++    const dimensions = metric.dimensions && typeof metric.dimensions === "object" ? {
++      horizonDays: validCount(metric.dimensions.horizonDays) ? metric.dimensions.horizonDays : null,
++      windowSessions: validCount(metric.dimensions.windowSessions) ? metric.dimensions.windowSessions : null,
++      sliceKind: nullableText(metric.dimensions.sliceKind),
++      sliceValue: nullableText(metric.dimensions.sliceValue),
++      scorerVersion: nullableText(metric.dimensions.scorerVersion),
++    } : undefined;
++    return { ...metric, id: nullableText(metric.id) ?? `invalid-metric-${index}`, label: nullableText(metric.label) ?? "Unlabeled metric", observed, valueState, eligibleDenominator, measuredDenominator, target, dimensions, verdict, reason };
++  });
++  return {
++    schemaVersion: QUALITY_SCHEMA_VERSION,
++    source,
++    cutoffAt,
++    evidenceScope,
++    workload,
++    metrics,
++    displayReason: nullableText(input.displayReason),
++  };
++}
++
++export function missingQualityEvidence(reason = "Quality was not recorded for this report.") {
++  return evaluateQualityEvidence({
++    source: { name: null, version: null, runId: null, evaluatorVersion: null },
++    cutoffAt: null,
++    evidenceScope: "No quality evidence attached to this operational report.",
++    displayReason: reason,
++    workload: { eligible: null, attempted: null, useful: null, skipped: null, deferred: null, errors: null, items: [] },
++    metrics: [],
++  });
++}
++
++const newsMetric = (id, label, targetValue, operator, rationale) => ({
++  id, label, observed: null, eligibleDenominator: null, measuredDenominator: null,
++  dimensions: { horizonDays: null, windowSessions: null, sliceKind: null, sliceValue: null, scorerVersion: null },
++  target: { operator, value: targetValue, rationale },
++});
++
++/** Local attribution only: this records the missing result state, not a run or a score. */
++export function unrecoveredNewsAccuracyEvidence() {
++  return {
++    source: { name: "news_accuracy_eval", version: null, runId: null, evaluatorVersion: null },
++    cutoffAt: null,
++    evidenceScope: "GCP9/25 is an attributed offline captured-data checkpoint, not deployed parity. The stale NWF4 catalog is historical relative to known NWF5; deployed source version and schedules are unverified. News jobs ran; numeric quality values and workload denominators were not recovered. A pipeline status of ok can accompany zero output rows. The current deltaIC field is source-reported SQL NULL.",
++    displayReason: "News quality results were not recovered. An operational job status does not establish measured quality.",
++    workload: { eligible: null, attempted: null, useful: null, skipped: null, deferred: null, errors: null, items: [] },
++    metrics: [
++      newsMetric("coverage", "Coverage", null, null, "Descriptive metric: share of active tickers with a non-null score per session; no threshold specified."),
++      newsMetric("hit_rate", "Hit rate", null, null, "Report with a Wilson 95% confidence interval; no threshold specified."),
++      newsMetric("hit_rate_lo", "Hit rate CI lower", null, null, "Lower bound of the Wilson 95% interval; requires recovered labeled outcomes."),
++      newsMetric("hit_rate_hi", "Hit rate CI upper", null, null, "Upper bound of the Wilson 95% interval; requires recovered labeled outcomes."),
++      newsMetric("rank_ic", "Rank IC", 0.02, ">=", "Specified 5-session, 250-session ensemble gate; also requires at least 120 sessions and 5,000 scored pairs."),
++      newsMetric("ic_tstat", "IC t-stat", 2, ">=", "Specified non-overlapping 5-session, 250-session ensemble gate."),
++      newsMetric("icir", "ICIR", null, null, "Consistency metric; no threshold specified."),
++      newsMetric("decile_spread", "Decile spread", null, null, "Top-decile minus bottom-decile abnormal return; no numeric threshold specified."),
++      newsMetric("monotonicity", "Decile monotonicity", 0.6, ">=", "Specified 5-session, 250-session ensemble gate."),
++      newsMetric("brier", "Brier score", null, null, "Compare with the documented 0.25 baseline; no pass threshold specified."),
++      { ...newsMetric("delta_ic_h5", "ΔIC (5-session)", 0.005, ">=", "Specified incremental-value gate at the candidate weight on the 250-session ensemble window."), valueState: "null" },
++      newsMetric("delta_ic_h1", "ΔIC (1-session)", 0, ">=", "Specified cross-horizon guard for the candidate weight."),
++      newsMetric("delta_ic_h20", "ΔIC (20-session)", 0, ">=", "Specified cross-horizon guard for the candidate weight."),
++    ],
++  };
++}
++
++/** Normalize old reports and reject malformed or forged green verdicts on read. */
++export function readQualityEvidence(raw) {
++  if (!raw) return { ...missingQualityEvidence(), displayReason: "Quality not recorded for this older report." };
++  if (raw.schemaVersion !== QUALITY_SCHEMA_VERSION) {
++    return { ...missingQualityEvidence(), displayReason: "Quality evidence version is unsupported; quality not recorded." };
++  }
++  const reevaluated = evaluateQualityEvidence(raw);
++  return { ...reevaluated, displayReason: raw.displayReason ?? null };
++}
