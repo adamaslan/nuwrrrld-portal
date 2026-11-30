@@ -5,54 +5,18 @@ import { resolveTier } from "@/lib/subscription-admin";
 import type { SubscriptionStatus } from "@/lib/subscription";
 import { getWatchlist } from "@/lib/watchlist-store";
 import type { PortfolioHealth } from "@/lib/portfolio";
-import { gradeFromScore } from "@/lib/portfolio";
 import { fetchWithModelFallbackChecked, MODEL_CHAIN_WALK_BUDGET_MS, readChunkWithIdleTimeout } from "@/lib/openrouter";
 import { getPrecomputed, subjectFromTickers } from "@/lib/precomputed-ai-db";
 import { localPortfolioHealth } from "@/lib/portfolio-health-local";
 import { NU_AI_DAILY_TOKEN_BUDGET, reservationExceedsBudget } from "@/lib/nuai";
 import { getUsedTokensToday, addTokenUsage, reserveTokens, releaseTokens } from "@/lib/nuai-db";
 
-const MCP_URL = process.env.MCP_BACKEND_URL;
-
-// Stateless, ticker-keyed — mirrors app/api/portfolio/health/route.ts. No
-// Clerk token is sent; gcp3's endpoint has no concept of "whose" portfolio
-// this is, only "which tickers." See
-// docs/wiki-portal/incident-2026-07-26-portfolio-health-endpoint-missing.md.
-async function fetchUpstreamHealth(tickers: string[]): Promise<PortfolioHealth | null> {
-  if (!MCP_URL || tickers.length === 0) return null;
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 7_000);
-  try {
-    const res = await fetch(
-      `${MCP_URL}/api/portfolio/health?tickers=${encodeURIComponent(tickers.join(","))}`,
-      { signal: ctrl.signal },
-    );
-    if (!res.ok) return null;
-    const raw = await res.json() as Record<string, unknown>;
-    const score = typeof raw.score === "number" ? Math.round(raw.score) : 0;
-    const grade = gradeFromScore(score);
-    return {
-      score,
-      grade,
-      factors: Array.isArray(raw.factors) ? raw.factors as PortfolioHealth["factors"] : [],
-      summary: typeof raw.summary === "string" ? raw.summary : "",
-      generatedAt: typeof raw.generated_at === "string" ? raw.generated_at : new Date().toISOString(),
-    };
-  } catch { return null; } finally { clearTimeout(t); }
-}
-
 /**
- * Upstream first, then the local score computed from `ticker_cards` — exactly
- * the fallback `app/api/portfolio/health/route.ts` already applies. Before
- * this, a downed upstream (the only state gcp3's route has ever been in; its
- * OpenAPI still lists no `portfolio` path) meant the AI narrative degraded to
- * "no GCP3 backend connection" and narrated a portfolio it was handed no data
- * about. `localPortfolioHealth` has returned a real, factor-level score since
- * PR #123 — this was the one caller left not using it. See
- * docs/portfolio-health-todo.md §1.
+ * Compute the health context from portal-owned ticker_cards; gcp3 has no
+ * portfolio health route registered in its live API.
  */
 async function fetchHealth(tickers: string[]): Promise<PortfolioHealth | null> {
-  return (await fetchUpstreamHealth(tickers)) ?? (await localPortfolioHealth(tickers));
+  return localPortfolioHealth(tickers);
 }
 
 // Same durable daily pool as /api/nuai (lib/nuai-db.ts's `nuai_usage` table,
@@ -62,7 +26,7 @@ async function fetchHealth(tickers: string[]): Promise<PortfolioHealth | null> {
 // limit and no budget accounting at all (docs/portfolio-health-todo.md §7).
 //
 // The L1 cache below is a fast-path *optimization* only — it skips the
-// upstream fetchHealth() call for a user this instance already knows is
+// local health calculation for a user this instance already knows is
 // clearly over budget. It is never the authority on whether a request may
 // proceed; `reserveAndCheckBudget` (called right before the model call,
 // once the real prompt size is known) is, via an atomic DB round trip. Two
@@ -153,8 +117,7 @@ function buildHealthPrompt(
       );
     }
   } else {
-    // Reached only when neither upstream nor the local ticker_cards fallback
-    // produced a score — i.e. not one watchlist ticker has a computed signal.
+    // Reached only when no watchlist ticker has a computed signal.
     lines.push(`Portfolio health data: unavailable (no signals computed for this watchlist yet)`);
   }
 
@@ -225,7 +188,7 @@ export async function POST(req: NextRequest) {
   if (!checkRateLimit(userId)) {
     return NextResponse.json({ error: "rate_limit_exceeded" }, { status: 429 });
   }
-  // Fast-path only — skips the upstream fetchHealth() call below for a user
+  // Fast-path only — skips the local health calculation below for a user
   // this instance already knows is clearly over budget. Not authoritative;
   // see reserveAndCheckBudget below for the actual gate.
   if ((await getCachedRemainingBudget(userId)) <= 0) {

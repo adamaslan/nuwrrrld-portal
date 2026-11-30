@@ -6,14 +6,9 @@ import type { SubscriptionStatus } from "@/lib/subscription";
 import { fetchWithModelFallbackChecked, MODEL_CHAIN_WALK_BUDGET_MS, readChunkWithIdleTimeout } from "@/lib/openrouter";
 import { mapSignalsToHoldFold } from "@/lib/shared/holdfold-map";
 import type { HoldFoldVerdict } from "@/lib/shared/holdfold-map";
+import { fetchAlpacaMarketOverview, type MarketOverview } from "@/lib/market-overview-alpaca";
 
 const MCP_URL = process.env.MCP_BACKEND_URL ?? "https://gcp3-backend-cif7ppahzq-uc.a.run.app";
-
-interface IndexEntry { symbol?: string; price?: number; change_pct?: number }
-interface MarketOverview {
-  brief?: { summary?: string; market_tone?: string; indices?: Record<string, IndexEntry> }
-}
-
 const UPSTREAM_TIMEOUT_MS = 15_000;
 const MAX_BRIEF_VERDICTS = 5;
 
@@ -33,11 +28,8 @@ async function fetchJSON(path: string): Promise<unknown | null> {
   } finally { clearTimeout(t); }
 }
 
-// Only the `brief` section is read below. Requesting the default full payload
-// (brief,ai_summary,sentiment,history) costs ~16s upstream vs ~0.5s for this
-// subset — enough to blow any reasonable request budget for data we discard.
 async function fetchMarket(): Promise<MarketOverview | null> {
-  return await fetchJSON("/market-overview?sections=brief") as MarketOverview | null;
+  return fetchAlpacaMarketOverview();
 }
 
 // The backend has no /holdfold endpoint — verdicts are derived from /signals,
@@ -58,7 +50,7 @@ export function buildBriefPrompt(
   market: MarketOverview | null,
   verdicts: HoldFoldVerdict[] | null,
 ): string {
-  const hasMarket = market?.brief != null;
+  const hasMarket = market?.brief != null && !market.brief.stale;
   const hasVerdicts = Array.isArray(verdicts) && verdicts.length > 0;
 
   // Only state what was actually fetched. Previously the prompt always emitted
@@ -70,6 +62,7 @@ export function buildBriefPrompt(
 
   if (hasMarket) {
     const b = market!.brief!;
+    if (b.source) lines.push(`Market data source: ${b.source}${b.feed ? ` (${b.feed})` : ""}`);
     if (b.market_tone) lines.push(`Market tone: ${b.market_tone}`);
     if (b.indices) {
       const indices = Object.entries(b.indices).slice(0, 4).map(([name, idx]) => {
@@ -80,7 +73,8 @@ export function buildBriefPrompt(
       }).filter((s): s is string => s != null).join(", ");
       if (indices) lines.push(`Indices: ${indices}`);
     }
-    if (b.summary) lines.push(`AI summary: ${b.summary}`);
+    if (b.summary) lines.push(`Market snapshot: ${b.summary}`);
+    if (b.as_of) lines.push(`Market data timestamp: ${b.as_of}`);
   }
 
   if (hasVerdicts) {
@@ -134,7 +128,7 @@ export async function POST(req: NextRequest) {
   // With neither source there is nothing to ground on, and an ungrounded
   // "brief" is worse than none — fail loudly rather than let the model fill
   // four sentences from memory.
-  if (market?.brief == null && (verdicts == null || verdicts.length === 0)) {
+  if ((market?.brief == null || market.brief.stale) && (verdicts == null || verdicts.length === 0)) {
     return NextResponse.json({ error: "market_data_unavailable" }, { status: 503 });
   }
 

@@ -5,35 +5,14 @@ import { auth, currentUser } from "@clerk/nextjs/server";
 import { UserButton } from "@clerk/nextjs";
 import { parseSubscriptionMetadataWithAdmin } from "@/lib/subscription-admin";
 import { isNulogdashAdmin } from "@/lib/nulogdash";
+import { fetchAlpacaMarketOverview, type MarketOverview } from "@/lib/market-overview-alpaca";
 import { DashboardCockpit } from "./DashboardCockpit";
 import { HealthBanner } from "./HealthBanner";
 import type { IndexChip, MoverChip } from "./DashboardCockpit";
 import "./dashboard.css";
 
-const MCP_URL = process.env.MCP_BACKEND_URL ?? "https://gcp3-backend-cif7ppahzq-uc.a.run.app";
-
-interface IndexEntry {
-  symbol?: string;
-  price?: number;
-  change_pct?: number;
-}
-
-interface MarketOverview {
-  brief?: {
-    summary?: string;
-    market_tone?: string;
-    indices?: Record<string, IndexEntry>;
-  };
-}
-
 async function fetchMarketOverview(): Promise<MarketOverview | null> {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 8_000);
-  try {
-    const res = await fetch(`${MCP_URL}/market-overview?sections=brief`, { signal: ctrl.signal, next: { revalidate: 900 } });
-    if (!res.ok) return null;
-    return await res.json() as MarketOverview;
-  } catch { return null; } finally { clearTimeout(t); }
+  return fetchAlpacaMarketOverview();
 }
 
 async function fetchTopMovers(): Promise<MoverChip[]> {
@@ -61,7 +40,7 @@ export default async function Dashboard({
 
   const [market, movers] = await Promise.all([fetchMarketOverview(), fetchTopMovers()]);
 
-  const indices: IndexChip[] = market?.brief?.indices
+  const indices: IndexChip[] = market?.brief && !market.brief.stale && market.brief.indices
     ? Object.entries(market.brief.indices).slice(0, 4).map(([name, idx]) => ({
         name,
         symbol: idx.symbol ?? name,
@@ -115,7 +94,7 @@ export default async function Dashboard({
         <DashboardCockpit
           isPro={isPro}
           indices={indices}
-          marketTone={market?.brief?.market_tone}
+          marketTone={market?.brief && !market.brief.stale ? market.brief.market_tone : undefined}
           movers={movers}
         />
 
