@@ -56,7 +56,7 @@ def unmatched_numbers(text: str, source: Any) -> list[float]:
             continue
         tol = 0.51 * 10 ** -decimals
         candidates = [p * 100 for p in pool] + pool if pct else pool + [p * 100 for p in pool]
-        if any(abs(round(c, decimals) - val) <= tol or abs(abs(c) - abs(val)) <= tol for c in candidates):
+        if any(abs(round(c, decimals) - val) <= tol or abs(c - val) <= tol for c in candidates):
             continue
         bad.append(val)
     return bad

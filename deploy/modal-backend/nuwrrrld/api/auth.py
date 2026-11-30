@@ -44,7 +44,7 @@ def verify_clerk_token(token: str, *, key=None) -> AuthUser:
     except jwt.PyJWTError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, f"Invalid token ({type(exc).__name__})") from exc
     azp = claims.get("azp")
-    if azp is not None and azp not in parties:
+    if parties and azp is not None and azp not in parties:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Unauthorized party")
     return AuthUser(claims["sub"], claims.get("sid"), claims)
 

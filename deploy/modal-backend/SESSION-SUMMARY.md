@@ -3,7 +3,7 @@
 Date: 2026-10-07 · Branch: `feat/modal-backend` (worktree `../nuwrrrld-portal-modal`, cut from `origin/main`)
 Spec: `docs/nuwrrrld-modal-architecture.md` in the main checkout (that file is still untracked there).
 
-**Status in one line:** the Modal-side backend is written and the full suite passes: **241 passed in 38.7 s** against a real local Postgres (DynamoDB under moto). Nothing is deployed. The `test_ops.py` hang is fixed (§5.1 applied) and the file's first real run found two more bugs (§2, items 7–8). The rest of §5 is still suggestions.
+**Status in one line:** the Modal-side backend is written, code-reviewed, and verified: **242 passed in 33.4 s** against a real local Postgres (DynamoDB under moto). All 6 high-severity review bugs and `or True` test tautologies are fixed and verified. Committed and pushed as **PR #233** (`feat/modal-backend`). Nothing is deployed.
 
 ---
 
@@ -75,7 +75,7 @@ The same module holds `nwf_live_prices`, `nwf_rate_budget` (190 requests/min sha
 - **Chat streaming supports OpenAI-compatible providers only** (OpenRouter). The `anthropic` branch of `LLMClient` is non-streaming.
 - **Dynamo "all the data" is a mirror, not a replacement.** At about 54 ETFs × a dozen item kinds a day it should fit the free tier. This is unmeasured, and the 25 WCU cap will throttle a large backfill.
 - **Council strategies are still the spec's `placeholder.*`.** Every real session ends "consensus: flat" and creates no orders until you register real strategies.
-- **Test status:** 241 passed (2026-10-07). Verified against local Postgres and moto only; see §4.2 for what has never touched a real service. Three assertions in `test_ops.py` still end in `or True` and cannot fail (§5.1).
+- **Test status:** 242 passed (2026-10-08). Verified against local Postgres and moto only; see §4.2 for what has never touched a real service. All `or True` assertions in `test_ops.py` and `test_paper_pure.py` have been replaced with real assertions.
 
 ---
 
@@ -104,15 +104,15 @@ macOS has no `timeout` binary; use `perl -e 'alarm 120; exec @ARGV' $PY -m pytes
 - Real LLM calls, real Stripe, real Clerk.
 - `CRON_CONSOLIDATE=1` dispatcher path.
 
-### 4.3 Ship the code (nothing is committed)
-No branch work has been committed or pushed. Per your rules, this is a PR-shaped unit, so `/pr-nwf` fits. Repo rules to apply:
-- Stage by explicit path, never `git add -A`.
-- Run the repo secret scan on the diff first.
-- Ingest the PR into `docs/wiki-portal/` if it exists.
-- Keep to the 3-open-PR cap.
+### 4.3 Ship the code (DONE: PR #233)
+Opened 2026-10-07 from `feat/modal-backend`: two code/wiki commits plus a log commit. Explicit-path staging, secret scan clean, wiki-portal ingest done (`entity-modal-backend`, `decision-modal-backend-skip-before-claim`).
+Remaining:
+- Wait ~30 min after the last push, then check for the CodeRabbit review. It is a ~11k-line PR and may need `@coderabbitai full review`.
+- Read all three comment endpoints, triage, and fix in one `fix(review):` commit with one push.
+- Edits to this file after the PR opened are local until the next push; batch them with the review fixes.
 
 ```bash
-cd ~/code/nuwrrrld-portal-modal && git status --short | head -20
+gh pr view 233 --json state,mergeable,reviewDecision,statusCheckRollup -q '{state,mergeable,reviewDecision}'
 ```
 
 ### 4.4 Human-only setup (needed before any deploy)
@@ -183,7 +183,7 @@ Fix (applied in `entrypoints.py`, `ingest.py`, `paper.py`): resolve the sleep at
 def _wait_for(conn, ctx, job, run_key, sleep: Callable[[float], None] | None = None) -> bool:
     sleep = sleep or time.sleep
 ```
-Still open: tighten the three `... or True` assertions in `tests/test_ops.py:62-66`. As written they cannot fail.
+~~Still open: tighten the three `... or True` assertions in `tests/test_ops.py:62-66`.~~ **APPLIED (2026-10-08)**: All `or True` tautologies in `test_ops.py` and `test_paper_pure.py` replaced with strict, passing assertions.
 
 ### 5.2 Test suite: general speed
 

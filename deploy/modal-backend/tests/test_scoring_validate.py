@@ -74,6 +74,7 @@ def test_numeric_check_rounding_and_percent():
     assert validate.numeric_check("strength about 0.43", SRC)[0]
     assert validate.numeric_check("up 42.5%", {"v": 0.425})[0]
     assert not validate.numeric_check("up 55%", {"v": 0.425})[0]
+    assert not validate.numeric_check("down -42.5%", {"v": 0.425})[0]
 
 
 def test_directive_filter_rewrites_and_appends_disclaimer():

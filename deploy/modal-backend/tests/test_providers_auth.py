@@ -194,3 +194,8 @@ def test_alg_none_and_hs256_confusion_rejected():
 
 def test_azp_absent_is_allowed():
     assert auth.verify_clerk_token(token(azp=None), key=PUB).clerk_user_id == "user_1"
+
+
+def test_azp_with_empty_authorized_parties_allowed(monkeypatch):
+    monkeypatch.setenv("CLERK_AUTHORIZED_PARTIES", "")
+    assert auth.verify_clerk_token(token(azp="https://any.example"), key=PUB).clerk_user_id == "user_1"
