@@ -1,0 +1,59 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { StateNotice, ActionTimeline, ScoreHeatmap, ScoreHistogram } from "@/components/universe/UniverseCharts";
+import { latestCardBarDate, topCards } from "@/lib/ticker-cards-db";
+import {
+  dailyActionCounts,
+  heatmapCells,
+  scoreDistribution,
+  universeFreshness,
+  type UniverseGraphRow,
+} from "@/lib/shared/universe-graph-policy";
+import "../scans.css";
+
+/** Read at request time: the cards change nightly, and a build-time snapshot would show a stale universe as current. */
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Universe graphs",
+  description: "Action counts, score bands and a per-ticker heatmap for the stock universe, with data date and source.",
+  robots: { index: false, follow: true },
+};
+
+const SOURCE = "ticker_cards, 1-day horizon, quality-filtered";
+
+/** Partial-run detection is not wired yet: the aggregate that records symbols attempted vs. completed does not exist (Phase 3 blocker). */
+const RUN_PARTIAL = false;
+
+export default async function UniverseGraphsPage() {
+  const [cards, latest] = await Promise.all([topCards("t1", 500, "stock"), latestCardBarDate()]);
+  const rows: UniverseGraphRow[] = cards.map((c) => ({
+    ticker: c.ticker,
+    universe: c.universe,
+    action: c.action,
+    score: c.score,
+    barDate: c.barDate,
+  }));
+  const freshness = universeFreshness({ latestBarDate: latest, runPartial: RUN_PARTIAL, now: new Date() });
+  const hasData = rows.length > 0 && latest !== null;
+  const latestDate = latest ?? "none";
+
+  return (
+    <main className="ev-page">
+      <p><Link href="/scans">← All scans</Link></p>
+      <h1>Universe graphs</h1>
+      <StateNotice state={freshness.state} />
+      {hasData ? (
+        <>
+          <p>{rows.length} stock cards in this view. Latest session {latestDate}, {freshness.ageDays} day(s) old.</p>
+          <h2>Actions</h2>
+          <ActionTimeline days={dailyActionCounts(rows)} source={SOURCE} />
+          <h2>Score bands</h2>
+          <ScoreHistogram distribution={scoreDistribution(rows)} source={SOURCE} latestDate={latestDate} />
+          <h2>Heatmap</h2>
+          <ScoreHeatmap cells={heatmapCells(rows)} source={SOURCE} latestDate={latestDate} />
+        </>
+      ) : null}
+    </main>
+  );
+}
