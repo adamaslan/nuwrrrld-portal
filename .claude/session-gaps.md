@@ -334,3 +334,27 @@
 - end reason: other
 - next session: run the `end-session` skill early (while context is
   still >50%) to produce a real handoff instead of this stub.
+
+## [2026-10-13 01:26] session ended with no handoff written
+- branch: `fix/chain-404-skip`
+- uncommitted files: 0
+- unpushed commits: 2
+- end reason: other
+- next session: run the `end-session` skill early (while context is
+  still >50%) to produce a real handoff instead of this stub.
+
+## [2026-10-13 01:31] session ended with no handoff written
+- branch: `fix/chain-404-skip`
+- uncommitted files: 1
+- unpushed commits: 2
+- end reason: other
+- next session: run the `end-session` skill early (while context is
+  still >50%) to produce a real handoff instead of this stub.
+
+## [2026-10-13 01:32] session ended with no handoff written
+- branch: `fix/chain-404-skip`
+- uncommitted files: 1
+- unpushed commits: 2
+- end reason: other
+- next session: run the `end-session` skill early (while context is
+  still >50%) to produce a real handoff instead of this stub.
