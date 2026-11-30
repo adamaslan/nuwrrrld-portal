@@ -290,3 +290,29 @@ test("moved counterpart default branch invalidates an unpaired result", async ()
   defaultSha = "c".repeat(40);
   await expectPairError(recheckFrozen({ api, resolved }), "binding-changed");
 });
+
+test("CRLF line endings (GitHub web UI edits) still resolve a reciprocal pair", async () => {
+  const api = pairedApi({
+    [`${WEB}#327`]: pull({ body: ownBody().replace(/\n/g, "\r\n") + "\r\n" }),
+    [`${MOB}#61`]: pull({ repo: MOB, number: 61, sha: SHA_M, body: counterBody().replace(/\n/g, "\r\n") }),
+  });
+  const r = await resolvePair({ api, repo: WEB, pr: 327 });
+  assert.equal(r.mode, "paired");
+  assert.equal(r.counterpart.sha, SHA_M);
+});
+
+test("CLI fails closed on a missing or empty flag value and runs via a symlinked path", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { symlinkSync, mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join, resolve } = await import("node:path");
+  const script = resolve(import.meta.dirname, "resolve-pair.mjs");
+  const run = (p, args) => spawnSync(process.execPath, [p, ...args], { encoding: "utf8" });
+  assert.equal(run(script, ["--repo", "a/b", "--pr"]).status, 1);
+  assert.equal(run(script, ["--repo", "a/b", "--expect-binding", ""]).status, 1);
+  const link = join(mkdtempSync(join(tmpdir(), "rp-")), "link.mjs");
+  symlinkSync(script, link);
+  const viaLink = run(link, ["--repo", "a/b", "--pr"]);
+  assert.equal(viaLink.status, 1);
+  assert.match(viaLink.stderr, /FAILED closed/);
+});

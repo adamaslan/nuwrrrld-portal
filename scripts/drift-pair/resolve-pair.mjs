@@ -24,6 +24,8 @@
 // without network access; see resolve-pair.test.mjs.
 
 import { createHash } from "node:crypto";
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 import { execFile } from "node:child_process";
 
 // Exact repository pairs that may be compared. Anything else is refused.
@@ -38,9 +40,9 @@ const REPO_RE = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const SHA_RE = /^[0-9a-f]{40}$/;
 const PR_NUMBER_RE = /^[1-9][0-9]{0,6}$/;
 const PAIR_LINE_RE =
-  /^drift-pair:[ \t]*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#([1-9][0-9]{0,6})[ \t]*$/gm;
+  /^drift-pair:[ \t]*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)#([1-9][0-9]{0,6})[ \t]*\r?$/gm;
 const PIN_LINE_RE =
-  /^drift-pair-sha:[ \t]*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)@([0-9a-f]{40})[ \t]*$/gm;
+  /^drift-pair-sha:[ \t]*([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)@([0-9a-f]{40})[ \t]*\r?$/gm;
 
 export class PairError extends Error {
   constructor(code, message) {
@@ -342,7 +344,11 @@ function parseArgs(argv) {
     if (!key || !key.startsWith("--")) {
       throw new PairError("bad-args", "arguments must be --name value pairs");
     }
-    out[key.slice(2)] = argv[i + 1];
+    const value = argv[i + 1];
+    if (value === undefined || value === "") {
+      throw new PairError("bad-args", `missing value for ${key}`);
+    }
+    out[key.slice(2)] = value;
   }
   return out;
 }
@@ -356,7 +362,7 @@ async function main(argv) {
     pr: args.pr ?? null,
     eventHeadSha: args["event-head-sha"] ?? null,
   });
-  if (args["expect-binding"]) {
+  if (args["expect-binding"] !== undefined) {
     // Final re-resolution in the workflow: the binding must be unchanged.
     await recheckFrozen({ api, resolved, eventHeadSha: args["event-head-sha"] ?? null });
     if (resolved.binding !== args["expect-binding"]) {
@@ -380,7 +386,7 @@ async function main(argv) {
   );
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   main(process.argv.slice(2)).catch((err) => {
     const code = err instanceof PairError ? err.code : "internal";
     process.stderr.write(`drift-pair: FAILED closed (${code})\n`);
