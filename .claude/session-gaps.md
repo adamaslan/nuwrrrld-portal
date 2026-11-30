@@ -334,3 +334,19 @@
 - end reason: other
 - next session: run the `end-session` skill early (while context is
   still >50%) to produce a real handoff instead of this stub.
+
+## [2026-11-26 23:49] session ended with no handoff written
+- branch: `feat/csv-quoted-ticker-parser`
+- uncommitted files: 1
+- unpushed commits: 1
+- end reason: other
+- next session: run the `end-session` skill early (while context is
+  still >50%) to produce a real handoff instead of this stub.
+
+## [2026-11-26 23:54] session ended with no handoff written
+- branch: `feat/csv-quoted-ticker-parser`
+- uncommitted files: 2
+- unpushed commits: 1
+- end reason: other
+- next session: run the `end-session` skill early (while context is
+  still >50%) to produce a real handoff instead of this stub.
