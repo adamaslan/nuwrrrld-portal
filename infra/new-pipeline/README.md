@@ -1,0 +1,28 @@
+# Isolated new pipeline observability (unapplied)
+
+This standalone Terraform root creates only resources named `new-pipeline-*` and a separately supplied result bucket inside the existing Google project. Do not import existing resources or reuse another Terraform state. No infrastructure has been applied.
+
+Inputs: `project_id`, `region`, globally unique `result_bucket_name`, immutable container digest `watchdog_image`, sensitive `alert_email`, and `github_wif_principal`. Supply values through your approved secret/configuration mechanism; do not commit tfvars or state. Terraform state contains the notification address and must use an access controlled encrypted remote backend configured before deployment.
+
+`github_wif_principal` must identify an EXISTING Workload Identity Federation provider principalSet restricted to the approved repository and `refs/heads/main` (provider attribute condition must enforce both repository and ref; do not use a pool-wide principalSet). The runner identity receives only object creation under `outcomes/new-pipeline/` and `budget/new-pipeline/`; no overwrite, deletion, production cache, or database permissions. Configure repository variables `NWF_SHADOW_WIF_PROVIDER` with that existing provider resource name, `NWF_SHADOW_SERVICE_ACCOUNT` with the Terraform runner output, and `NWF_SHADOW_BUCKET` with the bucket output. Provider creation and claim restriction verification are deployment prerequisites, not performed by this root.
+
+The GCS bucket uses uniform access, enforced public access prevention, versioning, a seven day retention policy, no automatic deletion, and Terraform destruction protection. Each attempt has an immutable outcome key. Before live provider calls, the runner atomically creates `budget/new-pipeline/YYYY-MM-DD.json` with generation-match zero; the marker blocks another live daily budget acquisition. The publisher cannot overwrite or delete markers. Failed runs still consume that daily marker, so live retries require a separately authorized operator recovery decision. Retention is deliberately unlocked so operators can revise policy before activating; versioning protects future privileged replacements.
+
+The watchdog reads `outcomes/new-pipeline/eod-analysis/YYYY-MM-DD/<run_id>-<attempt>.json` every five minutes independently of GitHub. It selects the latest parseable completion timestamp among session attempts and expects JSON `status` = `success`, `completed`, or `ok`, plus timezone aware RFC3339 `completed_at`, `slot: new-pipeline`, and `dry_run: false`. Dry runs cannot satisfy live health. Missing, failed, warning, malformed, stale, or future completion produces health 0. Warning outcomes participate in latest-attempt selection and cannot silently fall back to an earlier success. A later successful live attempt restores health 1. A health sample is also the watchdog heartbeat. Monitoring alerts immediately on 0 and after 15 minutes without any samples. The policy explicitly requests OPENED and CLOSED notifications, including recovery when all unhealthy conditions clear; activation must verify both alert and recovery email delivery. Email channel verification/delivery must be checked during activation.
+
+By default the latest NYSE session whose actual exchange close and 23:00 UTC deadline have elapsed is expected. The pinned `exchange-calendars==4.13.2` XNYS calendar runs offline without Alpaca/OpenRouter credentials; it excludes holidays and retains early-close sessions with their actual closing time. A configured deadline never permits an outcome requirement before the exchange closes. Keep the package current through reviewed updates for newly announced closures. GitHub Actions schedules may still run on holidays; the runner should emit `skipped_expected` without provider calls for such dispatches, while the watchdog continues checking the prior actual market session. Configure the UTC deadline after confirming the producer schedule and daylight saving behavior. On first deployment, upload a valid expected outcome through the authorized publisher or expect an unhealthy alert. Absence monitoring requires a previously established time series: activation MUST invoke the watchdog once and confirm a metric point, then exercise a stopped-scheduler drill. No monitoring system can guarantee email delivery; the activation drill is required.
+
+Build the Dockerfile in `watchdog/` using the approved container build workflow, push to an approved registry, and pass its digest as `watchdog_image`. Cloud Run uses Google managed credentials; no downloaded service account keys. Scheduler invokes with OIDC using its dedicated account; only that identity gets invoker access. Project APIs must be enabled by an authorized deployer; the Scheduler service agent must have its standard service-agent role to mint OIDC tokens. The watchdog has list/read access to the isolated results bucket and metric writer only.
+
+Local checks (no cloud writes):
+
+```bash
+terraform -chdir=infra/new-pipeline fmt -check
+terraform -chdir=infra/new-pipeline init -backend=false
+terraform -chdir=infra/new-pipeline validate
+mamba run -n base python -m unittest discover -s infra/new-pipeline/tests -v
+```
+
+Expected: formatting/validation succeeds and all offline tests pass. `init` downloads providers but does not apply resources. Prepare and review a plan separately after supplying inputs and backend configuration. Applying, image publishing, IAM/WIF changes, and email verification require the owner's deployment authorization.
+
+Provider reference: [Cloud Run v2 service](https://registry.terraform.io/providers/hashicorp/google/latest/docs/resources/cloud_run_v2_service).

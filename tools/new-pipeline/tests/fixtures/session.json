@@ -1,0 +1,1 @@
+{"bars":{"AAPL":[{"t":"2026-10-14T04:00:00Z","o":100,"h":105,"l":99,"c":103,"v":1000}],"MSFT":[{"t":"2026-10-14T04:00:00Z","o":200,"h":205,"l":198,"c":201,"v":2000}]},"analyses":{"AAPL":{"symbol":"AAPL","signal":"bullish","evidence_id":"AAPL:2026-10-14T04:00:00Z"},"MSFT":{"symbol":"MSFT","signal":"neutral","evidence_id":"MSFT:2026-10-14T04:00:00Z"}}}

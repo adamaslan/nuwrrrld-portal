@@ -1,0 +1,9 @@
+name: nwf-shadow
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12.12
+  - httpx=0.28.1
+  - pytest=8.4.2
+  - jsonschema=4.25.1
+  - exchange-calendars=4.13.2

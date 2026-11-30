@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["schema_version", "slot", "job", "run_id", "run_attempt", "market_session", "started_at", "completed_at", "status", "state", "shadow", "dry_run", "counts", "goals", "source", "models", "cost", "destinations", "diagnostics"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "slot": {"const": "new-pipeline"},
+    "job": {"const": "eod-analysis"},
+    "shadow": {"const": true},
+    "dry_run": {"type": "boolean"},
+    "status": {"enum": ["success", "warning", "failed", "skipped_expected", "cancelled"]},
+    "state": {"enum": ["success", "warning", "failed", "skipped_expected", "cancelled"]},
+    "market_session": {"type": "string", "format": "date"},
+    "started_at": {"type": "string", "format": "date-time"},
+    "completed_at": {"type": "string", "format": "date-time"},
+    "counts": {"type": "object", "required": ["raw", "eligible", "valid_market", "valid_analysis", "excluded"], "additionalProperties": {"type": "integer", "minimum": 0}},
+    "destinations": {"type": "array", "maxItems": 0},
+    "models": {"type": "array"},
+    "goals": {"type": "array"},
+    "diagnostics": {"type": "array", "items": {"type": "string", "pattern": "^[a-z_]+$"}}
+  }
+}
