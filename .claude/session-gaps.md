@@ -334,3 +334,11 @@
 - end reason: other
 - next session: run the `end-session` skill early (while context is
   still >50%) to produce a real handoff instead of this stub.
+
+## [2026-10-07 17:42] session ended with no handoff written
+- branch: `chore/paper-close-dryrun`
+- uncommitted files: 4
+- unpushed commits: 0
+- end reason: other
+- next session: run the `end-session` skill early (while context is
+  still >50%) to produce a real handoff instead of this stub.

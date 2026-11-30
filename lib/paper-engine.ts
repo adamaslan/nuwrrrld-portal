@@ -85,7 +85,7 @@ import type { Horizon } from "@/lib/grounding/taxonomy";
  *  enough that a genuinely stale feed (a missed refresh, a dead cron) is
  *  caught before it fills at yesterday's number. Settle never trades, so it
  *  has no analogous risk and is not gated by this at all. */
-const MAX_PRICE_AGE_MINUTES = 30;
+const MAX_PRICE_AGE_MINUTES = Number(process.env.PAPER_MAX_PRICE_AGE_MIN ?? 30);
 
 /** Shared, mutable across every account in one route call — the
  *  ≤36-calls-per-run-across-all-accounts ceiling (§4.2) has to be enforced
