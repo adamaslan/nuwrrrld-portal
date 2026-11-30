@@ -1,0 +1,513 @@
+<title>NWF5 Batch Schedule</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Layout: a day timetable (where the three batches sit in New York time), then one batch's
+   45-minute budget drawn to scale, then the function map, the change log, the checks and the open work. */
+:root {
+  --bg: #EEF2F1;
+  --surface: #FFFFFF;
+  --ink: #14201E;
+  --muted: #53645F;
+  --line: #C6D2CE;
+  --accent: #0B7A74;
+  --warn: #A4520A;
+  --idle: #7D8F8B;
+  --new: #2456C9;
+  --ok: #1E7A3C;
+  --display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0C1517;
+    --surface: #13201F;
+    --ink: #E4EEEC;
+    --muted: #97ABA7;
+    --line: #2B3F3C;
+    --accent: #3CC5BB;
+    --warn: #F2AA4C;
+    --idle: #71847F;
+    --new: #8DB2FF;
+    --ok: #5CC283;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0C1517;
+  --surface: #13201F;
+  --ink: #E4EEEC;
+  --muted: #97ABA7;
+  --line: #2B3F3C;
+  --accent: #3CC5BB;
+  --warn: #F2AA4C;
+  --idle: #71847F;
+  --new: #8DB2FF;
+  --ok: #5CC283;
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 15px;
+  line-height: 1.55;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 36px 64px;
+}
+.wrap { max-width: 1040px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; line-height: 1.15; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(30px, 5vw, 46px); letter-spacing: -0.01em; }
+h2 { font-size: clamp(22px, 3vw, 28px); margin-bottom: 6px; }
+h3 { font-size: 18px; margin-bottom: 6px; }
+p { margin: 0; max-width: 68ch; }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { color: var(--muted); font-size: 16px; margin-top: 14px; }
+.muted { color: var(--muted); }
+section { margin-top: 56px; }
+section > p.sub { color: var(--muted); margin-top: 6px; }
+.rule { border: 0; border-top: 1px solid var(--line); margin: 0; }
+
+header.top { display: grid; gap: 14px; padding-bottom: 28px; border-bottom: 1px solid var(--line); }
+.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+.fact { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; min-width: 0; }
+.fact b { display: block; font-family: var(--display); font-size: 30px; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.fact span { font-size: 13px; color: var(--muted); }
+
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: var(--surface); }
+.seg button {
+  font: inherit; font-size: 13px; padding: 7px 14px; background: transparent; color: var(--muted);
+  border: 0; cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.seg button:focus-visible, .btn:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px; margin-top: 16px; min-width: 0; }
+.scroll { overflow-x: auto; }
+.scroll > svg { display: block; min-width: 820px; width: 100%; height: auto; }
+
+.tl-row text { fill: var(--ink); font-family: var(--mono); font-size: 12px; }
+.tl-row .dim { fill: var(--muted); }
+.dot { cursor: pointer; }
+.dot circle { transition: r 0.15s; }
+.dot:hover circle, .dot.sel circle { stroke-width: 3; }
+.dot.sel text { font-weight: 600; }
+
+.detail { display: grid; gap: 12px; }
+.detail .head { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: baseline; }
+.kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.kv div { background: var(--bg); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+.kv b { display: block; font-family: var(--display); font-size: 20px; font-variant-numeric: tabular-nums; }
+.kv span { font-size: 12.5px; color: var(--muted); }
+
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line); }
+th { font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tbl { overflow-x: auto; }
+.tbl table { min-width: 680px; }
+td code { white-space: nowrap; }
+
+.pill {
+  display: inline-block; font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid currentColor; white-space: nowrap; line-height: 1.5;
+}
+.p-done { color: var(--ok); }
+.p-open { color: var(--warn); }
+.p-dec { color: var(--new); }
+.p-gap { color: var(--muted); border-style: dashed; }
+
+.checks { display: grid; gap: 22px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.bar { display: grid; grid-template-columns: 110px minmax(0, 1fr) 62px; gap: 10px; align-items: center; margin-top: 10px; font-size: 13px; }
+.bar .track { position: relative; height: 16px; background: var(--bg); border-radius: 3px; overflow: visible; }
+.bar .fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; }
+.bar .cap-line { position: absolute; top: -5px; bottom: -5px; width: 2px; background: var(--ink); }
+.bar .val { font-family: var(--mono); font-variant-numeric: tabular-nums; text-align: right; }
+
+.open-grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.open-grid > div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px; min-width: 0; }
+.item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; padding: 10px 0; border-top: 1px solid var(--line); align-items: start; }
+.item:first-of-type { border-top: 0; }
+.item p { font-size: 14px; }
+.item p b { font-weight: 600; }
+
+.callout { border-left: 3px solid var(--warn); padding: 4px 0 4px 14px; margin-top: 14px; }
+.decide { border-left: 3px solid var(--new); padding: 4px 0 4px 14px; }
+
+.steps-json { font-family: var(--mono); font-size: 12px; background: var(--bg); border-radius: 6px; padding: 12px 14px; overflow-x: auto; white-space: pre; margin: 0; }
+
+footer { margin-top: 64px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+footer p + p { margin-top: 8px; }
+
+@media (max-width: 640px) {
+  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bar { grid-template-columns: 84px minmax(0, 1fr) 54px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+
+<div class="wrap">
+
+<header class="top">
+  <div class="eyebrow">nwf5 news pipeline · Modal app `nwf5` · live v7 read 2026-11-20 ~00:50 ET · candidate 1746e11</div>
+  <h1>Three batches a day, one 45-minute budget for everything they start</h1>
+  <p class="lede">
+    The live app runs its news batches at 09:00, 13:00 and 17:00 New York time on weekdays, and a Saturday evaluation.
+    The correction keeps those times, puts every child job under one wall-clock budget, and reports any step that
+    returns less than full work as incomplete. Nothing here is deployed.
+  </p>
+  <div class="facts">
+    <div class="fact"><b>3</b><span>batch starts per trading day, unchanged times</span></div>
+    <div class="fact"><b>2700 s</b><span>one budget per batch, children and waits included</span></div>
+    <div class="fact"><b>242 + 8</b><span>tests passing (news pipeline + cost model)</span></div>
+    <div class="fact"><b>$0.79</b><span>monthly Modal compute ceiling, not a spend cap</span></div>
+  </div>
+</header>
+
+<!-- ───────────────────────────── 1. timetable ───────────────────────────── -->
+<section aria-labelledby="t1">
+  <div class="eyebrow">1 · When each batch starts</div>
+  <h2 id="t1">Two schedules, same three jobs</h2>
+  <p class="sub">The live schedule is <b>current</b>. <b>Wide</b> is prepared for a later decision and is only chosen at deploy time. Click a dot to open that batch.</p>
+  <div style="margin-top:14px"><div class="seg" role="group" aria-label="Schedule profile">
+    <button id="pf-current" aria-pressed="true">Current (live) · 09 / 13 / 17</button>
+    <button id="pf-wide" aria-pressed="false">Wide (prepared) · 01 / 09 / 17</button>
+  </div></div>
+  <div class="panel scroll"><svg id="timeline" viewBox="0 0 1000 210" role="img" aria-label="New York day timeline with the three batch starts for each schedule"></svg></div>
+  <p class="muted" style="font-size:13px;margin-top:10px">Scale: 24 hours of New York time. A batch that starts at 17:00 and runs to its own end can finish after midnight; the page shows only the start times.</p>
+</section>
+
+<!-- ───────────────────────────── 2. budget ───────────────────────────── -->
+<section aria-labelledby="t2">
+  <div class="eyebrow">2 · What one batch may spend</div>
+  <h2 id="t2">Inside one 45-minute budget</h2>
+  <p class="sub">Each step gets its cap or the time left, whichever is smaller. The step runs to its window, is cancelled at the window end, and the next step starts only if it can still finish.</p>
+  <div class="panel scroll"><svg id="budget" viewBox="0 0 1000 250" role="img" aria-label="Batch budget drawn to scale with each step's cap and expected runtime"></svg></div>
+  <div class="panel detail" id="detail" aria-live="polite"></div>
+</section>
+
+<!-- ───────────────────────────── 3. functions ───────────────────────────── -->
+<section aria-labelledby="t3">
+  <div class="eyebrow">3 · The functions, and who calls them</div>
+  <h2 id="t3">Dashboard names mapped to the candidate</h2>
+  <p class="sub">The names on the Modal dashboard today are the v7 names. The candidate renames the three batch functions, and the child jobs keep their names. Call counts are the dashboard's totals across every version so far; they are not per-batch rates.</p>
+  <div class="panel tbl"><table>
+    <thead><tr>
+      <th>Dashboard now (v7)</th><th>Candidate (v8)</th><th>Called in current (live) schedule</th><th>Called in wide schedule</th><th class="num">Dashboard calls so far</th><th>What it does</th>
+    </tr></thead>
+    <tbody>
+      <tr><td><code>batch_0900</code></td><td><code>batch_slot_a</code></td><td>09:00 (a): ingest, score, corroborate, price, recover, preview</td><td>01:00 (a): ingest, score, corroborate, recover, label</td><td class="num">—</td><td>Coordinator. Owns the 45-minute budget for the slot.</td></tr>
+      <tr><td><code>batch_1300</code></td><td><code>batch_slot_b</code></td><td>13:00 (b): ingest, score, corroborate, price</td><td>09:00 (b): ingest, score, corroborate, price, recover, preview</td><td class="num">—</td><td>Coordinator for the middle slot.</td></tr>
+      <tr><td><code>batch_1700</code></td><td><code>batch_slot_c</code></td><td>17:00 (c): ingest, score, corroborate, price, final, label</td><td>17:00 (c): ingest, score, corroborate, price, final</td><td class="num">—</td><td>Coordinator for the evening slot.</td></tr>
+      <tr><td><code>weekly_accuracy_eval</code></td><td><code>weekly_accuracy_eval</code></td><td>Saturday 10:00, evaluation only</td><td>Saturday 10:00, evaluation only</td><td class="num">—</td><td>Weekly coordinator with its own 420 s budget.</td></tr>
+      <tr><td><code>news_ingest</code></td><td><code>news_ingest</code></td><td>Every slot (3 per day)</td><td>Every slot (3 per day)</td><td class="num">411</td><td>Alpaca news since the cursor into Neon. Caps at 30 pages, 1200 articles.</td></tr>
+      <tr><td><code>news_score_articles</code></td><td><code>news_score_articles</code></td><td>Every slot (3 per day)</td><td>Every slot (3 per day)</td><td class="num">29</td><td>Lexicon plus FinBERT on the backlog (800 max). Writes finished articles only.</td></tr>
+      <tr><td><code>news_corroborate</code></td><td><code>news_corroborate</code></td><td>Every slot (3 per day)</td><td>Every slot (3 per day)</td><td class="num">14</td><td>Finnhub company-news for 20 tickers, 1.1 s pacing.</td></tr>
+      <tr><td><code>alpaca_live_poller</code></td><td><code>alpaca_live_poller</code></td><td>09:00, 13:00, 17:00 (3 per day)</td><td>09:00, 17:00 (2 per day)</td><td class="num">—</td><td>IEX snapshots for the live set, changed prices to Neon, mirror to DynamoDB.</td></tr>
+      <tr><td><code>news_aggregate</code></td><td><code>news_aggregate</code></td><td>09:00 recover + preview; 17:00 final (3 per day)</td><td>09:00 recover + preview; 17:00 final (3 per day)</td><td class="num">13</td><td>Per-ticker score for one session. Preview cannot replace a final.</td></tr>
+      <tr><td><code>news_label_outcomes</code></td><td><code>news_label_outcomes</code></td><td>17:00 only (1 per day)</td><td>01:00 only (1 per day)</td><td class="num">2</td><td>Forward returns vs SPY, only from daily bars fetched 2 h after the close.</td></tr>
+      <tr><td><code>news_accuracy_eval</code></td><td><code>news_accuracy_eval</code></td><td>Saturday only, through the weekly function</td><td>Saturday only, through the weekly function</td><td class="num">—</td><td>Metrics and the weight decision. Weight stays at 0 until the gate passes.</td></tr>
+      <tr><td><code>dispatch_status</code></td><td><code>dispatch_status</code></td><td>Never scheduled. Manual read.</td><td>Never scheduled. Manual read.</td><td class="num">1</td><td>Reports the deployed flags. No providers, no database.</td></tr>
+      <tr><td><code>smoke</code></td><td><code>smoke</code></td><td>Never scheduled. Manual check.</td><td>Never scheduled. Manual check.</td><td class="num">1</td><td>Reachability of Alpaca, DynamoDB and Neon. Booleans only.</td></tr>
+    </tbody>
+  </table></div>
+  <p class="muted" style="font-size:13px;margin-top:10px">On deploy the three <code>batch_0900/1300/1700</code> functions are removed and the three <code>batch_slot_*</code> functions are created. The dashboard will show both during the switch. The dashboard shows no per-batch timestamp here, so the paste cannot say whether any batch has run this week.</p>
+</section>
+
+<!-- ───────────────────────────── 4. changes ───────────────────────────── -->
+<section aria-labelledby="t4">
+  <div class="eyebrow">4 · What changed against the live v7</div>
+  <h2 id="t4">The correction, measured against what is deployed</h2>
+  <p class="sub">v7 is commit <code>1a6182f</code>. The candidate is <code>1746e11</code>, a local commit on the same branch. It is not pushed.</p>
+  <div class="panel tbl"><table>
+    <thead><tr><th>Behaviour</th><th>v7 (live)</th><th>Candidate</th></tr></thead>
+    <tbody>
+      <tr><td>Time bound per batch</td><td>Parent timeout 3600 s. Children time out separately, and the slot can reach 3090 s at 17:00.</td><td>One 2700 s budget. Each child's window is the cap or the time left, and the coordinator cancels any child that overruns.</td></tr>
+      <tr><td>Cancellation</td><td>None. A child that hangs keeps running until its own timeout.</td><td>Cancel with container termination at the window end, and when the coordinator is cancelled.</td></tr>
+      <tr><td>Children stop themselves</td><td>No deadline is passed down.</td><td>Each child gets an absolute deadline. Ingest checks it per page, scoring between FinBERT chunks, corroboration per ticker, the poller per batch.</td></tr>
+      <tr><td>Empty or partial output</td><td>A slot reports complete if every child returned, whatever the children returned.</td><td>Complete only when every step did its work. Empty, skipped, partial, deferred, failed and timed-out steps are each named with a reason.</td></tr>
+      <tr><td>Missing previous final</td><td>No recovery. A deferred final waits for the next day.</td><td><code>recover_prev_final</code> runs at the 09:00 or 01:00 slot and retries the previous session.</td></tr>
+      <tr><td>Labels</td><td>Any daily bar can feed a label.</td><td>Only bars fetched at least 2 h after the close. Others are counted in <code>bars_not_final</code>.</td></tr>
+      <tr><td>Ingest capacity per run</td><td>150 articles. At three runs a day that is 450, under the 1–3k arrival rate, so the backlog grows.</td><td>1200 articles, 30 pages. Scoring backlog 800.</td></tr>
+      <tr><td>Preview rows</td><td>Preview upsert cannot replace a final (guarded in SQL).</td><td>Same guard. Each ticker row also records how many of its articles were unscored.</td></tr>
+      <tr><td>Scheduled times</td><td>09:00, 13:00, 17:00 ET.</td><td>Unchanged. The wide profile is available only if chosen at deploy.</td></tr>
+      <tr><td>Retries and warm containers</td><td>Retries 0. No warm containers.</td><td>Retries 0. No warm containers. Scale-down after 5 s.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<!-- ───────────────────────────── 5. checks ───────────────────────────── -->
+<section aria-labelledby="t5">
+  <div class="eyebrow">5 · What was checked</div>
+  <h2 id="t5">Tests, failure before the fix, and cost</h2>
+  <p class="sub">Every number here comes from a test run or a cost script in the repo or its scratchpad. Nothing ran against Modal, a provider or a database.</p>
+  <div class="checks" style="margin-top:18px">
+    <div class="panel">
+      <h3>Test results</h3>
+      <table style="margin-top:6px"><tbody>
+        <tr><td>Focused regression (deadline, schedule, rules, cost)</td><td class="num">129 passed</td></tr>
+        <tr><td>Full news pipeline suite</td><td class="num">242 passed</td></tr>
+        <tr><td>Cost-model suite (<code>modal-free-core</code>)</td><td class="num">8 passed</td></tr>
+        <tr><td>Same new tests against the deployed v7 code</td><td class="num">51 fail, 3 pass</td></tr>
+      </tbody></table>
+      <p class="muted" style="font-size:13px;margin-top:10px">The 3 that pass against v7 are guards (no retries, no padding, no retry of failed children). They do not show the fix.</p>
+    </div>
+    <div class="panel">
+      <h3>Scaled receipts</h3>
+      <p class="muted" style="font-size:13px;margin-top:6px">The real coordinator with fake children, budgets shrunk to seconds.</p>
+      <table style="margin-top:8px"><tbody>
+        <tr><td>All steps finish: exits early, complete</td><td class="num">0.0 s</td></tr>
+        <tr><td>Slow child cancelled at its window</td><td class="num">1.0 s · 1 cancel</td></tr>
+        <tr><td>Child stops itself at its deadline</td><td class="num">0.9 s · no cancel</td></tr>
+        <tr><td>Deferred final, empty labels, error</td><td class="num">incomplete</td></tr>
+        <tr><td>Budget shared: later steps not started</td><td class="num">3 not started</td></tr>
+        <tr><td>Coordinator cancelled mid-wait</td><td class="num">child cancelled</td></tr>
+      </tbody></table>
+    </div>
+    <div class="panel">
+      <h3>Monthly Modal compute</h3>
+      <p class="muted" style="font-size:13px;margin-top:6px">Schedule-attributable: coordinator, children, startup, idle and builds. The bar marks the $1 target.</p>
+      <div class="bar"><span>Expected</span><div class="track"><div class="fill" style="width:39.7%;background:var(--accent)"></div><div class="cap-line" style="left:100%"></div></div><span class="val">$0.40</span></div>
+      <div class="bar"><span>2× runtimes</span><div class="track"><div class="fill" style="width:73.5%;background:var(--warn)"></div><div class="cap-line" style="left:100%"></div></div><span class="val">$0.74</span></div>
+      <div class="bar"><span>Ceiling (caps)</span><div class="track"><div class="fill" style="width:78.9%;background:var(--ink)"></div><div class="cap-line" style="left:100%"></div></div><span class="val">$0.79</span></div>
+      <p class="muted" style="font-size:13px;margin-top:12px">The ceiling assumes every step runs to its cap. It is a bound for this schedule, not a Modal-enforced spend cap. Set a workspace limit in the Modal dashboard to enforce one. The DynamoDB tables are provisioned: list price about $10.25 a month, billed $0 inside the free tier. Whether that counts toward the $1 is your call.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────────── 6. left to do ───────────────────────────── -->
+<section aria-labelledby="t6">
+  <div class="eyebrow">6 · What is left</div>
+  <h2 id="t6">Testing, evals and gaps</h2>
+  <p class="sub">Each item says whether it is done, open, a decision for you, or simply not checked yet.</p>
+  <div class="open-grid" style="margin-top:18px">
+    <div>
+      <h3>Testing</h3>
+      <div class="item"><span class="pill p-open">open</span><p><b>No live run.</b> The first real batch is 09:00 ET on the live app. Its result is the first proof of the budget.</p></div>
+      <div class="item"><span class="pill p-gap">not checked</span><p><b>SQL never executed.</b> The preview guard, the batch upserts and the label finality query were checked as text, not against Postgres. No local database exists here.</p></div>
+      <div class="item"><span class="pill p-open">open</span><p><b>Modal cancellation semantics.</b> The coordinator requests terminate-containers. Whether Modal kills the container promptly is unproven.</p></div>
+      <div class="item"><span class="pill p-gap">not checked</span><p><b>Provider contracts.</b> Alpaca, Finnhub and the DynamoDB batch calls were tested with fakes only.</p></div>
+      <div class="item"><span class="pill p-gap">not checked</span><p><b>Preemption restarts.</b> Modal restarted inputs three times in two days on v7. A restarted child gets the same absolute deadline, so it should stop on time. Not tested live.</p></div>
+    </div>
+    <div>
+      <h3>Evals</h3>
+      <div class="item"><span class="pill p-open">open</span><p><b>No scoring-quality check.</b> The lexicon and FinBERT ensemble has not been measured against labels on this universe.</p></div>
+      <div class="item"><span class="pill p-open">open</span><p><b>The weight gate cannot pass.</b> ΔIC is recorded as NULL, so the news weight stays 0. That is the intended shadow state, but the gate is untested for a pass.</p></div>
+      <div class="item"><span class="pill p-gap">needs data</span><p><b>Sample size.</b> The gate needs 120 sessions and 5000 pairs. At one session a trading day, that is months.</p></div>
+      <div class="item"><span class="pill p-open">open</span><p><b>Label finality lag.</b> The 2 h lag is an assumption. If the bars job fetches earlier and never refreshes, labels stall visibly, not wrongly.</p></div>
+      <div class="item"><span class="pill p-gap">not checked</span><p><b>Cost inputs.</b> The runtimes behind the expected cost are assumptions from the code and the design doc. Replace them with Modal run logs after one real run.</p></div>
+    </div>
+  </div>
+
+  <div class="open-grid" style="margin-top:20px">
+    <div>
+      <h3>Gaps in the design</h3>
+      <div class="item"><span class="pill p-gap">absent</span><p><b>No per-ticker safety hold.</b> A final is withheld whole while any article in its window is unscored. Per-ticker completeness is reported, not enforced.</p></div>
+      <div class="item"><span class="pill p-open">open</span><p><b>Deferred finals wait for a batch.</b> Recovery runs at the next batch. If no batch runs (holiday, pause), the day stays unfinalized until the next trading slot.</p></div>
+      <div class="item"><span class="pill p-open">open</span><p><b>Unplanned closures.</b> The offline calendar misses five historical ones. <code>NWF5_CLOSED_DATES</code> needs a redeploy. On an unlisted closure the batch still runs and spends a little.</p></div>
+      <div class="item"><span class="pill p-open">open</span><p><b>Broker calendar call remains.</b> The aggregate still asks Alpaca for the trading day when no session is given, and skips on failure.</p></div>
+      <div class="item"><span class="pill p-open">open</span><p><b>Manual paths are unbudgeted.</b> The <code>run</code> entrypoint and <code>finalize_batch</code> spawn children outside any slot. No schedule uses them.</p></div>
+    </div>
+    <div>
+      <h3>Decisions for you</h3>
+      <div class="item"><span class="pill p-dec">decision</span><p><b>Deploy or pause before 09:00 ET.</b> Deploy <code>1746e11</code> with the opt-in, or redeploy without it so every batch is detached. If neither, v7 runs its 09:00 slot as deployed.</p></div>
+      <div class="item"><span class="pill p-dec">decision</span><p><b>Current or wide.</b> The wide profile labels at 01:00 and polls prices twice a day, not three times. Both are a product choice.</p></div>
+      <div class="item"><span class="pill p-dec">decision</span><p><b>What the $1 covers.</b> Modal compute is about $0.79 at the ceiling. The DynamoDB list price, about $10.25, is free-tier billed at $0.</p></div>
+      <div class="item"><span class="pill p-dec">decision</span><p><b>Spend limit in Modal.</b> The ceiling is a bound, not an enforced cap. Setting a workspace limit is a dashboard change you approve.</p></div>
+      <div class="item"><span class="pill p-dec">decision</span><p><b>Price cadence.</b> Prices now refresh three times a day instead of every market minute. The paper-trading path reads them.</p></div>
+    </div>
+  </div>
+
+  <div class="callout">
+    <p><b>Exact step to go live:</b> approve the deploy of <code>1746e11</code> with <code>NWF5_DISPATCH_ENABLED=1</code> and the current profile. Nothing else is needed for the 09:00 ET slot to run under the new budget. The deploy command and rollback are in the handoff note.</p>
+  </div>
+</section>
+
+<footer>
+  <p><b>Sources.</b> Modal dashboard paste for <code>nwf5</code> (read by you, 2026-11-20 about 00:50 ET). Commits <code>1a6182f</code> (v7) and <code>1746e11</code> (candidate). Files <code>modal_app.py</code>, <code>news_core.py</code>, <code>news_io.py</code>, <code>cost_model_nwf5.py</code> and the tests under <code>deploy/aws-modal-news/tests</code>.</p>
+  <p><b>Not verified here.</b> Live Modal behaviour, live provider calls, SQL execution against Postgres, cancellation timing, runtime costs, and the outcome of any real batch.</p>
+</footer>
+
+</div>
+
+<script>
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const el = (tag, attrs = {}, parent) => {
+    const n = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    if (parent) parent.appendChild(n);
+    return n;
+  };
+  const txt = (parent, x, y, s, cls, anchor = "start") => {
+    const t = el("text", { x, y, class: cls || "", "text-anchor": anchor }, parent);
+    t.textContent = s;
+    return t;
+  };
+
+  const STEPS = {
+    ingest:             { label: "Ingest",              job: "news_ingest",            cap: 120, exp: 35,
+                          what: "Alpaca news since the cursor into Neon. Up to 30 pages. Moves no cursor if it runs out of time before writing." },
+    score:              { label: "Score",               job: "news_score_articles",    cap: 300, exp: 120,
+                          what: "Lexicon plus FinBERT on the unscored backlog, up to 800 articles. At its deadline it writes only what it finished." },
+    corroborate:        { label: "Corroborate",         job: "news_corroborate",       cap: 90,  exp: 35,
+                          what: "Finnhub company-news for 20 tickers at 1.1 s pacing. Stops between tickers at its deadline." },
+    price_snapshot:     { label: "Price snapshot",      job: "alpaca_live_poller",     cap: 90,  exp: 30,
+                          what: "IEX snapshots for up to 250 live names. Changed prices go to Neon and mirror to DynamoDB at 4 writes a second." },
+    recover_prev_final: { label: "Recover prev. final", job: "news_aggregate (prev)",  cap: 90,  exp: 4,
+                          what: "Checks that the previous trading day has its final. Usually a no-op. Retries a deferred final." },
+    preview_aggregate:  { label: "Preview",             job: "news_aggregate (preview)", cap: 90, exp: 10,
+                          what: "Preview rows for today. Flagged, and they cannot replace a final." },
+    final_aggregate:    { label: "Final",               job: "news_aggregate (final)", cap: 90,  exp: 10,
+                          what: "Today's final once every article in its 72 h window is scored. Otherwise deferred, nothing written." },
+    label:              { label: "Label",               job: "news_label_outcomes",    cap: 90,  exp: 12,
+                          what: "Forward returns against SPY. Uses only daily bars fetched 2 h or more after the close." },
+  };
+
+  const SLOTS = {
+    current: [
+      { id: "a", at: "09:00", minute: 540,  fn: "batch_slot_a", steps: ["ingest", "score", "corroborate", "price_snapshot", "recover_prev_final", "preview_aggregate"] },
+      { id: "b", at: "13:00", minute: 780,  fn: "batch_slot_b", steps: ["ingest", "score", "corroborate", "price_snapshot"] },
+      { id: "c", at: "17:00", minute: 1020, fn: "batch_slot_c", steps: ["ingest", "score", "corroborate", "price_snapshot", "final_aggregate", "label"] },
+    ],
+    wide: [
+      { id: "a", at: "01:00", minute: 60,   fn: "batch_slot_a", steps: ["ingest", "score", "corroborate", "recover_prev_final", "label"] },
+      { id: "b", at: "09:00", minute: 540,  fn: "batch_slot_b", steps: ["ingest", "score", "corroborate", "price_snapshot", "recover_prev_final", "preview_aggregate"] },
+      { id: "c", at: "17:00", minute: 1020, fn: "batch_slot_c", steps: ["ingest", "score", "corroborate", "price_snapshot", "final_aggregate"] },
+    ],
+  };
+  const BUDGET = 2700, RESERVE = 90 + 30, USABLE = BUDGET - RESERVE;
+
+  let profile = "current";
+  let selected = "c";
+
+  function slotsFor(p) { return SLOTS[p]; }
+  function slotById(p, id) { return slotsFor(p).find(s => s.id === id) || slotsFor(p)[0]; }
+
+  function drawTimeline() {
+    const svg = document.getElementById("timeline");
+    svg.innerHTML = "";
+    const X0 = 160, X1 = 900;
+    const xm = m => X0 + (m / 1440) * (X1 - X0);
+    const rows = [
+      { key: "current", label: "Current (live)", y: 70 },
+      { key: "wide",    label: "Wide (prepared)", y: 150 },
+    ];
+    for (let h = 0; h <= 24; h += 3) {
+      const x = xm(h * 60);
+      el("line", { x1: x, x2: x, y1: 36, y2: 186, stroke: "var(--line)", "stroke-width": 1 }, svg);
+      txt(svg, x, 200, String(h).padStart(2, "0") + ":00", "dim", "middle");
+    }
+    rows.forEach(row => {
+      const active = row.key === profile;
+      txt(svg, 8, row.y + 4, row.label, active ? "" : "dim");
+      const slots = slotsFor(row.key);
+      el("line", { x1: X0, x2: X1, y1: row.y, y2: row.y, stroke: active ? "var(--ink)" : "var(--line)", "stroke-width": 2 }, svg);
+      slots.forEach((s, i) => {
+        const x = xm(s.minute);
+        const next = slots[(i + 1) % slots.length];
+        const gapMin = ((next.minute - s.minute) + 1440) % 1440;
+        const gapH = gapMin / 60;
+        const gx = x + (xm(s.minute + gapMin) - x) / 2;
+        const label = gapH + " h";
+        txt(svg, gx, row.y - 12, label, "dim", "middle");
+        const g = el("g", { class: "dot" + (active && selected === s.id ? " sel" : ""), tabindex: 0, role: "button",
+                             "aria-label": `${row.label} batch ${s.id} at ${s.at}` }, svg);
+        el("circle", { cx: x, cy: row.y, r: 9, fill: active ? "var(--accent)" : "var(--idle)", stroke: "var(--ink)", "stroke-width": 1 }, g);
+        txt(g, x, row.y - 16, s.at, "", "middle");
+        const pick = () => { profile = row.key; selected = s.id; syncProfile(); drawAll(); };
+        g.addEventListener("click", pick);
+        g.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+      });
+    });
+    txt(svg, X0, 26, "New York time, weekdays", "dim");
+  }
+
+  function drawBudget() {
+    const svg = document.getElementById("budget");
+    svg.innerHTML = "";
+    const slot = slotById(profile, selected);
+    const X0 = 40, X1 = 960;
+    const xs = s => X0 + (s / BUDGET) * (X1 - X0);
+    const stepsArr = slot.steps.map(k => STEPS[k]);
+    const capSum = stepsArr.reduce((a, s) => a + s.cap, 0);
+    const expSum = stepsArr.reduce((a, s) => a + s.exp, 0);
+
+    el("rect", { x: xs(USABLE), y: 40, width: xs(BUDGET) - xs(USABLE), height: 130, fill: "var(--line)", opacity: 0.6 }, svg);
+
+    for (let m = 0; m <= 45; m += 5) {
+      const x = xs(m * 60);
+      el("line", { x1: x, x2: x, y1: 176, y2: 184, stroke: "var(--ink)" }, svg);
+      txt(svg, x, 200, m + ":00", "dim", "middle");
+    }
+    txt(svg, X0, 220, "Minutes from batch start. Caps stacked in order, as if every step ran to its cap. Grey band: reserve and startup.", "dim");
+
+    let cursor = 0;
+    stepsArr.forEach((s, i) => {
+      const x0 = xs(cursor), w = xs(cursor + s.cap) - x0;
+      const shade = i % 2 ? "var(--accent)" : "var(--new)";
+      el("rect", { x: x0 + 1, y: 60, width: w - 2, height: 80, fill: shade, opacity: 0.18, stroke: shade, "stroke-width": 1.5 }, svg);
+      const expW = xs(cursor + s.exp) - x0;
+      el("rect", { x: x0 + 1, y: 60, width: expW - 1, height: 80, fill: shade, opacity: 0.9 }, svg);
+      txt(svg, x0 + 6, 52, String(i + 1), "", "start");
+      cursor += s.cap;
+    });
+    el("line", { x1: xs(BUDGET), x2: xs(BUDGET), y1: 40, y2: 172, stroke: "var(--warn)", "stroke-width": 2, "stroke-dasharray": "4 3" }, svg);
+    txt(svg, xs(BUDGET) - 6, 30, "45:00 budget", "", "end");
+
+    const detail = document.getElementById("detail");
+    detail.innerHTML = "";
+    const head = document.createElement("div");
+    head.className = "head";
+    head.innerHTML = `<h3>${slot.id.toUpperCase()} · ${slot.at} ET · ${profile} schedule</h3>
+      <span class="muted mono" style="font-size:12.5px">function <code>${slot.fn}</code> · cron-driven, retries 0, max 1 container</span>`;
+    detail.appendChild(head);
+
+    const kv = document.createElement("div");
+    kv.className = "kv";
+    kv.innerHTML = `
+      <div><b>${stepsArr.length}</b><span>steps in this slot</span></div>
+      <div><b>${capSum} s</b><span>sum of caps (worst case)</span></div>
+      <div><b>${expSum} s</b><span>expected work, assumed</span></div>
+      <div><b>${USABLE} s</b><span>usable window, after reserve</span></div>
+      <div><b>${BUDGET} s</b><span>budget, one per batch</span></div>`;
+    detail.appendChild(kv);
+
+    const wrap = document.createElement("div");
+    wrap.className = "tbl";
+    const rows = stepsArr.map((s, i) => {
+      const start = stepsArr.slice(0, i).reduce((a, x) => a + x.cap, 0);
+      const fmt = t => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+      return `<tr><td class="num">${i + 1}</td><td>${s.label}</td><td><code>${s.job}</code></td>
+        <td class="num">${s.cap}</td><td class="num">${s.exp}</td><td class="num">${fmt(start)} – ${fmt(start + s.cap)}</td>
+        <td>${s.what}</td></tr>`;
+    }).join("");
+    wrap.innerHTML = `<table><thead><tr><th class="num">#</th><th>Step</th><th>Dashboard job</th>
+      <th class="num">Cap s</th><th class="num">Expected s</th><th class="num">Window</th><th>What it does</th></tr></thead>
+      <tbody>${rows}</tbody></table>`;
+    detail.appendChild(wrap);
+
+    const note = document.createElement("p");
+    note.className = "muted";
+    note.style.fontSize = "13px";
+    note.textContent = "When a window ends, the coordinator cancels that child with container termination and moves on. A child that reaches its own deadline first stops and reports what it finished. A step that cannot get at least 20 s of window is not started.";
+    detail.appendChild(note);
+  }
+
+  function syncProfile() {
+    document.getElementById("pf-current").setAttribute("aria-pressed", String(profile === "current"));
+    document.getElementById("pf-wide").setAttribute("aria-pressed", String(profile === "wide"));
+    if (!slotsFor(profile).some(s => s.id === selected)) selected = "a";
+  }
+
+  function drawAll() { drawTimeline(); drawBudget(); }
+
+  document.getElementById("pf-current").addEventListener("click", () => { profile = "current"; selected = "c"; syncProfile(); drawAll(); });
+  document.getElementById("pf-wide").addEventListener("click", () => { profile = "wide"; selected = "c"; syncProfile(); drawAll(); });
+  drawAll();
+})();
+</script>
