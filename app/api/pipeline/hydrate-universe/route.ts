@@ -74,6 +74,15 @@ interface HydrateRow {
     nanRatio?: number;
     staleTradingDays?: number | null;
   } | null;
+  /** News-confluence audit columns (docs/fin-api-and-4th-aws-modal-pipeline.md
+   *  §9/§8.2). All optional and all null for any caller that predates nwf4 —
+   *  `confluenceScore`/`direction` above are the only fields that ever affect
+   *  the stored card's score/action/tokens; these four are reproducibility
+   *  audit trail only. */
+  confluenceTechnical?: number | null;
+  newsScore?: number | null;
+  newsVote?: number | null;
+  newsWeightVersion?: string | null;
   error?: string;
 }
 
@@ -276,7 +285,19 @@ export async function POST(req: NextRequest) {
     const frameStats = parseFrameStats(row.frameStats);
     for (const horizon of HORIZONS) {
       const card = buildCard(ticker, universe, input, horizon, frameStats);
-      cards.push({ ...card, source, sourceRunId: body.runId ?? null, barDate, isFinal, computedAt: new Date().toISOString(), observedAt });
+      cards.push({
+        ...card,
+        source,
+        sourceRunId: body.runId ?? null,
+        barDate,
+        isFinal,
+        computedAt: new Date().toISOString(),
+        observedAt,
+        confluenceTechnical: numOrNull(row.confluenceTechnical),
+        newsScore: numOrNull(row.newsScore),
+        newsVote: numOrNull(row.newsVote),
+        newsWeightVersion: row.newsWeightVersion ?? null,
+      });
     }
   }
 

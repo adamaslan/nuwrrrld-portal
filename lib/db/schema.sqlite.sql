@@ -929,7 +929,11 @@ CREATE TABLE IF NOT EXISTS news_articles (
   updated_at     TEXT NOT NULL,
   ingested_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   simhash        INTEGER NOT NULL,
-  corroborated   INTEGER NOT NULL DEFAULT false
+  corroborated   INTEGER NOT NULL DEFAULT false,
+  -- Phase N1 backfill provenance (§10.2.3). Live rows are 'live'/NULL, so a
+  -- fresh install and a migrated pre-N1 install read identically.
+  ingest_mode     text NOT NULL DEFAULT 'live' CHECK (ingest_mode IN ('live','backfill')),
+  backfill_run_id text
 );
 CREATE INDEX IF NOT EXISTS news_articles_created_idx ON news_articles (created_at DESC);
 
@@ -969,6 +973,11 @@ CREATE TABLE IF NOT EXISTS news_ticker_scores (
   top_article_id  INTEGER,
   components      TEXT NOT NULL DEFAULT '{}',
   computed_at     TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- Phase N1 backfill provenance (§10.2.3), same as news_articles above.
+  ingest_mode            text NOT NULL DEFAULT 'live',
+  backfill_run_id        text,
+  max_article_created_at TEXT,  -- point-in-time proof
+  warmup                 INTEGER NOT NULL DEFAULT false,
   PRIMARY KEY (ticker, session_date, scorer_version)
 );
 
@@ -982,6 +991,12 @@ CREATE TABLE IF NOT EXISTS news_score_outcomes (
   abn_ret         double precision NOT NULL,
   hit             INTEGER,                           -- NULL inside the neutral band
   labeled_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  -- Phase N1 backfill provenance (§10.2.3/§10.2.7). `split` is NULL for every
+  -- live-labeled row (a live session has no "holdout" — it's always in the
+  -- future of everything that came before it); only backfill rows set it.
+  split           text CHECK (split IN ('fit','embargo','holdout','live')),
+  bar_feed        text,       -- must be 'sip' once set
+  exit_bar_date   TEXT,       -- the D+h bar actually used
   PRIMARY KEY (ticker, session_date, scorer_version, horizon_days)
 );
 
@@ -1018,3 +1033,51 @@ CREATE TABLE IF NOT EXISTS confluence_news_weights (
   decided_by      text NOT NULL,                     -- 'evaluator' | admin user id
   created_at      TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Phase N1 history backfill (docs/fin-api-and-4th-aws-modal-pipeline.md
+-- §10.2.3). New tables, so no live-table confirmation gate; the provenance
+-- columns below are additive and default to 'live'/false so every row
+-- written before this migration reads as exactly what it was.
+
+CREATE TABLE IF NOT EXISTS news_backfill_runs (
+  run_id            text PRIMARY KEY,                 -- e.g. bf-2026-10-12-01
+  window_start      TEXT NOT NULL,                    -- first news day (session start - 72h)
+  window_end        TEXT NOT NULL,                    -- last complete session
+  git_sha           text NOT NULL,                    -- nwf4 commit that ran it
+  scorer_version    text NOT NULL,
+  finbert_revision  text NOT NULL,                     -- Hugging Face commit hash, pinned
+  lexicon_version   text NOT NULL,                     -- Loughran-McDonald file + sha256
+  params            TEXT NOT NULL,                    -- lanes, caps, split fractions, embargo
+  status            text NOT NULL CHECK (status IN ('running','reconciling','sealed','failed','purged')),
+  started_at        TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  sealed_at         TEXT
+);
+
+CREATE TABLE IF NOT EXISTS news_backfill_shards (
+  run_id            text NOT NULL REFERENCES news_backfill_runs(run_id),
+  stage             text NOT NULL CHECK (stage IN ('B0','B1','B2','B3','B4','B5','B6','B7')),
+  shard             text NOT NULL,                     -- 'YYYY-MM', or 'all' for single-shard stages
+  status            text NOT NULL CHECK (status IN ('pending','running','done','failed')),
+  attempts          int  NOT NULL DEFAULT 0,
+  cursor_created_at TEXT,                       -- resume point (B2)
+  cursor_article_id INTEGER,
+  rows_in           INTEGER,
+  rows_out          INTEGER,
+  checksum          text,                               -- sha256 over sorted natural keys written
+  detail            TEXT NOT NULL DEFAULT '{}', -- census counts, unmatched symbols, warnings
+  error             text,
+  heartbeat_at      TEXT,
+  updated_at        TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (run_id, stage, shard)
+);
+
+-- Provenance on the data tables. Live rows use 'live' and NULL, unaffected.
+-- (dropped for SQLite: no equivalent construct — see gen-sqlite-schema.mjs)
+-- (dropped for SQLite: no equivalent construct — see gen-sqlite-schema.mjs)
+-- (dropped for SQLite: no equivalent construct — see gen-sqlite-schema.mjs)
+-- (dropped for SQLite: no equivalent construct — see gen-sqlite-schema.mjs)
+-- (dropped for SQLite: no equivalent construct — see gen-sqlite-schema.mjs)  -- PIT proof
+-- (dropped for SQLite: no equivalent construct — see gen-sqlite-schema.mjs)
+-- (dropped for SQLite: no equivalent construct — see gen-sqlite-schema.mjs)
+-- (dropped for SQLite: no equivalent construct — see gen-sqlite-schema.mjs)           -- must be 'sip'
+-- (dropped for SQLite: no equivalent construct — see gen-sqlite-schema.mjs)      -- the D+h bar used

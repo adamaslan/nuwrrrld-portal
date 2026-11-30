@@ -851,3 +851,12 @@ def run(job: str, session: str = "", preview: bool = False, force: bool = False)
     if job not in jobs:
         raise SystemExit(f"unknown job {job!r}; choose one of: {', '.join(jobs)}")
     print(json.dumps(jobs[job](), indent=2, default=str))
+
+
+# Phase N1 history backfill (docs/fin-api-and-4th-aws-modal-pipeline.md §10.2):
+# B0-B7 as Modal functions on this same `app`, plus their own `run_stage`
+# local_entrypoint. Imported last, after every live job above is defined,
+# because backfill.py imports several of them back (news_aggregate,
+# news_score_articles) to reuse rather than reimplement — see backfill.py's
+# module docstring for which stages reuse a live job directly.
+import backfill  # noqa: E402,F401

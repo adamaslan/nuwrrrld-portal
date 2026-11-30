@@ -164,8 +164,20 @@ export function volatilityPercentile(close, window = 20) {
 /**
  * Agreement across the computed indicators, as a 0-100 score plus a direction.
  * Returns {score: null, direction: null} when nothing was computable.
+ *
+ * `newsVote` (docs/fin-api-and-4th-aws-modal-pipeline.md §8.2) is optional and
+ * defaults to null, so every existing caller — including every test that
+ * calls confluence(rsi, macd, adx) with 3 args — is unaffected: the branch
+ * below only runs at all when a caller explicitly passes an object, and even
+ * then it only pushes a vote when `weight > 0 && state !== "absent"`. Both
+ * guards exist because `news_vote` (lib/shared/news-vote.mjs) already returns
+ * 0 when weight is 0 or the score is absent — this is the second, independent
+ * check §8.2 specifies ("News can't create a direction on its own"), not a
+ * duplicate of the first. While confluence_news_weights' only row stays
+ * shadow/weight-0 (true as of 2026-10-11), this function is byte-identical to
+ * before the news parameter existed.
  */
-export function confluence(rsiVal, macdVal, adxVal) {
+export function confluence(rsiVal, macdVal, adxVal, newsVote) {
   const votes = [];
   if (rsiVal !== null) {
     votes.push(rsiVal <= 30 ? 1 : rsiVal >= 70 ? -1 : 0);
@@ -176,12 +188,36 @@ export function confluence(rsiVal, macdVal, adxVal) {
 
   if (!votes.length) return { score: null, direction: null };
 
+  // Direction is locked in from technical votes only, *before* news is ever
+  // added to the array below. This is what makes "news can't create a
+  // direction on its own" (§8.2) true even when news.vote is non-zero and
+  // every technical vote is neutral — without this ordering, a 0/0 technical
+  // net plus a positive news vote would read net > 0 and manufacture a
+  // "bullish" call from news alone.
+  const techNet = votes.reduce((a, b) => a + b, 0);
+  const direction = techNet > 0 ? "bullish" : techNet < 0 ? "bearish" : "neutral";
+
+  // News joins the agreement magnitude only when it is both weighted and
+  // measured. An absent score or a zero weight adds no vote at all — the
+  // condition that keeps this byte-identical to the pre-news function while
+  // confluence_news_weights' only row stays shadow/weight-0 (true as of
+  // 2026-10-11).
+  if (newsVote && newsVote.weight > 0 && newsVote.state !== "absent") {
+    votes.push(newsVote.vote);
+  }
   const net = votes.reduce((a, b) => a + b, 0);
-  let agreement = Math.abs(net) / votes.length;
+
+  // Agreement is magnitude only, still gated by the technical direction: a
+  // news vote that disagrees with the technical call can only pull the
+  // magnitude down (via Math.max(0, ...) below), never flip which side it's
+  // measuring agreement for.
+  let agreement =
+    direction === "neutral"
+      ? Math.abs(techNet) / votes.length
+      : Math.max(0, Math.sign(techNet) * net) / votes.length;
   // A trending tape makes agreement more meaningful; a ranging one less.
   if (adxVal !== null && adxVal >= 25) agreement = Math.min(1, agreement * 1.25);
   const score = Math.round(agreement * 100 * 10) / 10;
-  const direction = net > 0 ? "bullish" : net < 0 ? "bearish" : "neutral";
   return { score, direction };
 }
 

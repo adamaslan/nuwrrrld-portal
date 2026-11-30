@@ -42,6 +42,7 @@ import {
   LOOKBACK_DAYS,
   MIN_BARS,
 } from "../lib/shared/hydration-constants.mjs";
+import { newsVote as computeNewsVote } from "../lib/shared/news-vote.mjs";
 
 // ── env loading ───────────────────────────────────────────────────────────
 let env = {};
@@ -306,7 +307,39 @@ function frameStatsFor(sorted) {
   };
 }
 
-function rowFor(symbol, barData) {
+/**
+ * §8.2's "hydration wiring": one GET per run, not per ticker. On any failure
+ * — network, non-200, bad JSON — this returns `{ weight: 0, weightVersion:
+ * null, scores: {} }` and logs a WARNING, never throws. That fallback is the
+ * literal §8.2 rule ("if the route fails, hydration proceeds without news,
+ * weight treated as 0... a news outage never blocks cards") — a thrown error
+ * here would turn a news-service hiccup into a missed hydration run, which
+ * is strictly worse than just not having news that night.
+ */
+async function fetchNewsScores(session) {
+  const empty = { weight: 0, weightVersion: null, scores: {} };
+  try {
+    const res = await fetch(
+      `${PORTAL_URL}/api/pipeline/news-scores?session=${session}`,
+      { headers: { Authorization: `Bearer ${PORTAL_PUSH_SECRET}` } },
+    );
+    if (!res.ok) {
+      console.warn(`[hydrate] WARNING: news-scores returned ${res.status} — hydrating without news (weight=0)`);
+      return empty;
+    }
+    const body = await res.json();
+    return {
+      weight: typeof body.weight === "number" ? body.weight : 0,
+      weightVersion: body.weight_version ?? null,
+      scores: body.scores && typeof body.scores === "object" ? body.scores : {},
+    };
+  } catch (err) {
+    console.warn(`[hydrate] WARNING: news-scores fetch failed (${err.message}) — hydrating without news (weight=0)`);
+    return empty;
+  }
+}
+
+function rowFor(symbol, barData, news) {
   if (!barData || barData.length < MIN_BARS) {
     return {
       ticker: symbol,
@@ -326,10 +359,28 @@ function rowFor(symbol, barData) {
     const macdVal = macdCross(close);
     const adxVal = adx(high, low, close);
     const volVal = volatilityPercentile(close);
+
+    // Technical-only confluence, computed first so it can be stored
+    // separately from the (possibly news-adjusted) blended score — §9's
+    // `confluence_technical` column exists exactly so ΔIC can be computed
+    // offline later without re-deriving this. See hydrate-indicators.mjs's
+    // confluence() doc comment for why passing a 4th arg of `undefined` here
+    // reproduces the no-news behavior bit-for-bit.
+    const technical = confluence(rsiVal, macdVal === "missing" ? undefined : macdVal, adxVal);
+
+    const newsEntry = news?.scores?.[symbol];
+    const vote =
+      news && news.weight > 0 && newsEntry
+        ? computeNewsVote(newsEntry.news_score, newsEntry.volume_z, news.weight)
+        : 0;
+    const newsVoteArg = newsEntry
+      ? { vote, weight: news.weight, state: newsEntry.state }
+      : undefined;
     const { score, direction } = confluence(
       rsiVal,
       macdVal === "missing" ? undefined : macdVal,
-      adxVal
+      adxVal,
+      newsVoteArg
     );
 
     const row = {
@@ -341,6 +392,15 @@ function rowFor(symbol, barData) {
       confluenceScore: score,
       direction,
       frameStats: frameStatsFor(sorted),
+      // News-confluence parts (docs/fin-api-and-4th-aws-modal-pipeline.md §9).
+      // Stored even while the active weight is 0, so the audit trail exists
+      // before the weight ever becomes non-zero — but they never affect
+      // `score`/`direction`/`tokens` unless news.weight > 0, per confluence()'s
+      // own guard.
+      confluenceTechnical: technical.score,
+      newsScore: newsEntry?.news_score ?? null,
+      newsVote: newsEntry ? vote : null,
+      newsWeightVersion: news?.weightVersion ?? null,
     };
     if (macdVal !== "missing") row.macdCross = macdVal;
     return row;
@@ -439,6 +499,12 @@ async function main() {
   const laneSummary = lanes.map(l => `${l.universe}=${l.targets.length}`).join(" ");
   console.log(`[hydrate] run=${runId} host=${HOST} ${laneSummary} chunk=${CHUNK_SIZE}`);
 
+  // One fetch for the whole run, not per ticker — §8.2's "hydration wiring".
+  const news = await fetchNewsScores(barDate);
+  console.log(
+    `[hydrate] news weight=${news.weight} weight_version=${news.weightVersion ?? "-"} scored_tickers=${Object.keys(news.scores).length}`,
+  );
+
   // Three counters, deliberately distinct: rows the portal confirmed it wrote,
   // rows that failed to *compute* locally, and rows lost to a failed POST.
   // Collapsing these made a fully-failed chunk report written=10 failed=10.
@@ -457,7 +523,7 @@ async function main() {
 
       try {
         const barsBySymbol = await fetchBars(chunk);
-        const rows = chunk.map(sym => rowFor(sym, barsBySymbol[sym]));
+        const rows = chunk.map(sym => rowFor(sym, barsBySymbol[sym], news));
 
         // Phase 2.1 observability: a chunk that comes back short — fewer symbols
         // than asked for, or more than one page — is the observable form of

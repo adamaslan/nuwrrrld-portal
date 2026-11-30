@@ -232,6 +232,46 @@ def fetch_news_page(
     return payload.get("news", []), payload.get("next_page_token")
 
 
+def fetch_news_window(
+    store: DynamoStore,
+    start: datetime,
+    end: datetime,
+    page_token: Optional[str] = None,
+    max_pages: int = 10_000,
+) -> tuple[list[dict], Optional[str], bool]:
+    """All news pages in [start, end), resuming from `page_token` if given.
+
+    Used by B0 (census — counts only, discards the articles) and B2 (raw
+    archive — writes every page to the Volume as it goes). `max_pages` is a
+    hard stop so a bug can't turn one invocation into an unbounded fetch;
+    the third return value is True iff that cap was hit before `end`, so the
+    caller knows to resume rather than assume it reached `end`.
+
+    Alpaca's `/v1beta1/news` has no `end` filter param honored server-side
+    for this account's plan tier in every test seen so far, so `end` is
+    enforced client-side by stopping once a page's articles cross it —
+    oldest-first sort means that's safe to detect per-article.
+    """
+    articles: list[dict] = []
+    token = page_token
+    truncated = False
+    for _ in range(max_pages):
+        page, token = fetch_news_page(store, start, token)
+        if not page:
+            break
+        stop = False
+        for article in page:
+            if parse_iso(article["created_at"]) >= end:
+                stop = True
+                break
+            articles.append(article)
+        if stop or not token:
+            break
+    else:
+        truncated = True
+    return articles, token, truncated
+
+
 def is_trading_day(store: DynamoStore, day) -> bool:
     """Broker calendar lookup (one budgeted call). Resolves exchange holidays the weekday rule can't."""
     store.take_alpaca_tokens(1)
@@ -250,6 +290,38 @@ def fetch_snapshots(store: DynamoStore, tickers: Sequence[str]) -> dict[str, dic
     symbols = [normalize_to_alpaca(t) for t in tickers]
     payload = _alpaca_get(store, "/v2/stocks/snapshots", {"symbols": ",".join(symbols), "feed": "iex"})
     return {normalize_from_alpaca(symbol): snap for symbol, snap in payload.items() if snap}
+
+
+BARS_SYMBOLS_PER_REQUEST = 150  # §3.2's SYMBOLS_PER_REQUEST, matched here for the backfill's B1 stage
+BARS_PAGE_LIMIT = 10_000
+
+
+def fetch_daily_bars(
+    store: DynamoStore, tickers: Sequence[str], start: str, end: str, feed: str = "sip"
+) -> dict[str, list[dict]]:
+    """Split-adjusted daily bars for many tickers, batched and paginated (§3.2, §10.2.4 row B1).
+
+    `start`/`end` are 'YYYY-MM-DD'. Returns {ticker: [{"t","o","h","l","c","v","vw"}, ...]}.
+    Used only by the Phase N1 backfill (B1) — live hosts already have their own
+    bars fetch path; this one exists specifically to backfill `feed='sip'` rows
+    that don't exist yet (§10.2.1's ground truth: daily_bars is IEX-only today).
+    """
+    out: dict[str, list[dict]] = {}
+    for chunk in chunked(list(tickers), BARS_SYMBOLS_PER_REQUEST):
+        symbols = [normalize_to_alpaca(t) for t in chunk]
+        params: dict[str, Any] = {
+            "symbols": ",".join(symbols), "timeframe": "1Day", "adjustment": "split",
+            "feed": feed, "start": start, "end": end, "limit": BARS_PAGE_LIMIT,
+        }
+        while True:
+            payload = _alpaca_get(store, "/v2/stocks/bars", params)
+            for symbol, rows in (payload.get("bars") or {}).items():
+                out.setdefault(normalize_from_alpaca(symbol), []).extend(rows)
+            token = payload.get("next_page_token")
+            if not token:
+                break
+            params["page_token"] = token
+    return out
 
 
 # ── Finnhub (corroboration only) ─────────────────────────────────────────────

@@ -1,0 +1,8 @@
+{
+  "version": "news-confluence-v1",
+  "neutral_band": 0.15,
+  "saturation": 0.75,
+  "attention_boost_per_z": 0.25,
+  "attention_boost_max_z": 2.0,
+  "python_vote_scale": 2.0
+}

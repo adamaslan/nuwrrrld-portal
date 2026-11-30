@@ -429,8 +429,15 @@ _BUY_THRESHOLD = 0.35
 _SELL_THRESHOLD = -0.35
 _MIN_AGREEING = 3
 
+# lib/shared/news-confluence.json's python_vote_scale — kept as a literal
+# here (not read from the JSON file) because this engine has no Node runtime
+# to load it from; if that constant ever changes, this must change with it.
+_NEWS_VOTE_SCALE = 2.0
 
-def _confluence(rsi, macd_cross, adx, vol_pct, frame=None) -> tuple[float | None, str | None]:
+
+def _confluence(
+    rsi, macd_cross, adx, vol_pct, frame=None, news_vote=None
+) -> tuple[float | None, str | None]:
     """Weighted confluence across the ported detectors, as a signed 0-100
     magnitude plus a direction.
 
@@ -456,6 +463,22 @@ def _confluence(rsi, macd_cross, adx, vol_pct, frame=None) -> tuple[float | None
     `frame` is optional so existing callers and tests that pass only the four
     scalars keep working — without it, this scores the RSI/MACD/volatility votes
     alone, which is the pre-port behavior plus correct neutral dilution.
+
+    `news_vote` (docs/fin-api-and-4th-aws-modal-pipeline.md §8.1 Python mirror)
+    is an optional `{"vote": float in [-1, 1], "weight": float, "state": str}`
+    dict, or None. It is added as one vote in category NEWS with strength
+    `vote * 2.0` clamped to STRONG_* magnitude (never EXTREME_*), no category
+    bonus, and it never increments `bull_count`/`bear_count` — so it cannot
+    affect the `_MIN_AGREEING` gate and cannot, by itself, satisfy the
+    direction threshold. A `state == "neutral"` reading still dilutes
+    `max_weight` by 0.1 like any other neutral vote (measured and found
+    nothing is not the same as absent); `state == "absent"` or `weight <= 0`
+    contributes nothing at all — the same two guards the TS engine uses, so
+    this function is unchanged when `news_vote` is omitted. This engine is not
+    currently deployed (see this file's own two-existing-Modal-apps note in
+    docs/fin-api-and-4th-aws-modal-pipeline.md §10.1b), so the port exists for
+    parity with the live JS engine, not because anything calls it in
+    production today.
 
     Returns (None, None) when nothing was computable.
     """
@@ -514,13 +537,43 @@ def _confluence(rsi, macd_cross, adx, vol_pct, frame=None) -> tuple[float | None
     if adx is not None and adx >= 25:
         raw = max(-1.0, min(1.0, raw * 1.25))
 
-    # Gated direction — threshold AND agreeing-signal count.
+    # Gated direction — threshold AND agreeing-signal count. Computed from
+    # `raw`/`bull_count`/`bear_count` as derived above, from technical votes
+    # ONLY — news has not been added to anything yet at this point in the
+    # function. This is what makes it impossible for news to tip a
+    # below-threshold technical reading into a directional call: the gate
+    # the call must clear is evaluated before news exists in this scope.
     if raw >= _BUY_THRESHOLD and bull_count >= _MIN_AGREEING:
         direction = "bullish"
     elif raw <= _SELL_THRESHOLD and bear_count >= _MIN_AGREEING:
         direction = "bearish"
     else:
         direction = "neutral"
+
+    # News adjusts *magnitude only*, and only once `direction` above is
+    # already locked from technical votes alone. A neutral call is left
+    # exactly as computed — news cannot inflate a "neutral" score upward by
+    # being added to an otherwise-thin technical base (the bug this ordering
+    # exists to prevent: adding news into weighted_bull/weighted_bear before
+    # the gate ran let a single strong news vote turn a (0.0, "neutral")
+    # technical read into a (90.5, "neutral") one — a misleadingly large
+    # score under a label that claims no call was made).
+    if direction != "neutral" and news_vote and news_vote.get("weight", 0) > 0 and news_vote.get("state") not in (None, "absent"):
+        if news_vote.get("state") == "neutral":
+            raw_with_news = (weighted_bull - weighted_bear) / (max_weight + 0.1)
+        else:
+            news_strength = max(-2.0, min(2.0, news_vote["vote"] * _NEWS_VOTE_SCALE))
+            if news_strength > 0:
+                bull_with_news, bear_with_news = weighted_bull + news_strength, weighted_bear
+            else:
+                bull_with_news, bear_with_news = weighted_bull, weighted_bear + abs(news_strength)
+            raw_with_news = (bull_with_news - bear_with_news) / (max_weight + abs(news_strength))
+        if adx is not None and adx >= 25:
+            raw_with_news = max(-1.0, min(1.0, raw_with_news * 1.25))
+        # Disagreeing news can only pull the magnitude toward 0, never past it
+        # into the opposite sign — `direction` above cannot be flipped.
+        sign = 1.0 if direction == "bullish" else -1.0
+        raw = sign * max(0.0, sign * raw_with_news)
 
     # Reported as a signed 0-100 magnitude. The sign is load-bearing for
     # cohort selection, which ranks the two tails of this distribution

@@ -79,6 +79,19 @@ const DROP_STATEMENT_PATTERNS = [
   /ALTER TABLE paper_orders ADD COLUMN IF NOT EXISTS engine_hit_id uuid;/i,
   /ALTER TABLE followed_ticker_picks ADD COLUMN IF NOT EXISTS price_source text;/i,
   /ALTER TABLE followed_ticker_observations ADD COLUMN IF NOT EXISTS price_source text;/i,
+  // Phase N1 backfill provenance (§10.2.3) — same reasoning: news_articles,
+  // news_ticker_scores and news_score_outcomes already declare these columns
+  // in their CREATE TABLE above (added 2026-10-11), so these ALTERs exist
+  // only to migrate the pre-N1 Postgres deployment from PR #241.
+  /ALTER TABLE news_articles\s+ADD COLUMN IF NOT EXISTS ingest_mode text NOT NULL DEFAULT 'live'\s*\n\s*CHECK \(ingest_mode IN \('live','backfill'\)\);/i,
+  /ALTER TABLE news_articles\s+ADD COLUMN IF NOT EXISTS backfill_run_id text;/i,
+  /ALTER TABLE news_ticker_scores ADD COLUMN IF NOT EXISTS ingest_mode text NOT NULL DEFAULT 'live';/i,
+  /ALTER TABLE news_ticker_scores ADD COLUMN IF NOT EXISTS backfill_run_id text;/i,
+  /ALTER TABLE news_ticker_scores ADD COLUMN IF NOT EXISTS max_article_created_at timestamptz;/i,
+  /ALTER TABLE news_ticker_scores ADD COLUMN IF NOT EXISTS warmup boolean NOT NULL DEFAULT false;/i,
+  /ALTER TABLE news_score_outcomes ADD COLUMN IF NOT EXISTS split text CHECK \(split IN \('fit','embargo','holdout','live'\)\);/i,
+  /ALTER TABLE news_score_outcomes ADD COLUMN IF NOT EXISTS bar_feed text;/i,
+  /ALTER TABLE news_score_outcomes ADD COLUMN IF NOT EXISTS exit_bar_date date;/i,
   // paper_orders' watchlist-membership guard: SQLite triggers use different
   // syntax (no PL/pgSQL, no RAISE EXCEPTION with this form) and the read-only
   // backup mirror never receives live INSERTs that need validating, so the

@@ -158,3 +158,50 @@ describe('confluence', () => {
     expect(trending).toBeLessThanOrEqual(100);
   });
 });
+
+// docs/fin-api-and-4th-aws-modal-pipeline.md §8.2: nwf4's weight is 0 in
+// shadow (confluence_news_weights' only row as of 2026-10-11), and the two
+// guards below (weight <= 0, state === 'absent') are what keep this function
+// byte-identical to its pre-news form while that's true.
+describe('confluence news vote (§8.2)', () => {
+  it('ignores a news vote at weight 0 (shadow) — byte-identical to no 4th arg', () => {
+    const withoutArg = confluence(25, 'bullish', 10);
+    const withZeroWeight = confluence(25, 'bullish', 10, { vote: 0.9, weight: 0, state: 'bullish' });
+    expect(withZeroWeight).toEqual(withoutArg);
+  });
+
+  it('ignores a news vote when the state is absent, even at weight > 0', () => {
+    const withoutArg = confluence(25, 'bullish', 10);
+    const withAbsent = confluence(25, 'bullish', 10, { vote: 0.9, weight: 1, state: 'absent' });
+    expect(withAbsent).toEqual(withoutArg);
+  });
+
+  it('cannot originate a direction on its own: all-neutral technicals + a strong news vote stays neutral', () => {
+    // rsi=50 (neither oversold nor overbought) -> vote 0; macd=null -> vote 0.
+    // techNet is 0, so direction must be 'neutral' no matter what news says.
+    const result = confluence(50, null, 10, { vote: 0.95, weight: 1, state: 'bullish' });
+    expect(result.direction).toBe('neutral');
+  });
+
+  it('cannot flip a technical direction: a bearish news vote under a bullish technical call stays bullish', () => {
+    const technicalOnly = confluence(25, 'bullish', 10);
+    const withOpposingNews = confluence(25, 'bullish', 10, { vote: -0.95, weight: 1, state: 'bearish' });
+    expect(technicalOnly.direction).toBe('bullish');
+    expect(withOpposingNews.direction).toBe('bullish');
+  });
+
+  it('a strong agreeing news vote raises the magnitude without changing direction', () => {
+    // rsi=40 is neither oversold nor overbought (vote 0), so technical
+    // agreement here is a split 50% rather than an already-maxed 100% —
+    // leaving room for news to raise it rather than dilute a perfect score.
+    const technicalOnly = confluence(40, 'bullish', 10).score as number;
+    const withAgreeingNews = confluence(40, 'bullish', 10, { vote: 0.9, weight: 1, state: 'bullish' }).score as number;
+    expect(withAgreeingNews).toBeGreaterThan(technicalOnly);
+  });
+
+  it('a strongly disagreeing news vote can only pull magnitude toward 0, never negative', () => {
+    const result = confluence(25, 'bullish', 10, { vote: -1, weight: 1, state: 'bearish' });
+    expect(result.score as number).toBeGreaterThanOrEqual(0);
+    expect(result.direction).toBe('bullish'); // direction still locked from technicals
+  });
+});

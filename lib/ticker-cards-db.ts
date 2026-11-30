@@ -35,6 +35,17 @@ export interface StoredCard extends TickerCard {
    *  `shouldReplaceCard`'s partial-vs-partial tie-break. Null for callers
    *  that don't send it. */
   observedAt?: string | null;
+  /** News-confluence audit columns (docs/fin-api-and-4th-aws-modal-pipeline.md
+   *  §9). Purely informational: `score`/`action`/`tokens`/`stateKey` above
+   *  already reflect any news influence baked in by the caller's confluence()
+   *  call (gated on a non-zero weight) — these four columns exist only so the
+   *  technical-only score and the raw news inputs are independently
+   *  reproducible later (ΔIC, §7.2) without re-deriving them from a vendor
+   *  round-trip. Null for every caller that predates nwf4 or sends no news. */
+  confluenceTechnical?: number | null;
+  newsScore?: number | null;
+  newsVote?: number | null;
+  newsWeightVersion?: string | null;
 }
 
 export interface UpsertOutcome {
@@ -129,31 +140,36 @@ export async function upsertCards(
           ticker, horizon, universe, state_key, taxonomy_version,
           score, score_version, action, tokens, numerics,
           data_quality, missing_fields, source, source_run_id, bar_date, is_final,
-          observed_at
+          observed_at, confluence_technical, news_score, news_vote, news_weight_version
         ) VALUES (
           ${card.ticker}, ${card.horizon}, ${card.universe}, ${card.stateKey},
           ${card.taxonomyVersion}, ${card.score}, ${card.scoreVersion}, ${card.action},
           ${JSON.stringify(card.tokens)}::jsonb, ${JSON.stringify({})}::jsonb,
           ${card.dataQuality}, ${card.missingFields}, ${card.source},
           ${card.sourceRunId}, ${card.barDate}, ${card.isFinal ?? true},
-          ${card.observedAt ?? null}
+          ${card.observedAt ?? null}, ${card.confluenceTechnical ?? null},
+          ${card.newsScore ?? null}, ${card.newsVote ?? null}, ${card.newsWeightVersion ?? null}
         )
         ON CONFLICT (ticker, horizon) DO UPDATE SET
-          universe         = EXCLUDED.universe,
-          state_key        = EXCLUDED.state_key,
-          taxonomy_version = EXCLUDED.taxonomy_version,
-          score            = EXCLUDED.score,
-          score_version    = EXCLUDED.score_version,
-          action           = EXCLUDED.action,
-          tokens           = EXCLUDED.tokens,
-          data_quality     = EXCLUDED.data_quality,
-          missing_fields   = EXCLUDED.missing_fields,
-          source           = EXCLUDED.source,
-          source_run_id    = EXCLUDED.source_run_id,
-          bar_date         = EXCLUDED.bar_date,
-          is_final         = EXCLUDED.is_final,
-          observed_at      = EXCLUDED.observed_at,
-          computed_at      = now()
+          universe             = EXCLUDED.universe,
+          state_key            = EXCLUDED.state_key,
+          taxonomy_version     = EXCLUDED.taxonomy_version,
+          score                = EXCLUDED.score,
+          score_version        = EXCLUDED.score_version,
+          action               = EXCLUDED.action,
+          tokens               = EXCLUDED.tokens,
+          data_quality         = EXCLUDED.data_quality,
+          missing_fields       = EXCLUDED.missing_fields,
+          source               = EXCLUDED.source,
+          source_run_id        = EXCLUDED.source_run_id,
+          bar_date             = EXCLUDED.bar_date,
+          is_final             = EXCLUDED.is_final,
+          observed_at          = EXCLUDED.observed_at,
+          confluence_technical = EXCLUDED.confluence_technical,
+          news_score           = EXCLUDED.news_score,
+          news_vote            = EXCLUDED.news_vote,
+          news_weight_version  = EXCLUDED.news_weight_version,
+          computed_at          = now()
         WHERE EXCLUDED.bar_date > ticker_cards.bar_date
            OR (EXCLUDED.bar_date = ticker_cards.bar_date
                AND (
@@ -407,6 +423,10 @@ function rowToStored(row: Record<string, unknown>): StoredCard {
     computedAt: String(row.computed_at),
     isFinal: (row.is_final as boolean | null | undefined) ?? true,
     observedAt: row.observed_at == null ? null : String(row.observed_at),
+    confluenceTechnical: row.confluence_technical == null ? null : Number(row.confluence_technical),
+    newsScore: row.news_score == null ? null : Number(row.news_score),
+    newsVote: row.news_vote == null ? null : Number(row.news_vote),
+    newsWeightVersion: (row.news_weight_version as string | null) ?? null,
   };
 }
 
