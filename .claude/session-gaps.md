@@ -334,3 +334,11 @@
 - end reason: other
 - next session: run the `end-session` skill early (while context is
   still >50%) to produce a real handoff instead of this stub.
+
+## [2026-10-05 00:22] session ended with no handoff written
+- branch: `feat/paper-agents-prior-close`
+- uncommitted files: 1
+- unpushed commits: 1
+- end reason: other
+- next session: run the `end-session` skill early (while context is
+  still >50%) to produce a real handoff instead of this stub.
