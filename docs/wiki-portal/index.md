@@ -1,6 +1,26 @@
 # Wiki Index — nuwrrrld-portal
 
-_Last updated: 2026-10-28 (PR #292 infrastructure and PR #296 hydration assessments; parity unchanged)_
+_Last updated: 2026-11-21 (Nulogdash quality evidence reader; historical mobile parity unchanged)_
+
+**PR #415 scope:** Nulogdash now reads a versioned quality artifact separately
+from operational probe results and labels absent numeric evidence as
+unrecorded. This is portal-only admin reporting; it adds no mobile client,
+shared module, or parity-matrix domain. See [[entity-nulogdash]],
+[[concept-mobile-web-parity]], and [[concept-sync-requirements]].
+
+**PRs #400/#401 scope:** add opt-in, content-free LangSmith attempt traces and a
+synthetic fallback evaluator in the portal only. No mobile client or shared
+module changed; the parity matrix and historical denominators are unchanged.
+See [[entity-ai-council]], [[decision-langsmith-council-tracing]],
+[[concept-ai-run-privacy]], and [[concept-mobile-web-parity]].
+
+**PR #304 scope:** live grounding extraction failures now fail the scheduled
+workflow, including partial failures, so issue recovery cannot infer a clean
+compile from a partial result. This is portal-only pipeline behavior; no mobile
+port or shared-module sync is required. See [[entity-workflow-alert-lifecycle]],
+[[concept-run-coverage-status]], [[concept-mobile-web-parity]], and
+[[concept-sync-requirements]]. Independent Claude review is pending; the change
+is not deployed.
 
 **Draft PR #296 scope:** a proposed isolated hydration worker uses the existing
 JS indicator and card policies and targets `nwf-hydration`. It changes no
@@ -9,7 +29,7 @@ The deployment gates and unverified status are recorded in
 [[entity-ticker-universe-pipeline]] and [[concept-mobile-web-parity]].
 
 **PR #291 and homebase PR #8 scope:** the manual GCP provider preflight and
-unapplied Terraform foundation changed no client or
+Terraform foundation changed no client or
 shared module. The [[concept-mobile-web-parity]] headline and domain matrix
 remain ~62% and unchanged; [[concept-sync-requirements]] adds no mobile port.
 
@@ -67,7 +87,8 @@ One page per named component. These are the hubs — everything links to entitie
 - [[entity-consent-system]] — cookie/tracking consent (`nu_consent` cookie, `consent_records`), express ToS/Privacy consent at sign-up (`legal_consent_events`), and data-subject-rights endpoints (`/api/privacy/{export,profile,delete}`); `lib/shared/consent.ts`, `lib/consent-db.ts`, `app/api/consent`, PR #77
 
 **Dev Tooling / Workflow**
-- [[entity-new-pipeline-infrastructure]] — proposed isolated GCP slot, Terraform foundation, validation and billing gate; PR #292
+- [[entity-new-pipeline-infrastructure]] — historical single-slot `nwf-new-*` Terraform proposal from PR #292; never applied and superseded by the per-slot implementation
+- [[entity-slot2-terraform]] — applied core and hydration Terraform foundation, with 10 additional resources pending owner approval; PR #309
 - [[entity-dev-command-suite]] — the `.claude/commands/` catalog: `/pr`, `/sync-pr`, `/bugmerge1`, `/postbugmergerev`, `/friction`, `/suggest-commands`, `/resume-safe`, `/local-check`, `/nulogdash`; guardrails + the pre-PR conflict guard
 - [[entity-nulogdash]] — the self-audit surface: `FEATURE_META` inventory ↔ `app/api/**` filesystem scan with bidirectional drift warnings, the sweep runner, and the MFA-gated admin console at `/dashboard/nulogdash`
 - [[entity-playwright-e2e]] — the fourth test layer above vitest: `e2e/` credential-gated fault injection (preflight/health/ci/frontend tiers), `e2e-resiliency.yml` CI, and the nulogdash browser-tier merge
@@ -79,7 +100,9 @@ One page per named component. These are the hubs — everything links to entitie
 
 Cross-cutting patterns and design choices.
 
+- [[concept-ai-run-privacy]] — content-free metadata boundary for external model-call traces
 - [[concept-small-model-prompting]] — the prompt contract every seat follows (write for the worst free model)
+- [[concept-scan-expansion-s26]] — S26 scan and X26 AI-feature proposal catalog; every row SPEC/E0, nothing built or run
 - [[concept-unvalidated-recommendation-surface]] — the app emits BUY/HOLD/SELL from four booleans with no backtest, no fundamentals, and no risk model; the vocabulary of rigor exists where the capability does not
 - [[concept-verdict-repair-loop]] — deterministic validators turned into a mechanical re-prompt
 - [[concept-graceful-degradation]] — every dependency degrades to honest-lesser rather than failing
@@ -107,15 +130,21 @@ Cross-cutting patterns and design choices.
 Recorded design decisions — the *why* behind the architecture.
 
 - [[decision-paper-arena-settle-metrics]] — reuse validated settle metrics and batch fallback reads for the arena; keep per-account failure isolation
+- [[decision-langsmith-council-tracing]] — content-free traces require explicit opt-in and endpoint selection
 - [[decision-paper-slots-run-until-next-slot]] — a paper trading slot runs from its nominal start until the next slot begins, so late cron queues still trade; the 30-minute cap was not a price-freshness constraint because prices refresh in the same job before the POST
 - [[decision-four-field-verdict-scaffold]] — 4 verdict fields, not 6 (small models drop later directives)
 - [[decision-split-chair-synthesis-and-verdict]] — CHAIR calls twice: prose synthesis, then a 3× JSON verdict vote
 - [[decision-compile-time-grounding]] — grounding is a weekly build step, not request-time RAG
 - [[decision-free-tier-model-chain]] — every seat but T1 uses `:free` models; T1 is paid (~$0.20–$0.50/deliberation)
 - [[decision-free-pr-review-lenses-and-verifier]] — review by closed lens questions, quote anchoring and a verifier; free-ness proven at three layers
+- [[decision-holdings-alert-engine-before-storage]] — signal-change alerts for held tickers start as a pure, fail-closed function gated on the Pro feature `watchlist_alerts`; storage, delivery and pricing are undecided
+- [[decision-verdict-pages-indexable-when-recorded]] — verdict pages are listed in the sitemap and indexable only for tickers with a recorded verdict; empty ones are noindex
+- [[decision-public-track-record-counts-only]] — the public /track-record page shows aggregate hit/miss/flat/unpriced counts per horizon and withholds the rate under 30 decisive calls; never a ticker or price
 - [[decision-precompute-ai-at-quota-reset]] — batch AI runs just after OpenRouter's UTC-midnight reset and is served from cache, so the daily allowance goes to interactive calls
+- [[decision-incremental-sqlite-backup]] — opt-in `--incremental-base` backups read only changed `daily_bars` rows (every other table stays full); a restore chain refuses gaps, schema changes and deletes
 - [[decision-pending-signals-queue]] — watchlist-add enqueues a `pending_signals` row instead of calling gcp3 inline
 - [[decision-no-shared-alpaca-budget]] — Alpaca requests are paced or counted per pipeline; no AWS-backed shared budget
+- [[decision-dynamo-capacity-fit-free-tier]] — the four `nwf_*` tables are sized to the always-free 25 RCU / 25 WCU with no headroom (pipeline 4/4, cache 2/2, locks 1/1); 34/34 as coded would have billed
 - [[decision-dark-launch-flags]] — wrong-number surfaces hide behind constant flags that all start `off`; promotion is a reviewed code change
 - [[decision-second-analyze-backend]] — `/api/analyze` calls holdemfoldem-api (a second Cloud Run service), not gcp3-backend — and why that's a deliberate first step, not the end state
 - [[decision-exact-offset-and-fresh-price-for-followed-tickers]] — benchmark horizons exit on their own trading-day offset (a missing close voids, never borrows a later one); prices must be dated on or after a freshness bound and record their source
@@ -128,6 +157,7 @@ Recorded design decisions — the *why* behind the architecture.
 - [[decision-local-signal-chat-over-missing-gcp3-agent]] — the same call made a second time: `/api/signals/{ticker}/chat` proxied to a gcp3 agent that was never registered and 503'd for its entire life, so the portal now grounds and answers it locally, upstream-first, with an `X-Signal-Chat-Source` header
 - [[decision-clerk-subdomain-without-satellite]] — financial.nuwrrrld.com uses `allowed_origins`, not Clerk's paid satellite-domain feature; `change_domain` silently no-ops if misused as an "add a subdomain" call
 - [[decision-engine-shadow-mode-first]] — the engine writes only its own tables and is promoted by a pre-committed checklist, not switched in; older signal writers stay until then
+- [[decision-engine-gate-on-skipped-hydration]] — Engine nightly skips only when its triggering hydration run explicitly reported `status=skipped written=0 total=0` and the last engine run succeeded; every missing or ambiguous input runs it. Activation is a staged workflow change
 - [[decision-agent-model-tiers]] — coding agents (Claude Code, Codex) follow one tiered rule set in `AGENTS.md`: judgment stays in the main session, bulk reads/edits go to cheaper tiers returning summaries, one `TODO.md` item per session
 
 ---
@@ -170,3 +200,9 @@ The 2026-07-15 chain-of-thought leak remains documented as context inside [[deci
 - [[concept-mobile-web-parity]] and [[concept-sync-requirements]]: recovery alerts are operational infrastructure; historical feature headline and domain matrix stay unchanged. PR remains open, stacked on #265.
 - [[entity-workflow-alert-lifecycle]]: exact workflow incidents, eligible recovery, optional push and remaining deployed checks.
 - [[decision-outage-transition-push]]: push on new outage and actual recovery, with conservative recovery ordering.
+
+## se1 scan evidence (2026-11-08)
+
+- [[concept-se1-evidence-surfaces]]: evidence badge, provenance footer, scan pages, gap list, scan graph, and llms.txt; every finding carries its evidence level and source, and missing provenance fails closed.
+- [[decision-se1-pure-logic-before-results-store]]: pure logic and catalog pages ship before the se1 results store; no live results are wired yet.
+- [[concept-se1-bar-only-scan-batches]]: six bar-only batch modules carrying 36 S26 scans (PR #413); static test count only, no build or real-data run recorded.

@@ -5,7 +5,7 @@ import {
   tradeLogicSanity,
   validateStructuredVerdict,
 } from "@/lib/council-validate";
-import type { StructuredVerdict } from "@/lib/council-verdict";
+import { parseStructuredVerdict, type StructuredVerdict } from "@/lib/council-verdict";
 
 const BRIEF = [
   "QUESTION: should I trade AAPL",
@@ -71,6 +71,39 @@ describe("numericCrossCheck", () => {
     expect(numericCrossCheck(grounded, briefWithLargeNumber)).toEqual([]);
   });
 
+  it("compares leading-dot fractions by numeric value, not their digit suffix", () => {
+    const fractional = verdict({ because: "probability .75", invalidation: "n/a", execution: "n/a" });
+    expect(numericCrossCheck(fractional, "probability 0.75")).toEqual([]);
+    expect(numericCrossCheck(fractional, "probability 75")).toHaveLength(1);
+    expect(numericCrossCheck(verdict({ because: "probability 0.75", invalidation: "n/a", execution: "n/a" }), "probability .75")).toEqual([]);
+    const negative = verdict({ because: "return -.75", invalidation: "n/a", execution: "n/a" });
+    expect(numericCrossCheck(negative, "return -0.75")).toEqual([]);
+    expect(numericCrossCheck(negative, "return -75")).toHaveLength(1);
+  });
+
+  it("grounds scientific notation as one value, not mantissa and exponent fragments", () => {
+    const scientific = verdict({ because: "volume 1e3", invalidation: "n/a", execution: "n/a" });
+    expect(numericCrossCheck(scientific, "volume 1000")).toEqual([]);
+    expect(numericCrossCheck(verdict({ because: "volume 1000", invalidation: "n/a", execution: "n/a" }), "volume 1e3")).toEqual([]);
+    expect(numericCrossCheck(verdict({ because: "return -7.5e-1", invalidation: "n/a", execution: "n/a" }), "return -0.75")).toEqual([]);
+  });
+
+  it("does not ground a scientific value from its separate mantissa and exponent", () => {
+    expect(numericCrossCheck(verdict({ because: "volume 1e3", invalidation: "n/a", execution: "n/a" }), "values 1 and 3")).toHaveLength(1);
+  });
+
+  it.each([
+    [0.005, 0.01, 1],
+    [-0.005, -0.01, 1],
+    [0.009, 0.01, 1],
+    [0.001, 0, 1],
+    [0.01005, 0.01, 0],
+    [-0.01005, -0.01, 0],
+    [0, 0, 0],
+  ])("uses relative one-percent tolerance for %s against %s", (candidate, grounded, count) => {
+    expect(numericCrossCheck(verdict({ because: `return ${candidate}`, invalidation: "n/a", execution: "n/a" }), `return ${grounded}`)).toHaveLength(count);
+  });
+
   it("does not flag the id inside [C1] as an invented number", () => {
     const groundedOnly = verdict({
       because: '[C1] says "RSI 28.40 with rising volume signals a bounce"',
@@ -108,6 +141,50 @@ describe("tradeLogicSanity", () => {
     );
     expect(flags).toHaveLength(1);
     expect(flags[0].message).toContain("target < entry < stop");
+  });
+
+  it("checks full grouped prices instead of accepting truncated prefixes", () => {
+    expect(tradeLogicSanity(verdict({ execution: "entry 1,000 / stop 0.5 / target 900" }))).toHaveLength(1);
+    expect(tradeLogicSanity(verdict({ execution: "entry $1,000.25 / stop $900.50 / target $1,100.75" }))).toEqual([]);
+    expect(tradeLogicSanity(verdict({ outlook: "bearish", execution: "entry 1,000 / stop 1,100 / target 900" }))).toEqual([]);
+    expect(tradeLogicSanity(verdict({ outlook: "bearish", execution: "entry 1,000 / stop 900 / target 1,100" }))).toHaveLength(1);
+  });
+
+  it("preserves comma-delimited fields and trailing decimal points", () => {
+    expect(tradeLogicSanity(verdict({ execution: "entry 100, stop 110, target 90" }))).toHaveLength(1);
+    expect(tradeLogicSanity(verdict({ execution: "entry 100. / stop 110. / target 90." }))).toHaveLength(1);
+  });
+
+  it("preserves leading-dot decimal prices", () => {
+    expect(tradeLogicSanity(verdict({ execution: "entry .75 / stop .5 / target .9" }))).toEqual([]);
+    expect(tradeLogicSanity(verdict({ execution: "entry .75 / stop .9 / target .5" }))).toHaveLength(1);
+  });
+
+  it.each([
+    ["bullish", "entry 1e3 / stop 0.5 / target 900", 1],
+    ["bullish", "entry 1e3 / stop 900 / target 1.1e3", 0],
+    ["bearish", "entry 1E+3 / stop 1.1e3 / target 900", 0],
+    ["bearish", "entry 1e3 / stop 900 / target 1.1e3", 1],
+    ["bullish", "entry 7.5e-1 / stop .5 / target .9", 0],
+  ] as const)("checks full scientific prices for %s: %s", (outlook, execution, count) => {
+    expect(tradeLogicSanity(verdict({ outlook, execution }))).toHaveLength(count);
+  });
+
+  it.each([
+    ["bullish", "entry 100\nstop 110\ntarget 120", 1],
+    ["bearish", "entry 100\r\nstop 90\r\ntarget 80", 1],
+    ["bullish", "entry 100\nstop 90\ntarget 120", 0],
+    ["bearish", "entry 100\nstop 110\ntarget 80", 0],
+  ] as const)("checks multiline %s prices: %s", (outlook, execution, count) => {
+    expect(tradeLogicSanity(verdict({ outlook, execution }))).toHaveLength(count);
+  });
+
+  it("checks multiline execution through the actual structured parser", () => {
+    const parsed = parseStructuredVerdict("OUTLOOK: bullish\nBECAUSE: levels 100 110 120\nINVALIDATION: below 110\nEXECUTION: entry 100\nstop 110\ntarget 120");
+    expect(parsed).not.toBeNull();
+    expect(validateStructuredVerdict(parsed!, "levels 100 110 120")).toEqual([
+      expect.objectContaining({ field: "EXECUTION", message: expect.stringContaining("stop < entry < target") }),
+    ]);
   });
 
   it("skips neutral calls and unparseable execution fields", () => {

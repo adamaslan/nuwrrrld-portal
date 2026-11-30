@@ -1,5 +1,15 @@
 # Wiki Log — nuwrrrld-portal
 
+## [2026-11-21] ingest | PR #415 feat(nulogdash): show versioned quality evidence | pages touched: 4
+
+Nulogdash now distinguishes operational probes, useful-workload coverage, and
+measured quality. Its bounded reader preserves the versioned artifact and
+labels legacy reports unrecorded. The actual news values remain unrecovered;
+display captures are synthetic. This portal-only report change does not alter
+shared-client parity or the historical headline.
+
+## [2026-11-14] ingest | PR #378 feat(judge-sim): deterministic rubric proxies (T-013–T-018) | pages touched: 3
+
 Append-only chronological record. Format: `## [{date}] {ingest|query|lint|friction} | {summary} | pages touched: N`
 
 ## [2026-10-18] ingest | PR #296 feat: add slot 2 hydration worker | pages touched: 8
@@ -972,5 +982,9 @@ watchlist route.
 ## [2026-10-07] ingest | PR #233 feat(modal-backend): Modal-side backend (tested locally, not deployed) | pages touched: 3
 ## [2026-10-07] ingest | PR #234 fix(digest): durable stale fallback when live backend is down | pages touched: 1
 ## [2026-10-08] ingest | PR feat(watchlist): CSV import with server-side validation, caps, and CSRF gate | pages touched: 3
+## [2026-10-20] verification | PR #271 recovery wiring merged; grounding recovery closed #203 and #193 while older date-suffixed issues including #268 remain open | pages touched: 1
+
+## [2026-10-21] ingest | PR #304 fix: fail grounding compile on extraction errors | pages touched: 6
 ## [2026-11-02] ingest | PR #332 docs: mark SESSION-SUMMARY test_ops.py or-True items resolved | pages touched: 1
 ## [2026-11-02] ingest | PR #328 nulogdash: label pipeline run times with explicit ET timezone | pages touched: 2
+## [2026-11-15] ingest | PR #393 test: NWF N-0101..N-0200 receipt and Judge regressions | pages touched: 2
