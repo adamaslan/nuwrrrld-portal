@@ -16,7 +16,7 @@ Nine items, equal weight. Each one is scored from the state in `docs/nuai-signal
 |---|---|---|
 | R1 publication gate before LLM | 0.5 | `lib/shared/publication-gate.ts` and 8 unit tests. No caller feeds universe rows to LLM synthesis yet, so the gate is not enforced anywhere. |
 | R2 run lineage on the universe page | 1 | Done here: `runLineage`, 4 unit tests. Revision markers are not covered. |
-| R3 partial-run detection | 0 | Needs a schema migration, which needs owner confirmation. |
+| R3 partial-run detection | 0 | Needs a schema migration, which needs owner confirmation. A review-only draft is at `docs/drafts/nuai-signals-01-aggregate-tables.sql` (not applied, not in `schema.sql`), so the score stays 0. |
 | R4 empty, stale, partial states | 1 | Done for `/scans/universe`. |
 | R5 E2E spec for `/scans/universe` | 1 | Ran 2026-12-01: 2 passed on the `frontend` project (Clerk sign-in via `auth-setup`). |
 | R6 symbology | 1 | Existing test covers it. |
@@ -115,7 +115,7 @@ Expect: one new commit on top of `8cc1d00`.
 
 🖱 **Decision — R1 publication gate:** should NWF gate LLM synthesis on a publication check (as signals-app does)? No module exists. Recommended: yes, as a pure function in `lib/shared/`, tested the same way as `universe-graph-policy.ts`.
 
-🖱 **Decision — R3 partial-run aggregate and Phase 3 daily aggregate:** both need a new table. Schema migrations need explicit owner confirmation under the global destructive-state rule. Until that is given, nothing here is written.
+🖱 **Decision — R3 partial-run aggregate and Phase 3 daily aggregate:** both need a new table. Schema migrations need explicit owner confirmation under the global destructive-state rule. Draft for review: `docs/drafts/nuai-signals-01-aggregate-tables.sql` (`universe_runs`, `universe_daily_summary`). The plan had no column spec, so every column is a proposal, and the SQL has not been run against any database. Until the owner confirms, nothing is applied. Do not move it into `lib/db/schema.sql`: `prebuild` applies that file on every deploy.
 
 🖱 **Decision — Phase 2 on the public `/signals` page:** the landing page is a static preview with no filters. The filtered list already exists for logged-in users. Recommended: leave the public page static.
 
@@ -139,7 +139,7 @@ Expect: 14 errors across `backup-incremental`, `nulogdash-quality-boundary-regre
 - **Phase 2 is counted once.** The filter and sort are the shared `lib/shared/signalFilters.ts` used by `app/dashboard/signals/SignalsClient.tsx`. Whether that matches the plan's Phase 2 scope cannot be checked without the plan file.
 - **`next build` was not run.** Its `prebuild` needs `DATABASE_URL`, and the DB is over quota.
 - **Nothing was pushed, merged, or opened as a PR.**
-- **Re-check, 2026-11-30 (session 359f87d3):** Step 1 still fails with HTTP 402 (quota). Step 2 passes: 17/17 and 3/3. Step 3 lists 2 R5 tests under `[frontend]`. Step 4 is not run: the `frontend` project depends on `auth-setup`, which signs in to Clerk, an external call that needs owner approval. Progress stays at 56%. The 75% target needs about 1.75 more points. The remaining items (R1, R3, Phase 3 aggregate) each wait on an owner decision or a schema migration, so 75% is not reachable offline.
+- **Superseded by line 5 (72%).** The 56% below is the 2026-11-30 state, before R5 and the Phase 0 measure ran. **Re-check, 2026-11-30 (session 359f87d3):** Step 1 still fails with HTTP 402 (quota). Step 2 passes: 17/17 and 3/3. Step 3 lists 2 R5 tests under `[frontend]`. Step 4 is not run: the `frontend` project depends on `auth-setup`, which signs in to Clerk, an external call that needs owner approval. Progress stays at 56%. The 75% target needs about 1.75 more points. The remaining items (R1, R3, Phase 3 aggregate) each wait on an owner decision or a schema migration, so 75% is not reachable offline.
 
 <!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 197610fd | 2026-11-30 | author -->
 <!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 359f87d3 | 2026-11-30 | editor -->
