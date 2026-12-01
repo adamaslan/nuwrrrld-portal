@@ -44,7 +44,14 @@ SELECT COUNT(DISTINCT ticker) AS tickers_with_cards, MAX(bar_date) AS latest_bar
 
 ## 3. Measured results
 
-Pending Step 2. First attempt (2026-11-30) failed: Neon returned HTTP 402, "Your account or project has exceeded the quota." The connection itself works; the project is over its plan limit. Retry after the quota is restored (see `docs/nuai-signals-01-remaining-todo.md`).
+Measured 2026-12-01 with `scripts/nuai-phase0-measure.mjs` (read-only SELECTs). The 2026-11-30 attempt failed with HTTP 402; the quota is restored.
+
+- Universe: 1,033 active (800 stock, 233 ETF).
+- Cards: 1,008 tickers with cards, 2,016 rows, 0 partial rows, 0 rows with missing fields, 20 rows below quality. Bar dates 2026-10-14 to 2026-11-25.
+- Latest session 2026-11-25: 996 of 1,033 covered (coverage 0.964).
+- Storage: `ticker_cards` 5,488 kB; `ticker_universe` 256 kB.
+
+The steps and raw command are in the to-do, §2 Step 1.
 
 ## 4. Robustness checklist: NWF against signals-app (plan §7)
 

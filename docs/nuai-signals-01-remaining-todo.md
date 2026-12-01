@@ -2,7 +2,7 @@
 
 Written by Claude Haiku 5.5 (claude-haiku-5-5), 2026-11-30
 
-**Progress: 56% (5.0 of 9 weighted items).** Basis in §1. The 75% target is not reached: the open items need the database (quota-blocked), an owner-confirmed schema migration, or a product decision.
+**Progress: 72% (6.5 of 9 weighted items).** Basis in §1. The 75% target is not reached: R3 and the Phase 3 aggregate still need a schema migration, and R1 has no caller that synthesizes from universe rows yet.
 
 Branch: `feat/nuai-signals-01-phase0-1` (worktree `nuai01-phase1`). Plan: `docs/NUAI-SIGNALS-01-full-universe-plan.md` (homebase PR #160). That file is not in this worktree, so this doc does not restate its phases.
 
@@ -14,17 +14,17 @@ Nine items, equal weight. Each one is scored from the state in `docs/nuai-signal
 
 | Item | Score | Why |
 |---|---|---|
-| R1 publication gate before LLM | 0 | No module exists (findings §1). |
+| R1 publication gate before LLM | 0.5 | `lib/shared/publication-gate.ts` and 8 unit tests. No caller feeds universe rows to LLM synthesis yet, so the gate is not enforced anywhere. |
 | R2 run lineage on the universe page | 1 | Done here: `runLineage`, 4 unit tests. Revision markers are not covered. |
 | R3 partial-run detection | 0 | Needs a schema migration, which needs owner confirmation. |
 | R4 empty, stale, partial states | 1 | Done for `/scans/universe`. |
-| R5 E2E spec for `/scans/universe` | 0.5 | Spec written, listed by Playwright, not run. |
+| R5 E2E spec for `/scans/universe` | 1 | Ran 2026-12-01: 2 passed on the `frontend` project (Clerk sign-in via `auth-setup`). |
 | R6 symbology | 1 | Existing test covers it. |
-| Phase 0 DB measurement | 0.5 | Offline part done. Neon returned HTTP 402 (quota). |
+| Phase 0 DB measurement | 1 | Ran 2026-12-01 (read-only SELECTs). Quota restored. Numbers in findings §3. |
 | Phase 2 filter and sort | 1 | Exists on `app/dashboard/signals`. Counted once; see §3. |
 | Phase 3 daily aggregate table | 0 | Schema change, needs owner confirmation. |
 
-Total: 5.0 / 9 = **56%**.
+Total: 6.5 / 9 = **72%**. Reaching 75% needs 0.25 more: R1 at full score needs a caller, and R3 plus Phase 3 need the migration.
 
 ---
 
@@ -143,3 +143,4 @@ Expect: 14 errors across `backup-incremental`, `nulogdash-quality-boundary-regre
 
 <!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 197610fd | 2026-11-30 | author -->
 <!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 359f87d3 | 2026-11-30 | editor -->
+<!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 2026-12-01 | 2026-12-01 | editor -->
