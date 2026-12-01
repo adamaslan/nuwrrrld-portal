@@ -988,3 +988,4 @@ watchlist route.
 ## [2026-11-02] ingest | PR #332 docs: mark SESSION-SUMMARY test_ops.py or-True items resolved | pages touched: 1
 ## [2026-11-02] ingest | PR #328 nulogdash: label pipeline run times with explicit ET timezone | pages touched: 2
 ## [2026-11-15] ingest | PR #393 test: NWF N-0101..N-0200 receipt and Judge regressions | pages touched: 2
+## [2026-12-01] ingest | PR #464 NUAI-SIGNALS-01: Phase 0 offline checks and universe lineage (56%) | pages touched: 2
