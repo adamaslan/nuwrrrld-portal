@@ -119,7 +119,7 @@ Expect: one new commit on top of `8cc1d00`.
 
 🖱 **Decision — Phase 2 on the public `/signals` page:** the landing page is a static preview with no filters. The filtered list already exists for logged-in users. Recommended: leave the public page static.
 
-🖱 **Decision — signals-app seed CSV:** `seed/universe_symbols.csv` is not checked out under `~/code`, so the universe count is unmeasured. Clone the signals-app repo or give the path.
+**Measured — signals-app seed CSV (2026-12-01):** cloned `adamaslan/signals-app` (shallow) to `~/code/signals-app`. `seed/universe_symbols.csv` has **954 data rows**, 954 unique tickers: 776 Equity, 173 ETF, 4 Crypto, 1 Fund. Not one of the nine scored items, so progress stays 72%.
 
 ### Step 7 — pre-existing typecheck errors (not this branch's)
 
