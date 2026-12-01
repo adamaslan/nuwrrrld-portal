@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { StateNotice, ActionTimeline, ScoreHeatmap, ScoreHistogram } from "@/components/universe/UniverseCharts";
-import { latestCardBarDate, topCards } from "@/lib/ticker-cards-db";
+import { topCardsOrThrow, type RankedCard } from "@/lib/ticker-cards-db";
 import {
   dailyActionCounts,
   heatmapCells,
@@ -27,7 +27,19 @@ const SOURCE = "ticker_cards, 1-day horizon, quality-filtered";
 const RUN_PARTIAL = false;
 
 export default async function UniverseGraphsPage() {
-  const [cards, latest] = await Promise.all([topCards("t1", 500, "stock"), latestCardBarDate()]);
+  let cards: RankedCard[];
+  try {
+    cards = await topCardsOrThrow("t1", 500, "stock");
+  } catch (err) {
+    console.error(`[universe] card read failed: ${err instanceof Error ? err.message : String(err)}`);
+    return (
+      <main className="ev-page">
+        <p><Link href="/scans">← All scans</Link></p>
+        <h1>Universe graphs</h1>
+        <p>Universe data is temporarily unavailable.</p>
+      </main>
+    );
+  }
   const rows: UniverseGraphRow[] = cards.map((c) => ({
     ticker: c.ticker,
     universe: c.universe,
@@ -36,6 +48,8 @@ export default async function UniverseGraphsPage() {
     barDate: c.barDate,
     sourceRunId: c.sourceRunId,
   }));
+  // Freshness comes from the rows on screen, so the banner cannot describe a newer universe than the one shown.
+  const latest = rows.reduce<string | null>((max, r) => (max === null || r.barDate > max ? r.barDate : max), null);
   const freshness = universeFreshness({ latestBarDate: latest, runPartial: RUN_PARTIAL, now: new Date() });
   const lineage = runLineage(rows);
   const hasData = rows.length > 0 && latest !== null;

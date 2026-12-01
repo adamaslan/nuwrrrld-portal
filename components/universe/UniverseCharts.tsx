@@ -59,6 +59,14 @@ export function ActionTimeline({
         <text x={PAD.left - 6} y={PAD.top + 10} textAnchor="end" fontSize="11" fill="currentColor">{max}</text>
         <text x={PAD.left - 6} y={PAD.top + INNER_H} textAnchor="end" fontSize="11" fill="currentColor">0</text>
       </svg>
+      <p data-testid="action-legend">
+        {(["buy", "hold", "sell"] as const).map((k) => (
+          <span key={k} style={{ display: "inline-block", marginRight: "1rem" }}>
+            <span aria-hidden="true" style={{ display: "inline-block", width: "0.8em", height: "0.8em", marginRight: "0.35em", background: ACTION_FILL[k] }} />
+            {k.toUpperCase()}
+          </span>
+        ))}
+      </p>
       <figcaption>
         Actions per session. Latest session {latest}. Source: {source}.
       </figcaption>

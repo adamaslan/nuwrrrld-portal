@@ -44,16 +44,26 @@ export interface UniverseFreshness {
 }
 
 /**
+ * Whole UTC calendar days from `barDate` (YYYY-MM-DD) to the UTC day of `now`,
+ * floored at 0. Null when `barDate` does not parse. Shared by universeFreshness
+ * and the publication gate's per-row check.
+ */
+export function calendarAgeDays(barDate: string, now: Date): number | null {
+  const d = new Date(`${barDate}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return null;
+  const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  return Math.max(0, Math.floor((today - d.getTime()) / 86_400_000));
+}
+
+/**
  * Classify the universe data. Order matters: no rows is `missing` before any
  * age check; `stale` wins over `partial` because a stale partial run is the
  * more urgent thing to say.
  */
 export function universeFreshness(input: UniverseFreshnessInput): UniverseFreshness {
   if (input.latestBarDate === null) return { state: "missing", ageDays: null };
-  const d = new Date(`${input.latestBarDate}T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) return { state: "missing", ageDays: null };
-  const today = Date.UTC(input.now.getUTCFullYear(), input.now.getUTCMonth(), input.now.getUTCDate());
-  const ageDays = Math.max(0, Math.floor((today - d.getTime()) / 86_400_000));
+  const ageDays = calendarAgeDays(input.latestBarDate, input.now);
+  if (ageDays === null) return { state: "missing", ageDays: null };
   const maxAge = input.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS;
   if (ageDays > maxAge) return { state: "stale", ageDays };
   if (input.runPartial) return { state: "partial", ageDays };

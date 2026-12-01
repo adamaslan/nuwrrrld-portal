@@ -66,4 +66,34 @@ describe("publicationGate", () => {
       }),
     ).toEqual({ allowed: false, reason: "stale" });
   });
+
+  it("blocks when one row is fresh but another row is older than the allowed age", () => {
+    const rows = [
+      { barDate: "2026-11-30", sourceRunId: "run-a" },
+      { barDate: "2026-11-20", sourceRunId: "run-a" },
+    ];
+    expect(publicationGate({ rows, latestBarDate: "2026-11-30", runPartial: false, now: NOW })).toEqual({
+      allowed: false,
+      reason: "stale",
+    });
+  });
+
+  it("allows a row exactly at the maximum age", () => {
+    const rows = [
+      { barDate: "2026-11-30", sourceRunId: "run-a" },
+      { barDate: "2026-11-27", sourceRunId: "run-a" },
+    ];
+    expect(publicationGate({ rows, latestBarDate: "2026-11-30", runPartial: false, now: NOW })).toEqual({
+      allowed: true,
+      reason: "ok",
+    });
+  });
+
+  it("blocks a row whose barDate is malformed", () => {
+    const rows = [{ barDate: "not-a-date", sourceRunId: "run-a" }];
+    expect(publicationGate({ rows, latestBarDate: "2026-11-30", runPartial: false, now: NOW })).toEqual({
+      allowed: false,
+      reason: "stale",
+    });
+  });
 });

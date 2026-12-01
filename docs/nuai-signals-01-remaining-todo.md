@@ -16,7 +16,7 @@ Nine items, equal weight. Each one is scored from the state in `docs/nuai-signal
 |---|---|---|
 | R1 publication gate before LLM | 0.5 | `lib/shared/publication-gate.ts` and 8 unit tests. No caller feeds universe rows to LLM synthesis yet, so the gate is not enforced anywhere. |
 | R2 run lineage on the universe page | 1 | Done here: `runLineage`, 4 unit tests. Revision markers are not covered. |
-| R3 partial-run detection | 0 | Needs a schema migration, which needs owner confirmation. A review-only draft is at `docs/drafts/nuai-signals-01-aggregate-tables.sql` (not applied, not in `schema.sql`), so the score stays 0. |
+| R3 partial-run detection | 0 | **No migration needed** (Opus advisory, 2026-12-01): `pipeline_run_log` already records status and coverage per run. Remaining code: a pure `classifyRunCompleteness`, a `runCompleteness(runIds)` read in a new `lib/universe-runs-db.ts`, replace `RUN_PARTIAL = false` in `app/scans/universe/page.tsx`, and add the `complete:true` post to `deploy/universe-hydration/modal_app.py`. Not built yet, so 0. Done, R3 takes progress to 7.5/9 = 83%. |
 | R4 empty, stale, partial states | 1 | Done for `/scans/universe`. |
 | R5 E2E spec for `/scans/universe` | 1 | Ran 2026-12-01: 2 passed on the `frontend` project (Clerk sign-in via `auth-setup`). |
 | R6 symbology | 1 | Existing test covers it. |
@@ -115,7 +115,7 @@ Expect: one new commit on top of `8cc1d00`.
 
 🖱 **Decision — R1 publication gate:** should NWF gate LLM synthesis on a publication check (as signals-app does)? No module exists. Recommended: yes, as a pure function in `lib/shared/`, tested the same way as `universe-graph-policy.ts`.
 
-🖱 **Decision — R3 partial-run aggregate and Phase 3 daily aggregate:** both need a new table. Schema migrations need explicit owner confirmation under the global destructive-state rule. Draft for review: `docs/drafts/nuai-signals-01-aggregate-tables.sql` (`universe_runs`, `universe_daily_summary`). The plan had no column spec, so every column is a proposal, and the SQL has not been run against any database. Until the owner confirms, nothing is applied. Do not move it into `lib/db/schema.sql`: `prebuild` applies that file on every deploy.
+🖱 **Decision — R3 partial-run aggregate and Phase 3 daily aggregate:** both need a new table. Schema migrations need explicit owner confirmation under the global destructive-state rule. R3 does not need a table (see the R3 row). Draft for review, Phase 3 only: `docs/drafts/nuai-signals-01-aggregate-tables.sql` (`universe_daily_summary`). The plan had no column spec, so every column is a proposal, and the SQL has not been run against any database. Until the owner confirms, nothing is applied. Do not move it into `lib/db/schema.sql`: `prebuild` applies that file on every deploy.
 
 🖱 **Decision — Phase 2 on the public `/signals` page:** the landing page is a static preview with no filters. The filtered list already exists for logged-in users. Recommended: leave the public page static.
 
