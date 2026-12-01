@@ -11,11 +11,15 @@
  * Nothing here does I/O. The caller loads the rows and the aggregate state,
  * then asks this module whether synthesis may run.
  */
-import {
-  universeFreshness,
-  type UniverseFreshnessInput,
-  type UniverseGraphRow,
-} from "./universe-graph-policy";
+import { universeFreshness, type UniverseFreshnessInput } from "./universe-freshness";
+
+/** The two row fields the gate reads. Structurally compatible with `UniverseGraphRow`. */
+interface GateRow {
+  /** Session the card describes (YYYY-MM-DD). */
+  barDate: string;
+  /** Producer run that wrote the card. Null or absent when it predates run ids. */
+  sourceRunId?: string | null;
+}
 
 export type PublicationGateReason =
   /** Every check passed. */
@@ -31,7 +35,7 @@ export type PublicationGateReason =
 
 export interface PublicationGateInput extends Omit<UniverseFreshnessInput, "latestBarDate"> {
   /** Rows the synthesis would read. */
-  rows: readonly Pick<UniverseGraphRow, "barDate" | "sourceRunId">[];
+  rows: readonly GateRow[];
   /** Newest session date (YYYY-MM-DD), or null when there are no rows. */
   latestBarDate: string | null;
 }
