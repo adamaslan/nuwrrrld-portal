@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { StateNotice, ActionTimeline, ScoreHeatmap, ScoreHistogram } from "@/components/universe/UniverseCharts";
 import { topCardsOrThrow, type RankedCard } from "@/lib/ticker-cards-db";
+import { runCompleteness } from "@/lib/universe-runs-db";
 import {
   dailyActionCounts,
   heatmapCells,
@@ -22,9 +23,6 @@ export const metadata: Metadata = {
 };
 
 const SOURCE = "ticker_cards, 1-day horizon, quality-filtered";
-
-/** Partial-run detection is not wired yet: the aggregate that records symbols attempted vs. completed does not exist (Phase 3 blocker). */
-const RUN_PARTIAL = false;
 
 export default async function UniverseGraphsPage() {
   let cards: RankedCard[];
@@ -50,8 +48,19 @@ export default async function UniverseGraphsPage() {
   }));
   // Freshness comes from the rows on screen, so the banner cannot describe a newer universe than the one shown.
   const latest = rows.reduce<string | null>((max, r) => (max === null || r.barDate > max ? r.barDate : max), null);
-  const freshness = universeFreshness({ latestBarDate: latest, runPartial: RUN_PARTIAL, now: new Date() });
   const lineage = runLineage(rows);
+  // A run is partial unless its final post was logged complete. Cards with no run id
+  // cannot be shown to come from a finished run, so they count as partial too. If the
+  // run-log read fails, the page fails closed and labels the data partial.
+  let runPartial = lineage.unattributed > 0;
+  try {
+    const states = await runCompleteness(lineage.runIds);
+    if ([...states.values()].some((s) => s === "partial")) runPartial = true;
+  } catch (err) {
+    runPartial = true;
+    console.error(`[universe] run completeness read failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const freshness = universeFreshness({ latestBarDate: latest, runPartial, now: new Date() });
   const hasData = rows.length > 0 && latest !== null;
   const latestDate = latest ?? "none";
 

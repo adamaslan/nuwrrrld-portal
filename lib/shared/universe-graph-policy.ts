@@ -130,7 +130,10 @@ export function heatmapCells(rows: readonly UniverseGraphRow[]): HeatmapCell[] {
 export {
   DEFAULT_MAX_AGE_DAYS,
   UNIVERSE_DATA_LABEL,
+  classifyRunCompleteness,
   universeFreshness,
+  type RunCompleteness,
+  type RunLogRow,
   type UniverseDataState,
   type UniverseFreshness,
   type UniverseFreshnessInput,

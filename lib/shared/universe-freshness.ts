@@ -69,3 +69,25 @@ export function universeFreshness(input: UniverseFreshnessInput): UniverseFreshn
   if (input.runPartial) return { state: "partial", ageDays };
   return { state: "fresh", ageDays };
 }
+
+/** One pipeline_run_log row for a run, reduced to the two fields completeness reads. */
+export interface RunLogRow {
+  /** True only on the final post, where the run sets `summary.complete`. */
+  complete: boolean;
+  /** The `status` column from lib/shared/run-status.ts, or null when none was recorded. */
+  status: string | null;
+}
+
+export type RunCompleteness = "complete" | "partial";
+
+/**
+ * Classify one universe run from its run-log rows. Fails closed: a run counts
+ * as complete only when a final post was logged with status `ok` or `degraded`.
+ * A run with no final row (a crashed host, a killed job, or a host that never
+ * sends the final post) is partial.
+ */
+export function classifyRunCompleteness(rows: readonly RunLogRow[]): RunCompleteness {
+  const final = rows.find((r) => r.complete);
+  if (!final) return "partial";
+  return final.status === "ok" || final.status === "degraded" ? "complete" : "partial";
+}

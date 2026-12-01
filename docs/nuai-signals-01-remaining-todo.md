@@ -2,7 +2,7 @@
 
 Written by Claude Haiku 5.5 (claude-haiku-5-5), 2026-11-30
 
-**Progress: 72% (6.5 of 9 weighted items).** Basis in §1. The 75% target is not reached: R3 and the Phase 3 aggregate still need a schema migration, and R1 has no caller that synthesizes from universe rows yet.
+**Progress: 83% (7.5 of 9 weighted items).** Basis in §1. The 75% target is reached. What is left is owner-blocked: the Phase 3 aggregate migration, the Modal redeploy that makes Modal runs report complete, and an R1 caller that synthesizes from universe rows.
 
 Branch: `feat/nuai-signals-01-phase0-1` (worktree `nuai01-phase1`). Plan: `docs/NUAI-SIGNALS-01-full-universe-plan.md` (homebase PR #160). That file is not in this worktree, so this doc does not restate its phases.
 
@@ -16,7 +16,7 @@ Nine items, equal weight. Each one is scored from the state in `docs/nuai-signal
 |---|---|---|
 | R1 publication gate before LLM | 0.5 | `lib/shared/publication-gate.ts` and 8 unit tests. No caller feeds universe rows to LLM synthesis yet, so the gate is not enforced anywhere. |
 | R2 run lineage on the universe page | 1 | Done here: `runLineage`, 4 unit tests. Revision markers are not covered. |
-| R3 partial-run detection | 0 | **No migration needed** (Opus advisory, 2026-12-01): `pipeline_run_log` already records status and coverage per run. Remaining code: a pure `classifyRunCompleteness`, a `runCompleteness(runIds)` read in a new `lib/universe-runs-db.ts`, replace `RUN_PARTIAL = false` in `app/scans/universe/page.tsx`, and add the `complete:true` post to `deploy/universe-hydration/modal_app.py`. Not built yet, so 0. Done, R3 takes progress to 7.5/9 = 83%. |
+| R3 partial-run detection | 1 | No migration (`pipeline_run_log` already records status and coverage). Built 2026-12-01: pure `classifyRunCompleteness` in `lib/shared/universe-freshness.ts` (7 unit tests in `__tests__/universe-run-completeness.test.ts`); read-only `runCompleteness` in `lib/universe-runs-db.ts`; `app/scans/universe/page.tsx` uses it in place of `RUN_PARTIAL = false`. Fails closed: a run with no final `complete` row is partial, a failed read is partial, and cards with no run id are partial. The Modal final `complete:true` post is added to `deploy/universe-hydration/modal_app.py` but **not deployed** (owner blocker). Until the redeploy, Modal runs show as partial. `hydrate-local` runs already send the final post. |
 | R4 empty, stale, partial states | 1 | Done for `/scans/universe`. |
 | R5 E2E spec for `/scans/universe` | 1 | Ran 2026-12-01: 2 passed on the `frontend` project (Clerk sign-in via `auth-setup`). |
 | R6 symbology | 1 | Existing test covers it. |
@@ -24,7 +24,7 @@ Nine items, equal weight. Each one is scored from the state in `docs/nuai-signal
 | Phase 2 filter and sort | 1 | Exists on `app/dashboard/signals`. Counted once; see §3. |
 | Phase 3 daily aggregate table | 0 | Schema change, needs owner confirmation. |
 
-Total: 6.5 / 9 = **72%**. Reaching 75% needs 0.25 more: R1 at full score needs a caller, and R3 plus Phase 3 need the migration.
+Total: 7.5 / 9 = **83%**. This clears the 75% stop condition. Verified 2026-12-01: `vitest run --project unit` 220 files passed (2,524 tests). `tsc --noEmit` shows 53 error lines, all in `__tests__/nulogdash-*`, `backup-incremental` and `se1-volume-scans`, none in files this work touched. Modal file parses (`ast`). Not verified: a live Modal run, since the redeploy is owner-blocked.
 
 ---
 
@@ -144,3 +144,4 @@ Expect: 14 errors across `backup-incremental`, `nulogdash-quality-boundary-regre
 <!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 197610fd | 2026-11-30 | author -->
 <!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 359f87d3 | 2026-11-30 | editor -->
 <!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 2026-12-01 | 2026-12-01 | editor -->
+<!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session a4eb02af | 2026-12-01 | editor -->
