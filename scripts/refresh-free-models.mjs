@@ -47,6 +47,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { realpathSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { gateByLicense } from './free-model-license.mjs';
 
 const OR_BASE = 'https://openrouter.ai/api/v1';
 const envChainSize = Number(process.env.MODEL_CHAIN_SIZE);
@@ -153,6 +154,9 @@ function rank(a, b) {
   return a.localeCompare(b);
 }
 
+/** OpenRouter id to Hugging Face id, filled by fetchFreeModels for the license gate. */
+const HF_IDS = new Map();
+
 async function fetchFreeModels() {
   const res = await fetch(`${OR_BASE}/models`);
   if (!res.ok) throw new Error(`OpenRouter /models returned ${res.status}`);
@@ -169,6 +173,8 @@ async function fetchFreeModels() {
     (m) => m && isFree(m.pricing) && typeof m.id === 'string' && m.id.endsWith(':free'),
   );
   const chatCapable = all.filter((m) => !isSpecialistModel(m.id));
+  HF_IDS.clear();
+  for (const m of chatCapable) HF_IDS.set(m.id, m.hugging_face_id ?? null);
   const dropped = all.length - chatCapable.length;
   if (dropped > 0) {
     console.log(
@@ -599,8 +605,18 @@ async function main() {
   // three states itself (ok / PAID / DEAD).
   const deadSeats = await auditSeatModels(await fetchAllModels(), apiKey);
 
+  // License gate (before probing, so held models cost no probes). Needs the
+  // network, so it is skipped with --no-probe like the other live checks.
+  let candidates = free;
+  if (PROBE) {
+    console.log('\nChecking licenses (Hugging Face repo license + LICENSE file)…');
+    const gate = await gateByLicense(free, HF_IDS);
+    candidates = gate.approved;
+    console.log(`License gate: ${gate.approved.length} approved, ${gate.held.length} held.`);
+  }
+
   console.log(PROBE ? '\nLive-probing in preference order…' : '\nSkipping probe (--no-probe).');
-  const working = await selectWorking(apiKey, free);
+  const working = await selectWorking(apiKey, candidates);
 
   if (working.length < MIN_WORKING) {
     console.error(
