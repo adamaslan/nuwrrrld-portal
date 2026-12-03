@@ -29,3 +29,10 @@ body:has(.ev-page)::before, body:has(.ev-page)::after { display: none; }
 .ev-kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 8px 0; }
 .ev-kv dt { font-weight: 600; }
 .ev-kv dd { margin: 0; overflow-wrap: anywhere; }
+
+/* Universe graphs (app/scans/universe). Colours come from the page tokens; the fallbacks keep them legible without them. */
+.universe-state { border-left: 3px solid currentColor; padding-left: 0.6rem; }
+.universe-figure { margin: 1rem 0; }
+.universe-figure figcaption { font-size: 0.85rem; opacity: 0.8; margin-top: 0.4rem; }
+.universe-heatmap { display: flex; flex-wrap: wrap; gap: 3px; }
+.universe-tile { color: #fff; font-size: 0.7rem; padding: 2px 4px; border-radius: 3px; min-width: 3.2rem; text-align: center; }

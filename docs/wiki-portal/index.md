@@ -122,6 +122,7 @@ Cross-cutting patterns and design choices.
 - [[concept-global-automation-layer]] — the `~/.claude/` global tier (`/geepr`, `/bugz`, `/reb`, `/rem1`, `/maxtoke`, `/locrun`…), always-on rules, hooks, and the `wiki-guard` PR hook that automate + enforce the build process
 - [[concept-followed-tickers-tracking]] — the monthly bear/bull cohort as a standing benchmark: 10 strongest bearish + 10 strongest bullish signals frozen as scoreable predictions, resolved across seven horizons (d1→y1) against realized prices, with reasoning quality graded separately by an outcome-blind LLM judge; one 16:30 ET daily schedule
 - [[concept-run-coverage-status]] — ok/degraded/partial/fail: how a pipeline run's coverage (not just crash/no-crash) becomes one status column, and why `hydrate-universe` carding 700/762 stocks used to exit green
+- [[concept-nuai-signals-01-progress]] — NUAI-SIGNALS-01 weighted progress (56%, 5.0 of 9) with the basis, and the owner-blocked items that stop it reaching 75% offline
 
 ---
 
