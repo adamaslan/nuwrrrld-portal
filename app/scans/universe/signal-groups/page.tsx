@@ -40,7 +40,7 @@ const CSS = `
 .sg-table tbody th { font-weight:800; }
 .sg-table td:last-child, .sg-table th:last-child { text-align:right; padding-right:0; }
 .sg-table tbody tr:last-child th, .sg-table tbody tr:last-child td { border-bottom:0; }
-.sg-table-wrap { padding-top:clamp(20px,3vw,32px); padding-bottom:clamp(20px,3vw,32px); }
+.sg-table-wrap { padding:clamp(20px,3vw,32px) 0; }
 .sg-section { border-top:2px solid #111; padding:clamp(32px,5vw,64px) 0 clamp(40px,6vw,80px); }
 .sg-section:first-of-type { border-top:0; }
 .sg-section h2 { font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-weight:700; font-size:clamp(30px,5vw,52px); line-height:1.02; letter-spacing:-0.05em; margin:0 0 16px; color:#111; }
@@ -48,14 +48,19 @@ const CSS = `
 .sg-card { border:2px solid #111; background:#f3f3f3; padding:16px; }
 .sg-card-head { display:flex; justify-content:space-between; gap:12px; font-size:11px; font-weight:900; letter-spacing:0.14em; text-transform:uppercase; padding:0 0 12px; }
 .sg-card-head span:last-child { text-align:right; }
+.sg-mob { display:none; }
 .sg-hint { display:none; font-size:12px; font-weight:700; color:#333; margin:12px 0 0; }
 .sg-fine { font-size:12px; line-height:1.6; color:#444; margin:12px 0 0; max-width:720px; }
 .sg-foot { border-top:2px solid #111; padding:32px clamp(16px,5vw,64px); font-size:12px; color:#333; }
+@media (max-width: 1000px) {
+  .sg-desk { display:none; }
+  .sg-mob { display:block; }
+  .sg-hint { display:block; }
+}
 @media (max-width: 900px) {
   .sg-hero { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width: 760px) {
-  .sg-hint { display:block; }
   .sg-card { padding:12px; }
   .sg-card-head { flex-direction:column; gap:2px; }
   .sg-card-head span:last-child { text-align:left; }
@@ -119,7 +124,7 @@ export default function SignalGroupChartsPage() {
                 <div className="sg-card">
                   <div className="sg-card-head"><span>{SNDK_SAMPLE.ticker} · sample data</span><span>{g.eventCount} events or levels</span></div>
                   <SignalGroupChart model={g.model} />
-                  <p className="sg-hint">Swipe the chart sideways to see the price labels.</p>
+                  <p className="sg-hint">Pinch to zoom the chart.</p>
                 </div>
                 <figcaption className="sg-fine">
                   {SNDK_SAMPLE.dates[0]} to {SNDK_SAMPLE.asOf}. Hand-rolled SVG. Hollow triangles mark experimental events (trend only).
