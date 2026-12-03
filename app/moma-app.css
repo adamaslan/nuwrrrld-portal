@@ -1,0 +1,105 @@
+/* MoMA / landing styling for the signed-in NWF app.
+   Reference: docs/wiki-portal/concept-landing-page-styling.md (landing page).
+   Loaded after globals.css. Selectors carry a `body` prefix so they win over
+   each page's own stylesheet regardless of load order. Presentation only.
+   Black, white and gray. Square. 2px ink borders on working cards, 1px for
+   metadata. Heavy, tightly tracked headings. 44px touch targets. */
+
+:root { --app-gutter: clamp(20px, 4vw, 64px); --app-ink: #111; --app-panel: #f3f3f3; --app-rule: #aaa; }
+
+/* ---- Top bar ---- */
+body .nwf-dash .topbar {
+  position: relative;
+  min-height: 72px;
+  padding: 16px var(--app-gutter);
+  gap: 24px;
+  border-bottom: 2px solid var(--app-ink);
+  background: #fff;
+  backdrop-filter: none;
+}
+body .nwf-dash .brand { gap: 12px; font-size: 1rem; font-weight: 900; letter-spacing: -0.03em; }
+body .nwf-dash .brand-mark { width: 36px; height: 36px; font-size: 0.64rem; background: var(--app-ink); color: #fff; }
+body .nwf-dash .topnav { gap: 20px; font-size: 0.9rem; font-weight: 700; color: #444; }
+body .nwf-dash .topnav a { display: inline-flex; align-items: center; min-height: 44px; }
+body .nwf-dash .topnav a:hover { color: var(--app-ink); text-decoration: underline; text-underline-offset: 5px; }
+body .nwf-dash .topnav a[aria-current="page"] { color: var(--app-ink); text-decoration: underline; text-underline-offset: 5px; }
+
+/* ---- Page frame ---- */
+body .nwf-dash main { width: min(1408px, 100%); padding: clamp(24px, 4vw, 48px) var(--app-gutter) 72px; gap: 28px; }
+
+/* ---- Page titles (every signed-in page) ---- */
+body .nwf-dash .greeting h1,
+body .signals-header h1,
+body .port-page h1,
+body .ft-header h1,
+body .nuai-page-header h1,
+body .billing-header h1,
+body .hf-page h1,
+body .pp-header h1 {
+  font-size: clamp(2rem, 5vw, 3.6rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.06em;
+  color: var(--app-ink);
+  margin-bottom: 12px;
+}
+body .nwf-dash .greeting { padding-bottom: 20px; border-bottom: 4px solid var(--app-ink); margin-top: 0; }
+body .nwf-dash .greeting span, body .nwf-dash .greeting-sub { color: #444; font-size: 0.95rem; }
+
+/* ---- Working cards: 2px ink ---- */
+body .nwf-dash .tool,
+body .cockpit-brief-card,
+body .signal-card,
+body .ft-card,
+body .port-panel,
+body .billing-card,
+body .hf-detail,
+body .hf-live-panel {
+  border: 2px solid var(--app-ink);
+  background: #fff;
+}
+body .nwf-dash .tool { padding: clamp(18px, 2.5vw, 28px); gap: 14px; }
+body .nwf-dash .tool--link:hover { background: var(--app-panel); border-color: var(--app-ink); }
+body .nwf-dash .tool-head h2 { font-size: clamp(1.35rem, 2.2vw, 1.75rem); font-weight: 700; letter-spacing: -0.045em; line-height: 1.1; }
+body .nwf-dash .tool p { color: #444; }
+body .nwf-dash .tool-cta { color: var(--app-ink); text-decoration: underline; text-underline-offset: 4px; }
+body .nwf-dash .upgrade-link, body .nwf-dash .upgrade-banner-link { color: var(--app-ink); text-decoration: underline; text-underline-offset: 4px; }
+
+/* ---- Supporting elements: 1px ---- */
+body .nwf-dash .stat { background: var(--app-panel); border: 1px solid var(--app-ink); }
+body .nwf-dash .stat b { font-size: 1.4rem; }
+body .nwf-dash .signal-row { border-bottom: 1px solid var(--app-rule); }
+body .nwf-dash .bar { background: #ddd; }
+body .nwf-dash .pill { border: 1px solid var(--app-ink); background: #fff; color: var(--app-ink); font-weight: 900; letter-spacing: 0.1em; }
+body .nwf-dash .pill.live { background: var(--app-ink); color: #fff; }
+
+/* ---- Notices and banners: gray panel, 2px rule ---- */
+body .nwf-dash .upgrade-banner,
+body .health-banner,
+body .cockpit-brief-error { border: 2px solid var(--app-ink); background: var(--app-panel); color: #111; }
+body .health-banner strong { color: #111; }
+body .nwf-dash .checkout-notice.success { border: 2px solid var(--app-ink); background: var(--app-panel); color: #111; }
+
+/* ---- Chips, buttons ---- */
+body .cockpit-idx-chip, body .cockpit-mover-chip { border: 1px solid var(--app-ink); min-height: 44px; background: #fff; }
+body .cockpit-idx-chip:hover, body .cockpit-idx-chip--open { background: var(--app-panel); border-color: var(--app-ink); }
+body .cockpit-mover-chip--hold { background: var(--app-ink); color: #fff; border-color: var(--app-ink); }
+body .cockpit-mover-chip--fold { background: #fff; color: var(--app-ink); border-color: var(--app-ink); }
+body .cockpit-brief-btn { border: 2px solid var(--app-ink); background: var(--app-ink); color: #fff; min-height: 44px; font-weight: 900; }
+body .cockpit-brief-btn--locked { background: #fff; color: var(--app-ink); }
+body .cockpit-brief-regen { border: 1px solid var(--app-ink); color: var(--app-ink); min-height: 44px; }
+body .cockpit-brief-label, body .cockpit-idx-detail-label { color: var(--app-ink); letter-spacing: 0.1em; }
+
+/* ---- Focus ---- */
+body .nwf-dash a:focus-visible, body .nwf-dash button:focus-visible { outline: 3px solid var(--app-ink); outline-offset: 5px; }
+
+/* ---- Phones ---- */
+@media (max-width: 880px) {
+  body .nwf-dash .topbar { padding: 14px var(--app-gutter); }
+  body .nwf-dash .brand-mark { width: 30px; height: 30px; }
+  body .nwf-dash .tool-grid { gap: 14px; }
+  body .nwf-dash .topnav { gap: 0 16px; }
+}
+@media (max-width: 480px) {
+  body .nwf-dash .stat-row { grid-template-columns: minmax(0, 1fr); }
+}
