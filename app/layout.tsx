@@ -4,6 +4,7 @@ import { ClerkProvider } from "@clerk/nextjs";
 import ConsentBanner from "@/components/ConsentBanner";
 import AttributionCapture from "@/components/AttributionCapture";
 import "./globals.css";
+import "./moma-app.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
