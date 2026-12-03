@@ -57,8 +57,21 @@ export const LAYOUT = {
   W: 1140, PAD_L: 8, PAD_R: 150, PAD_TOP: 14,
   PRICE_H: 340, VOL_H: 90, GAP: 6, FOOTER_H: 34,
   DOMAIN_PAD: 0.06, LABEL_MIN_GAP: 11, TARGET_TICKS: 5,
-  CANDLE_BODY_RATIO: 0.62, MARKER_OFFSET: 12, MARKER_HALF: 5
+  CANDLE_BODY_RATIO: 0.62, MARKER_OFFSET: 12, MARKER_HALF: 5,
+  // Phone variant: FONT_SCALE > 1 enlarges every text size, COMPACT 1 shortens the right-edge labels.
+  FONT_SCALE: 1, COMPACT: 0, ID_SUFFIX: ""
 };
+
+// Layout for phones: the whole chart fits a ~340px card with no sideways scroll.
+export const COMPACT_LAYOUT: Partial<typeof LAYOUT> = {
+  W: 420, PAD_L: 6, PAD_R: 112, PAD_TOP: 16, PRICE_H: 330, VOL_H: 80, GAP: 8, FOOTER_H: 40,
+  LABEL_MIN_GAP: 16, MARKER_OFFSET: 14, MARKER_HALF: 6, FONT_SCALE: 1.5, COMPACT: 1, ID_SUFFIX: "-m"
+};
+
+function shortLabel(label: string | undefined, price: number) {
+  const t = String(label || "").replace(/^Resistance /, "R").replace(/^Support /, "S").slice(0, 8).trim();
+  return t + " " + price.toFixed(price >= 100 ? 0 : 1);
+}
 
 function isNum(v: unknown): v is number { return typeof v === "number" && isFinite(v); }
 
@@ -197,6 +210,8 @@ export function markerTriangle(cx: number, barHighY: number, barLowY: number, si
 export function buildSvg(model: ChartModel, tokens: ChartTokens, layoutOverrides?: Partial<typeof LAYOUT>) {
   const L = { ...LAYOUT, ...(layoutOverrides || {}) };
 
+  const fs = function (n: number) { return String(+(n * L.FONT_SCALE).toFixed(1)); };
+  const compact = L.COMPACT === 1, sfx = L.ID_SUFFIX;
   const W = L.W, PAD_L = L.PAD_L, PAD_R = L.PAD_R, PAD_TOP = L.PAD_TOP;
   const PRICE_H = L.PRICE_H, VOL_H = L.VOL_H;
   const H = PAD_TOP + PRICE_H + L.GAP + VOL_H + L.FOOTER_H;
@@ -221,8 +236,8 @@ export function buildSvg(model: ChartModel, tokens: ChartTokens, layoutOverrides
   svg.push('<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" font-family="IBM Plex Mono, monospace" role="img" aria-label="' +
     esc((model.ticker || "") + " price chart with Ichimoku cloud, moving averages and Fibonacci levels") + '">');
   svg.push('<defs>' +
-    '<clipPath id="svg-price-clip"><rect x="' + PAD_L + '" y="' + PAD_TOP + '" width="' + (plotRight - PAD_L) + '" height="' + PRICE_H + '"/></clipPath>' +
-    '<clipPath id="svg-vol-clip"><rect x="' + PAD_L + '" y="' + volTop + '" width="' + (plotRight - PAD_L) + '" height="' + VOL_H + '"/></clipPath>' +
+    '<clipPath id="svg-price-clip' + sfx + '"><rect x="' + PAD_L + '" y="' + PAD_TOP + '" width="' + (plotRight - PAD_L) + '" height="' + PRICE_H + '"/></clipPath>' +
+    '<clipPath id="svg-vol-clip' + sfx + '"><rect x="' + PAD_L + '" y="' + volTop + '" width="' + (plotRight - PAD_L) + '" height="' + VOL_H + '"/></clipPath>' +
     '</defs>');
   svg.push('<rect x="0" y="0" width="' + W + '" height="' + H + '" fill="' + tokens.surface + '"/>');
 
@@ -235,10 +250,10 @@ export function buildSvg(model: ChartModel, tokens: ChartTokens, layoutOverrides
   if (future > 0) {
     const fx = PAD_L + n * slotW;
     svg.push('<line x1="' + fmt(fx) + '" y1="' + PAD_TOP + '" x2="' + fmt(fx) + '" y2="' + priceBottom + '" stroke="' + tokens.grid + '" stroke-width="1" stroke-dasharray="3,3"/>');
-    svg.push('<text x="' + fmt(fx + 4) + '" y="' + (PAD_TOP + 10) + '" font-size="8" fill="' + tokens.inkMute + '">projected</text>');
+    svg.push('<text x="' + fmt(fx + 4) + '" y="' + (PAD_TOP + 10) + '" font-size="' + fs(8) + '" fill="' + tokens.inkMute + '">projected</text>');
   }
 
-  svg.push('<g clip-path="url(#svg-price-clip)">');
+  svg.push('<g clip-path="url(#svg-price-clip' + sfx + ')">');
 
   cloudRuns(model.cloud, totalSlots).forEach(function (run) {
     const top = run.points.map(function (p, idx) { return (idx ? "L" : "M") + fmt(x(p.k)) + "," + fmt(y(p.upper)); }).join(" ");
@@ -282,14 +297,14 @@ export function buildSvg(model: ChartModel, tokens: ChartTokens, layoutOverrides
     }
     if (!segs.length || lastVal === null) return;
     svg.push('<path data-role="line" data-id="' + esc(line.id) + '" d="' + segs.join(" ") + '" fill="none" stroke="' + style.color + '" stroke-width="1.6" stroke-dasharray="' + style.dash + '"/>');
-    rightLabels.push({ y: y(lastVal), text: (line.label || line.id) + " · " + lastVal.toFixed(2), color: style.color });
+    rightLabels.push({ y: y(lastVal), text: compact ? shortLabel(line.label || line.id, lastVal) : (line.label || line.id) + " · " + lastVal.toFixed(2), color: style.color });
   });
 
   (model.levels || []).filter(function (l): l is ChartLevel & { price: number } { return l.source === "fib" && isNum(l.price); })
     .forEach(function (lv) {
       const ly = y(lv.price);
       svg.push('<line data-role="fib" x1="' + PAD_L + '" y1="' + fmt(ly) + '" x2="' + plotRight + '" y2="' + fmt(ly) + '" stroke="' + tokens.orange + '" stroke-width="' + (lv.strength === "strong" ? 1.2 : 0.7) + '" stroke-dasharray="3,3" stroke-opacity="0.65"/>');
-      rightLabels.push({ y: ly, text: lv.label + " · " + lv.price.toFixed(2), color: tokens.orange });
+      rightLabels.push({ y: ly, text: compact ? shortLabel(lv.label, lv.price) : lv.label + " · " + lv.price.toFixed(2), color: tokens.orange });
     });
 
   (model.markers || []).forEach(function (m) {
@@ -308,11 +323,11 @@ export function buildSvg(model: ChartModel, tokens: ChartTokens, layoutOverrides
     .forEach(function (lv) {
       const ly = y(lv.price);
       svg.push('<line data-role="sr" x1="' + PAD_L + '" y1="' + fmt(ly) + '" x2="' + plotRight + '" y2="' + fmt(ly) + '" stroke="' + tokens.ink + '" stroke-width="0.9" stroke-opacity="0.55"/>');
-      rightLabels.push({ y: ly, text: lv.label + " · " + lv.price.toFixed(2), color: tokens.ink });
+      rightLabels.push({ y: ly, text: compact ? shortLabel(lv.label, lv.price) : lv.label + " · " + lv.price.toFixed(2), color: tokens.ink });
     });
 
   svg.push('</g>');
-  svg.push('<g clip-path="url(#svg-vol-clip)">' + volRects.join("") + '</g>');
+  svg.push('<g clip-path="url(#svg-vol-clip' + sfx + ')">' + volRects.join("") + '</g>');
 
   // right-edge labels: one combined, bounded stagger; leader tick when displaced
   const placed = layoutLabels(rightLabels, PAD_TOP + 4, priceBottom - 2, L.LABEL_MIN_GAP);
@@ -320,7 +335,7 @@ export function buildSvg(model: ChartModel, tokens: ChartTokens, layoutOverrides
     if (Math.abs(lbl.placedY - lbl.y) > 1.5) {
       svg.push('<path d="M' + plotRight + ',' + fmt(lbl.y) + ' L' + (plotRight + 2) + ',' + fmt(lbl.y) + ' L' + (labelX - 2) + ',' + fmt(lbl.placedY) + '" fill="none" stroke="' + lbl.color + '" stroke-opacity="0.6" stroke-width="0.8"/>');
     }
-    svg.push('<text data-role="label" x="' + labelX + '" y="' + fmt(lbl.placedY + 3) + '" font-size="8.5" fill="' + lbl.color + '">' + esc(lbl.text) + '</text>');
+    svg.push('<text data-role="label" x="' + labelX + '" y="' + fmt(lbl.placedY + 3) + '" font-size="' + fs(8.5) + '" fill="' + lbl.color + '">' + esc(lbl.text) + '</text>');
   });
 
   ticks.forEach(function (tp) {
@@ -328,20 +343,20 @@ export function buildSvg(model: ChartModel, tokens: ChartTokens, layoutOverrides
     if (ty < PAD_TOP + 4 || ty > priceBottom - 2) return;
     const collides = placed.some(function (p) { return Math.abs(p.placedY - ty) < L.LABEL_MIN_GAP; });
     if (!collides) {
-      svg.push('<text data-role="tick" x="' + labelX + '" y="' + fmt(ty + 3) + '" font-size="9" fill="' + tokens.inkMute + '">' + tp.toFixed(0) + '</text>');
+      svg.push('<text data-role="tick" x="' + labelX + '" y="' + fmt(ty + 3) + '" font-size="' + fs(9) + '" fill="' + tokens.inkMute + '">' + tp.toFixed(0) + '</text>');
     }
   });
 
   svg.push('<line x1="' + PAD_L + '" y1="' + volBottom + '" x2="' + plotRight + '" y2="' + volBottom + '" stroke="' + tokens.grid + '"/>');
-  const tickEvery = Math.max(1, Math.round(n / 7));
+  const tickEvery = Math.max(1, Math.round(n / (compact ? 4 : 7)));
   for (let ti = 0; ti < n; ti += tickEvery) {
     if (typeof dates[ti] !== "string") continue;
-    svg.push('<text x="' + fmt(x(ti)) + '" y="' + (volBottom + 14) + '" font-size="8" fill="' + tokens.inkMute + '" text-anchor="middle">' + esc(dates[ti].slice(5)) + '</text>');
+    svg.push('<text x="' + fmt(x(ti)) + '" y="' + (volBottom + 14) + '" font-size="' + fs(8) + '" fill="' + tokens.inkMute + '" text-anchor="middle">' + esc(dates[ti].slice(5)) + '</text>');
   }
 
   const footer = [model.source, model.feed, String(model.adjustment || "").split(" ")[0], model.codeVersion]
     .filter(function (s) { return s; }).join(" · ");
-  svg.push('<text x="' + PAD_L + '" y="' + (H - 6) + '" font-size="8" fill="' + tokens.inkMute + '">' + esc(footer) + '</text>');
+  svg.push('<text x="' + PAD_L + '" y="' + (H - 6) + '" font-size="' + fs(8) + '" fill="' + tokens.inkMute + '">' + esc(footer) + '</text>');
   svg.push('</svg>');
   return svg.join("");
 }
