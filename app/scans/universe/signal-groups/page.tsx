@@ -15,7 +15,7 @@ export default function SignalGroupChartsPage() {
   const groups = buildSignalGroupCharts();
   return (
     <div style={{ background: "#0b0b0d", minHeight: "100vh" }}>
-    <main className="ev-page" style={{ color: "#d8d8dc", maxWidth: 1240, margin: "0 auto" }}>
+    <main className="ev-page" style={{ background: "#0b0b0d", color: "#d8d8dc", maxWidth: 1240, margin: "0 auto" }}>
       <p><Link href="/scans/universe" style={{ color: "#6fb4dd" }}>← Universe graphs</Link></p>
       <h1>Signal group charts</h1>
       <p role="note" data-testid="sample-notice">
