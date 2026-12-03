@@ -40,7 +40,7 @@ const CSS = `
 .sg-table tbody th { font-weight:800; }
 .sg-table td:last-child, .sg-table th:last-child { text-align:right; padding-right:0; }
 .sg-table tbody tr:last-child th, .sg-table tbody tr:last-child td { border-bottom:0; }
-.sg-table-wrap { padding:clamp(20px,3vw,32px) 0; }
+.sg-table-wrap { padding-top:clamp(20px,3vw,32px); padding-bottom:clamp(20px,3vw,32px); }
 .sg-section { border-top:2px solid #111; padding:clamp(32px,5vw,64px) 0 clamp(40px,6vw,80px); }
 .sg-section:first-of-type { border-top:0; }
 .sg-section h2 { font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; font-weight:700; font-size:clamp(30px,5vw,52px); line-height:1.02; letter-spacing:-0.05em; margin:0 0 16px; color:#111; }
