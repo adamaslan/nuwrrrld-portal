@@ -44,6 +44,11 @@ export const DEFAULT_TOKENS: ChartTokens = {
   bull: "#2f7d4f", bear: "#b5473a", violet: "#5b4b8a", aqua: "#2a7f8f", orange: "#9a6a1f",
   ink: "#111111", inkDim: "#555555", inkMute: "#6b6b6b", grid: "#d9d9d9", surface: "#ffffff",
 };
+/** Near-black page, grey structure lines, red for down and cyan-blue for up (the matplotlib look). */
+export const DARK_TOKENS: ChartTokens = {
+  bull: "#3fb6e8", bear: "#e0443a", violet: "#c8c8cf", aqua: "#6fb4dd", orange: "#8c8c94",
+  ink: "#e8e8ea", inkDim: "#a0a0a8", inkMute: "#8a8a92", grid: "#2a2a30", surface: "#0b0b0d",
+};
 export interface CloudPoint { k: number; upper: number; lower: number }
 export interface CloudRun { bullish: boolean; points: CloudPoint[] }
 
