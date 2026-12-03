@@ -14,8 +14,8 @@ export const metadata: Metadata = {
 export default function SignalGroupChartsPage() {
   const groups = buildSignalGroupCharts();
   return (
-    <main className="ev-page">
-      <p><Link href="/scans/universe">← Universe graphs</Link></p>
+    <main className="ev-page" style={{ background: "#0b0b0d", color: "#d8d8dc", minHeight: "100vh" }}>
+      <p><Link href="/scans/universe" style={{ color: "#6fb4dd" }}>← Universe graphs</Link></p>
       <h1>Signal group charts</h1>
       <p role="note" data-testid="sample-notice">
         Evidence page for the hand-rolled SVG chart. Every chart below is {SNDK_SAMPLE.ticker} sample data to {SNDK_SAMPLE.asOf}
@@ -40,7 +40,7 @@ export default function SignalGroupChartsPage() {
           <figure className="universe-figure">
             <SignalGroupChart model={g.model} />
             <figcaption>
-              {SNDK_SAMPLE.ticker}, {SNDK_SAMPLE.dates[0]} to {SNDK_SAMPLE.asOf}. Hollow triangles are experimental events.
+              {SNDK_SAMPLE.ticker}, {SNDK_SAMPLE.dates[0]} to {SNDK_SAMPLE.asOf}. Hollow triangles mark experimental events (trend only).
             </figcaption>
           </figure>
         </section>
