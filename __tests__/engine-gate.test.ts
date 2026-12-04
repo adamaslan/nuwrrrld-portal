@@ -175,3 +175,22 @@ describe("staged workflow patch (docs/staged/engine-nightly-gate.patch)", () => 
     expect(patch).toContain("needs.engine.result == 'success' && needs.engine.outputs.computed == 'true'");
   });
 });
+
+// Run 47322724191 (2026-12-04 11:10 UTC) re-sent the 2026-12-03 bar that an
+// earlier run had already stored: every card was skipped by the bar-date guard.
+// The [done] line now carries `skipped=`; the gate's parser must still accept it.
+describe("[done] line with skipped count", () => {
+  const ALREADY_CURRENT =
+    "[done] status=partial written=0 skipped=2016 calc-errors=0 post-failures=0 unservable=25 total=1033";
+
+  it("parses the skipped field alongside the existing ones", () => {
+    expect(parseDoneLine(ALREADY_CURRENT)).toEqual({
+      status: "partial", written: "0", skipped: "2016", "calc-errors": "0",
+      "post-failures": "0", unservable: "25", total: "1033",
+    });
+  });
+
+  it("does not treat an already-current run as a gate skip", () => {
+    expect(engineGate({ event: "workflow_run", logText: ALREADY_CURRENT }).skip).toBe(false);
+  });
+});

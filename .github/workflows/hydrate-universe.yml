@@ -204,6 +204,7 @@ jobs:
           fi
 
           written=$(sed -nE 's/.*written=([0-9]+).*/\1/p' <<<"$done_line")
+          skipped=$(sed -nE 's/.* skipped=([0-9]+).*/\1/p' <<<"$done_line")
           calc=$(sed -nE 's/.*calc-errors=([0-9]+).*/\1/p' <<<"$done_line")
           post=$(sed -nE 's/.*post-failures=([0-9]+).*/\1/p' <<<"$done_line")
           total=$(sed -nE 's/.*total=([0-9]+).*/\1/p' <<<"$done_line")
@@ -214,6 +215,7 @@ jobs:
             echo "### Nightly universe hydration"
             echo ""
             echo "- cards written: **${written:-?}**"
+            echo "- cards already current (skipped by the bar-date guard): **${skipped:-?}**"
             echo "- symbols attempted: **${total:-?}**"
             echo "- compute errors: **${calc:-?}**"
             echo "- post failures: **${post:-?}**"
@@ -236,9 +238,20 @@ jobs:
           # A run that wrote nothing "succeeded" while producing no coverage.
           # That must not read as green — it is the exact shape of the empty
           # ranking that went unnoticed for a full day in PR #70.
+          #
+          # Exception: every card was refused by the upsert's bar-date guard
+          # because the stored card for that bar date is already as good. That
+          # happens when this run recomputes a bar date an earlier run already
+          # wrote (2026-12-04: 11:10 UTC run re-sent the 2026-12-03 bar that the
+          # 21:43 UTC run had stored, and failed with written=0). Coverage is
+          # current, so it is a notice, not a failure, but only if nothing failed.
           if [ "${written:-0}" -eq 0 ] && [ "${total:-0}" -gt 0 ]; then
-            echo "::error::attempted ${total} symbol(s) but wrote no cards"
-            exit 1
+            if [ "${skipped:-0}" -gt 0 ] && [ "${post:-0}" -eq 0 ] && [ "${calc:-0}" -eq 0 ]; then
+              echo "::notice::wrote no new cards: ${skipped} card(s) already current for this bar date"
+            else
+              echo "::error::attempted ${total} symbol(s) but wrote no cards"
+              exit 1
+            fi
           fi
 
           # Symbols the vendor returns no bars for. A universe-hygiene issue, not
