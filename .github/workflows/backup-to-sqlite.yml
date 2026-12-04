@@ -66,8 +66,18 @@ jobs:
           fi
 
           args=()
-          [ -n "${IN_TABLES}" ]  && args+=("--tables=${IN_TABLES}")
-          [ -n "${IN_EXCLUDE}" ] && args+=("--exclude=${IN_EXCLUDE}")
+          [ -n "${IN_TABLES}" ] && args+=("--tables=${IN_TABLES}")
+          if [ -n "${IN_EXCLUDE}" ]; then
+            args+=("--exclude=${IN_EXCLUDE}")
+          elif [ "${GITHUB_EVENT_NAME}" = "schedule" ] && [ "$(date -u +%u)" != "7" ]; then
+            # Mon-Sat: user state only. Bars and engine structure are re-derivable
+            # from Alpaca; re-downloading them nightly exhausted the Neon free-plan
+            # egress allowance (5 GB/month) on 2026-11-26.
+            args+=("--exclude=daily_bars,engine_structure,news_articles,news_article_scores,news_article_symbols,news_ticker_scores,pipeline_run_log")
+          else
+            # Sunday or manual run: everything except the bar tables.
+            args+=("--exclude=daily_bars,engine_structure")
+          fi
 
           node scripts/backup-to-sqlite.mjs "${args[@]}" 2>&1 | tee backup.log
 
