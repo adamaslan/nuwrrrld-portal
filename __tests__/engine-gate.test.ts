@@ -190,7 +190,18 @@ describe("[done] line with skipped count", () => {
     });
   });
 
-  it("does not treat an already-current run as a gate skip", () => {
-    expect(engineGate({ event: "workflow_run", logText: ALREADY_CURRENT }).skip).toBe(false);
+  it("does not treat an already-current run as a gate skip, for the right reason", () => {
+    // Supply every earlier prerequisite so the only reason left not to skip is the [done] status.
+    // Without them engineGate returns early and this test would pass without reading the log.
+    const result = engineGate({
+      event: "workflow_run",
+      runAttempt: "1",
+      engineAttempt: "1",
+      artifactCount: "1",
+      logText: ALREADY_CURRENT,
+      previousRuns: [{ status: "completed", conclusion: "success", compute: "success" }],
+    });
+    expect(result.skip).toBe(false);
+    expect(result.reason).toBe("hydration reported status=partial written=0 total=1033");
   });
 });
