@@ -495,3 +495,19 @@
   display: inline;
   margin-left: 0.25rem;
 }
+
+/* Freshness: a stale marker beside the data date (FreshnessBadge). */
+.ft-stale-badge {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0 0.35rem;
+  border: 1px solid var(--neon-yellow);
+  border-radius: 3px;
+  color: var(--neon-yellow);
+  font-size: 0.64rem;
+  letter-spacing: 0.02em;
+}
+
+.ft-asof--unknown {
+  font-style: italic;
+}

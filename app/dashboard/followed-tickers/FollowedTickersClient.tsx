@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { FreshnessBadge } from "@/components/evidence/FreshnessBadge";
 import { DEAD_BAND_PCT, HORIZONS } from "@/lib/eval-scoring";
 import {
   HORIZON_LABEL,
@@ -15,11 +16,24 @@ interface Props {
 
 type Tab = "cohort" | "scoreboard" | "judge";
 
+function subscribeNever(): () => void {
+  return () => {};
+}
+
+function readTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Outcome data is graded on trading days; 4 calendar days covers a weekend plus one holiday. */
+const FRESHNESS_CADENCE_DAYS = 4;
+
 export function FollowedTickersClient({ initial }: Props) {
   const [view, setView] = useState<FollowedTickersViewVM>(initial);
   const [tab, setTab] = useState<Tab>("cohort");
   const [refreshing, setRefreshing] = useState(false);
   const [staleError, setStaleError] = useState(false);
+  // Reader's date: null on the server and during hydration, so markup matches; the client value after mount.
+  const today = useSyncExternalStore(subscribeNever, readTodayIso, () => null);
 
   async function loadInto(
     onData: (v: FollowedTickersViewVM) => void,
@@ -119,9 +133,9 @@ export function FollowedTickersClient({ initial }: Props) {
 
       {tab === "cohort" && <CohortView bulls={view.bulls} bears={view.bears} />}
       {tab === "scoreboard" && (
-        <ScoreboardView rows={view.scoreboard} minN={view.minResolvedForRate} />
+        <ScoreboardView rows={view.scoreboard} minN={view.minResolvedForRate} today={today} />
       )}
-      {tab === "judge" && <JudgeView view={view} />}
+      {tab === "judge" && <JudgeView view={view} today={today} />}
     </>
   );
 }
@@ -225,7 +239,15 @@ function CohortCard({ card }: { card: CohortCardVM }) {
 
 // ── Scoreboard ──────────────────────────────────────────────────────────────
 
-function ScoreboardView({ rows, minN }: { rows: ScoreboardRowVM[]; minN: number }) {
+function ScoreboardView({
+  rows,
+  minN,
+  today,
+}: {
+  rows: ScoreboardRowVM[];
+  minN: number;
+  today: string | null;
+}) {
   return (
     <div className="ft-scoreboard">
       <p className="ft-scoreboard-lead">
@@ -269,7 +291,9 @@ function ScoreboardView({ rows, minN }: { rows: ScoreboardRowVM[]; minN: number 
             <div className="ft-sb-row" role="row" key={r.horizon}>
               <span role="cell" data-label="Horizon" className="ft-sb-horizon">
                 {HORIZON_LABEL[r.horizon]}
-                {r.asOf != null && <span className="ft-asof">through {r.asOf}</span>}
+                {r.asOf != null && (
+                  <FreshnessBadge asOf={r.asOf} today={today} cadenceDays={FRESHNESS_CADENCE_DAYS} />
+                )}
               </span>
               <span role="cell" data-label="n">{r.notYetAvailable ? "\u2014" : r.n}</span>
               <span role="cell" data-label="Hit" className="ft-sb-hit">
@@ -307,7 +331,7 @@ function ScoreboardView({ rows, minN }: { rows: ScoreboardRowVM[]; minN: number 
 
 // ── Judge ───────────────────────────────────────────────────────────────────
 
-function JudgeView({ view }: { view: FollowedTickersViewVM }) {
+function JudgeView({ view, today }: { view: FollowedTickersViewVM; today: string | null }) {
   const j = view.judge;
   const q = view.quadrant;
 
@@ -326,7 +350,9 @@ function JudgeView({ view }: { view: FollowedTickersViewVM }) {
           </div>
           <p className="ft-judge-count">
             {j.verdictsGraded} verdict{j.verdictsGraded === 1 ? "" : "s"} graded
-            {j.asOf != null && <span className="ft-asof"> through {j.asOf}</span>}
+            {j.asOf != null && (
+              <span> <FreshnessBadge asOf={j.asOf} today={today} cadenceDays={FRESHNESS_CADENCE_DAYS} /></span>
+            )}
           </p>
         </div>
       )}
