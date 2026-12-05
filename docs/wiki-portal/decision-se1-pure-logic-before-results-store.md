@@ -40,4 +40,5 @@ The 10x plan (homebase, `docs/nwf-ai-native-10x-plan-2026-10-31.md`) gates Wave 
 ## See also
 
 - [[concept-se1-evidence-surfaces]]
+- [[decision-dated-rows-adapter-declared-not-certified]] (the provenance bridge that followed, PR #462)
 - [[index]]
