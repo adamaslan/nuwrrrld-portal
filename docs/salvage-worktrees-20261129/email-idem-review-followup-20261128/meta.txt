@@ -1,0 +1,7 @@
+path: nuwrrrld-portal/email-idem-review-followup-20261128
+branch: codex/email-idem-review-followup
+head: 27c63b8f0c6ccb2955aa19023cf05425c8afbd7a
+--- ls-remote --heads origin codex/email-idem-review-followup ---
+
+--- git status --porcelain ---
+?? .claude/fresh-session-brief-20261128-1554Z.md

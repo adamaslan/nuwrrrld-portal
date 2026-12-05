@@ -1,0 +1,111 @@
+# PENDING — NOT ACTIVE. Staged here by P04 (2026-10-21), deliberately outside
+# .github/workflows/ because activating it adds a new live cron schedule,
+# which needs owner approval, and the session was asked not to add workflow
+# files while PR #301 is open. To activate after approval:
+#
+#   git mv docs/p04-pending/pipeline-watch.yml .github/workflows/pipeline-watch.yml
+#
+# then add it to scripts/test-workflow-alert-wiring.py (two notify jobs, both
+# schedule-only).
+name: Pipeline watch
+
+# Out-of-band alerts that no single pipeline can raise about itself:
+#   - health:      /api/health is HTTP 200 when `degraded`, so stale cards
+#                  never alerted (P04 F3). scripts/check-portal-health.mjs.
+#   - missed-runs: a dropped/disabled cron produces no run and no alert
+#                  (P04 F6). scripts/check-missed-runs.mjs.
+on:
+  schedule:
+    # Every 4 hours. Health is cheap (one public GET); missed-run detection
+    # reads the Actions API (~15 workflows × 1 call).
+    - cron: '7 */4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-watch
+  cancel-in-progress: false
+
+jobs:
+  health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check portal health
+        env:
+          PORTAL_URL: ${{ secrets.PORTAL_URL || 'https://financial.nuwrrrld.com' }}
+          HEALTH_GATING_DEPS: neon,cards
+        run: node scripts/check-portal-health.mjs
+
+  missed-runs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check every schedule fired
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MISSED_RUN_GRACE_HOURS: '6'
+        run: node scripts/check-missed-runs.mjs
+
+  notify-health:
+    name: Health failure or recovery notification
+    needs: [health]
+    if: always() && !cancelled() && github.event_name == 'schedule' && (failure() || (needs.health.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update pipeline alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_MODE: ${{ contains(needs.*.result, 'failure') && 'failure' || 'recovery' }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          export RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          export ISSUE_TITLE="Portal health is degraded"
+          export ISSUE_BODY="**Run:** ${RUN_URL}
+
+          \`/api/health\` reports a gating dependency (neon or cards) degraded or down. See the run log for which one."
+          bash scripts/upsert-workflow-failure-issue.sh
+
+  notify-missed-runs:
+    name: Missed-run failure or recovery notification
+    needs: [missed-runs]
+    if: always() && !cancelled() && github.event_name == 'schedule' && (failure() || (needs.missed-runs.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update pipeline alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_MODE: ${{ contains(needs.*.result, 'failure') && 'failure' || 'recovery' }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+        run: |
+          export RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          export ISSUE_TITLE="Scheduled workflow missed its run"
+          export ISSUE_BODY="**Run:** ${RUN_URL}
+
+          A scheduled workflow has no run for its latest due slot, or is disabled. The run log names each one."
+          bash scripts/upsert-workflow-failure-issue.sh

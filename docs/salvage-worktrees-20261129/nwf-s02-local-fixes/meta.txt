@@ -1,0 +1,11 @@
+path: nuwrrrld-portal/nwf-s02-local-fixes
+branch: adamaslan/nwf-s02-local-fixes
+head: e2b7ba9043131bf73af93eaa3ab8b5895c23c930
+--- ls-remote --heads origin adamaslan/nwf-s02-local-fixes ---
+
+--- git status --porcelain ---
+ M .claude/session-gaps.md
+ M TODO.md
+?? .agents/
+?? .codex/
+?? docs/s02-local-acceptance-session.md

@@ -1,0 +1,108 @@
+diff --git a/.claude/session-gaps.md b/.claude/session-gaps.md
+index 7523139..0cf7ace 100644
+--- a/.claude/session-gaps.md
++++ b/.claude/session-gaps.md
+@@ -334,3 +334,11 @@
+ - end reason: other
+ - next session: run the `end-session` skill early (while context is
+   still >50%) to produce a real handoff instead of this stub.
++
++## [2026-10-25 23:32] session ended with no handoff written
++- branch: `adamaslan/nwf-s02-local-fixes`
++- uncommitted files: 2
++- unpushed commits: 0
++- end reason: other
++- next session: run the `end-session` skill early (while context is
++  still >50%) to produce a real handoff instead of this stub.
+diff --git a/TODO.md b/TODO.md
+index 8d82397..b4f73fe 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -158,6 +158,87 @@ Rules live in [`AGENTS.md`](AGENTS.md) (tiers, delegation, session budget). In s
+   [`docs/moo-todo.md`](docs/moo-todo.md), and
+   [`docs/nuwrrrld-portal-import/launch-todo.md`](docs/nuwrrrld-portal-import/launch-todo.md).
+ 
++## S02 slot-2 local acceptance (2026-10-21)
++
++Session report: [`docs/s02-local-acceptance-session.md`](docs/s02-local-acceptance-session.md).
++Evidence: `nwf-s02-audit/docs/s02-slot2-product-acceptance-audit.md` (outside this repo).
++Nothing below is committed, pushed or PR'd. None of it has started in this worktree.
++
++- [ ] `W` **Port the clean market-brief candidate** from
++  `/private/tmp/nuwrrrld-slot2-s2-market-brief` (`codex/slot2-s2-market-brief`).
++  Do **not** use `feat/slot2-market-brief`; it deletes portfolio-route validation.
++  Leave out the market-index chips in `app/dashboard/page.tsx`, which stay archived.
++  Preflight:
++  ```bash
++  cd /Users/adamaslan/orca/workspaces/nuwrrrld-portal/nwf-s02-local-fixes
++  git status --short
++  git -C /private/tmp/nuwrrrld-slot2-s2-market-brief diff --name-only origin/main...HEAD
++  ```
++  Expect: clean status here; the diff names `app/api/brief/route.ts`, `app/dashboard/page.tsx`,
++  `lib/market-overview-alpaca.ts` and its test. If the names differ, stop and re-audit.
++- [ ] `W` **Market brief: move the test under `__tests__/`** so vitest CI runs it.
++  Verify, then run it:
++  ```bash
++  npx vitest run --project unit lib/market-overview-alpaca.test.ts
++  ```
++  Expect: pass. Then check the new location is picked up:
++  ```bash
++  npx vitest run --project unit __tests__/market-overview-alpaca.test.ts
++  ```
++- [ ] `W` **Market brief: IEX feed and partial-coverage tests.** Assert that snapshots use
++  `feed=iex` (not `sip`), that a 1-of-4 index response is flagged partial (new field or
++  minimum-index rule), and that stale data is left out of the prompt. Source: audit findings 2–3.
++  Verify the feed string against `~/.claude/rules/market-data-fallback.md`, not from memory.
++  Run the focused test only (the file path above).
++- [ ] `W` **Portfolio health: port the clean patch** from
++  `/private/tmp/nuwrrrld-portal-portfolio-slot2` (`codex/slot2-portfolio-health`), which
++  applies cleanly to `main`. Check it is clean before applying:
++  ```bash
++  git -C /private/tmp/nuwrrrld-portal-portfolio-slot2 diff --name-only origin/main...HEAD
++  ```
++  Expect: health, health-ai and suggestions routes, `lib/portfolio-health-local.ts`,
++  `docs/portfolio-health-todo.md`.
++- [ ] `W` **Route tests (L5):** with the portfolio-health and industry readers enabled,
++  a reader failure returns **503** and never calls gcp3, slot 1 or main. Spy on `fetch`
++  and `lib/db`. Routes: `health`, `health-ai`, `suggestions`. Test file path to be
++  created under `__tests__/`. Run the focused file only.
++- [ ] `W` **Industry: absolute staleness gate.** A full set of bars whose latest session is
++  older than the threshold (for example, more than 1 trading session behind) must return
++  `null`, not "last close". Expose `data_status.stale` on the page. Audit finding 4.
++  Run the focused reader test only.
++- [ ] `W` **Industry worker: 95% coverage invariant (L4).** Tests cover three cases:
++  a full run below 95% of the 54 ETFs fails; `--limit` skips the check; a failed coverage
++  write writes **no** bars. Reconcile the handoff's 90% with `MIN_COVERAGE_RATIO = 0.95`
++  (audit finding 5). Use an in-memory fake for the DB write; never a real database.
++- [ ] `J` **Industry intelligence needs sequencing first.** It conflicts with squash-merged #296
++  (`deploy/hydration-job/main.ts`, README, `portfolio-intelligence/page.tsx`). Rebase by its
++  owner, or defer until after #296 is settled. Do not force this here.
++- [ ] `J` **Blocker, PR #301 overlap:** #301 (`chore/drop-alpaca-budget`) changes the Alpaca
++  rate-budget path. Before editing `lib/market-overview-alpaca.ts` or any shared Alpaca helper,
++  get #301's file list and compare:
++  ```bash
++  gh pr view 301 --json files -q '.files[].path'
++  ```
++  If any file overlaps, sequence after #301 and do not edit that file in this branch.
++- [ ] `W` **Blocker, PR #304 overlap:** check #304 file by file before touching grounding or
++  compile code. Run:
++  ```bash
++  gh pr view 304 --json files -q '.files[].path'
++  ```
++  Expect no overlap with S02 files. Record the result in the session report.
++- [ ] `J` **Feedback (out of scope here):** `app/api/feedback` silently loses web-form
++  messages when Discord fails, and passes `@everyone` through. Fix for `allowed_mentions` and
++  the error path is judgment-tier. Rate limiting is a sensitive surface and needs owner
++  confirmation. Do not touch it in S02.
++- [ ] `H` **Verify `daily_bars` primary key** `(ticker, feed, bar_date)` against the `adjustment`
++  column before any worker writes. Read-only DB review by the owner. No query from this session.
++- [ ] `W` **Update the S02 session report** (`docs/s02-local-acceptance-session.md`) after each
++  item: list changes, tests run and gates. Final verification command:
++  ```bash
++  git status --short
++  ```
++  Expect only the intended files, and nothing staged or committed.
++
+ ## GitHub issue rollup
+ 
+ Read-only `gh issue list` snapshot on 2026-10-11: **75 open issues** in the 14

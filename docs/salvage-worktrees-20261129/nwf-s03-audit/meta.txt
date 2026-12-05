@@ -1,0 +1,9 @@
+path: nuwrrrld-portal/nwf-s03-audit
+branch: adamaslan/nwf-s03-audit
+head: c7e230ecdcdc2f4bae1e949fcc528ef2b1c64b0e
+--- ls-remote --heads origin adamaslan/nwf-s03-audit ---
+
+--- git status --porcelain ---
+?? .agents/
+?? .codex/
+?? docs/s03-writers-and-paper-books-audit.md

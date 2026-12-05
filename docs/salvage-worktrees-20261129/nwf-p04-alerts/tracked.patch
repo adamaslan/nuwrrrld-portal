@@ -1,0 +1,703 @@
+diff --git a/.github/actions/market-gate/workflows.test.mjs b/.github/actions/market-gate/workflows.test.mjs
+index e1daaac..df8f404 100644
+--- a/.github/actions/market-gate/workflows.test.mjs
++++ b/.github/actions/market-gate/workflows.test.mjs
+@@ -110,6 +110,7 @@ test('freshness retains backup cron but gates API call on NY weekday/calendar wi
+   assert.match(freshness, /cron: '0 13 \* \* 1-5'/);
+   assert.match(freshness, /DAY=\$\(TZ=America\/New_York date \+%u\)/);
+   assert.match(freshness, /\$DAY" -lt 6 && "\$CALENDAR_TRADING_DAY" == "true"/);
++  assert.match(freshness, /"\$CALENDAR_SOURCE" == "unavailable" && "\$DAY" -lt 6/);
+   assert.match(freshness, /if: steps\.market\.outputs\.is_trading_day == 'true'/);
+   assert.doesNotMatch(freshness, /NY_HOUR|NY_TIME/);
+   assert.match(freshness, /node-version: '22'/);
+@@ -132,14 +133,19 @@ function runWeekdayGate(name, stepId, overrides = {}, details = false) {
+   return details ? { output: readFileSync(output, 'utf8').trim(), stdout: result.stdout, summary: readFileSync(join(dir, 'summary'), 'utf8') } : readFileSync(output, 'utf8').trim();
+ }
+ 
+-test('freshness outage emits an annotation and visible summary', () => {
++test('freshness calendar outage still runs the check on a weekday (never a green skip)', () => {
+   const result = runWeekdayGate('signal-freshness-check', 'market', { CALENDAR_TRADING_DAY: 'false', CALENDAR_SOURCE: 'unavailable' }, true);
+-  assert.equal(result.output, 'is_trading_day=false');
+-  assert.match(result.stdout, /::warning::Alpaca calendar unavailable/);
+-  assert.match(result.summary, /freshness check skipped; signal freshness was not verified/);
++  assert.equal(result.output, 'is_trading_day=true');
++  assert.match(result.stdout, /::warning::Alpaca calendar unavailable — running the freshness check anyway/);
++  assert.match(result.summary, /freshness check ran against the portal's NYSE calendar/);
++  assert.doesNotMatch(result.summary, /not verified/);
++  // Weekends still skip even when the calendar is down.
++  for (const day of ['6', '7']) {
++    assert.equal(runWeekdayGate('signal-freshness-check', 'market', { TEST_DAY: day, CALENDAR_TRADING_DAY: '', CALENDAR_SOURCE: 'unavailable' }), 'is_trading_day=false');
++  }
+ });
+ 
+-test('freshness executes on confirmed ET weekdays and skips weekends/unknown calendar', () => {
++test('freshness executes on confirmed ET weekdays and skips weekends/confirmed closures', () => {
+   const run = (overrides) => runWeekdayGate('signal-freshness-check', 'market', overrides);
+   assert.equal(run({ TEST_DAY: '5', TEST_HOUR: '23' }), 'is_trading_day=true');
+   assert.equal(run({ TEST_DAY: '1', TEST_HOUR: '19' }), 'is_trading_day=true');
+@@ -149,6 +155,21 @@ test('freshness executes on confirmed ET weekdays and skips weekends/unknown cal
+   assert.equal(run({ CALENDAR_TRADING_DAY: '' }), 'is_trading_day=false');
+ });
+ 
++test('freshness alert uses the shared upsert lifecycle with the existing issue identity', () => {
++  const freshness = workflow('signal-freshness-check');
++  assert.doesNotMatch(freshness, /actions\/github-script/);
++  assert.match(freshness, /bash scripts\/upsert-workflow-failure-issue\.sh/);
++  assert.match(freshness, /export ISSUE_TITLE="Ranked universe is stale"/);
++  assert.match(freshness, /ISSUE_LABEL: stale-signals/);
++  assert.match(freshness, /NTFY_TOPIC: \$\{\{ secrets\.NTFY_TOPIC \}\}/);
++  // Recovery only on a scheduled run whose check actually ran and passed.
++  assert.match(freshness, /if: always\(\) && !cancelled\(\) && \(failure\(\) \|\| \(github\.event_name == 'schedule' && steps\.freshness\.outcome == 'success'\)\)/);
++  assert.match(freshness, /cancel-in-progress: false/);
++  assert.match(freshness, /^  actions: read$/m);
++  assert.match(freshness, /STALE_SESSIONS_THRESHOLD: \$\{\{ github\.event\.inputs\.staleSessionsThreshold \|\| '' \}\}/);
++  assert.doesNotMatch(freshness, /MAX_STALE_TRADING_DAYS/);
++});
++
+ test('afternoon shell enforces ET weekday/calendar/preclose hour and explicit hour bypass', () => {
+   const run = (overrides) => runWeekdayGate('afternoon-pipeline', 'check', overrides);
+   assert.equal(run({}), 'is_trading_day=true');
+diff --git a/.github/workflows/signal-freshness-check.yml b/.github/workflows/signal-freshness-check.yml
+index a568227..36586e9 100644
+--- a/.github/workflows/signal-freshness-check.yml
++++ b/.github/workflows/signal-freshness-check.yml
+@@ -5,9 +5,11 @@ name: Signal freshness check
+ # Staleness is the symptom that survives every possible cause of a broken
+ # pipeline: whatever kills the nightly hydration run, the newest card in
+ # ticker_cards stops advancing. This job reads that date from *outside* the
+-# write path (GET ?meta=freshness) and goes red when it is more than
+-# MAX_STALE_TRADING_DAYS old. It would have caught the Aug 2026 outage on day
+-# four instead of day fifteen.
++# write path (GET ?meta=freshness) and goes red when the newest card is two or
++# more NYSE sessions behind, i.e. one missed nightly run. The verdict is
++# lib/shared/card-freshness.ts, the same rule /api/health uses (P04: the old
++# "more than 3 weekdays strictly between" rule left the 2026-10-14 outage green
++# through 2026-10-20).
+ #
+ # Runs each weekday morning ET, after the previous evening's hydration cron
+ # (30 22 * * 1-5) has had all night to land.
+@@ -17,18 +19,22 @@ on:
+     - cron: '0 13 * * 1-5' # 13:00 UTC = 08:00–09:00 ET
+   workflow_dispatch:
+     inputs:
+-      maxStaleTradingDays:
+-        description: 'Fail above this many trading days stale (blank = 3). Set 0 to test the alert.'
++      staleSessionsThreshold:
++        description: 'Fail at or above this many NYSE sessions behind (blank = portal default, 2). Set 0 to test the alert.'
+         required: false
+         default: ''
+ 
+ permissions:
+   contents: read
+   issues: write
++  # The recovery path reads this run's own metadata (upsert script).
++  actions: read
+ 
++# Queue rather than cancel: a cancelled run could stop between the issue
++# lookup and the issue mutation in the alert step.
+ concurrency:
+   group: signal-freshness-check
+-  cancel-in-progress: true
++  cancel-in-progress: false
+ 
+ jobs:
+   check:
+@@ -54,12 +60,16 @@ jobs:
+           CALENDAR_SOURCE: ${{ steps.calendar.outputs.source }}
+           CALENDAR_TRADING_DAY: ${{ steps.calendar.outputs.is_trading_day }}
+         run: |
+-          if [[ "$CALENDAR_SOURCE" == "unavailable" ]]; then
+-            echo "::warning::Alpaca calendar unavailable — freshness check skipped; signal freshness was not verified."
+-            echo "⚠️ Alpaca calendar unavailable — freshness check skipped; signal freshness was not verified." >> "$GITHUB_STEP_SUMMARY"
+-          fi
+           DAY=$(TZ=America/New_York date +%u)
+-          if [[ "$DAY" -lt 6 && "$CALENDAR_TRADING_DAY" == "true" ]]; then
++          # An unavailable calendar must not turn into a green skip (P04). The
++          # portal counts NYSE sessions itself, holidays included, so the check
++          # is still correct on an unconfirmed weekday; only a calendar that
++          # positively says "closed" skips it.
++          if [[ "$CALENDAR_SOURCE" == "unavailable" && "$DAY" -lt 6 ]]; then
++            echo "::warning::Alpaca calendar unavailable — running the freshness check anyway (the portal applies the NYSE holiday calendar)."
++            echo "⚠️ Alpaca calendar unavailable — freshness check ran against the portal's NYSE calendar instead." >> "$GITHUB_STEP_SUMMARY"
++            echo "is_trading_day=true" >> "$GITHUB_OUTPUT"
++          elif [[ "$DAY" -lt 6 && "$CALENDAR_TRADING_DAY" == "true" ]]; then
+             echo "is_trading_day=true" >> "$GITHUB_OUTPUT"
+           else
+             echo "is_trading_day=false" >> "$GITHUB_OUTPUT"
+@@ -67,11 +77,12 @@ jobs:
+           fi
+ 
+       - name: Check ranked-universe freshness
++        id: freshness
+         if: steps.market.outputs.is_trading_day == 'true'
+         env:
+           PORTAL_URL: ${{ secrets.PORTAL_URL || 'https://financial.nuwrrrld.com' }}
+           PORTAL_PUSH_SECRET: ${{ secrets.PORTAL_PUSH_SECRET }}
+-          MAX_STALE_TRADING_DAYS: ${{ github.event.inputs.maxStaleTradingDays || '3' }}
++          STALE_SESSIONS_THRESHOLD: ${{ github.event.inputs.staleSessionsThreshold || '' }}
+         run: |
+           set -euo pipefail
+           if [ -z "${PORTAL_PUSH_SECRET}" ]; then
+@@ -80,36 +91,20 @@ jobs:
+           fi
+           node scripts/check-card-freshness.mjs
+ 
+-      - name: Open or update the stale-signals tracking issue
+-        if: failure()
+-        uses: actions/github-script@v7
+-        with:
+-          script: |
+-            const label = 'stale-signals';
+-            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+-            const existing = await github.rest.issues.listForRepo({
+-              owner: context.repo.owner,
+-              repo: context.repo.repo,
+-              state: 'open',
+-              labels: label,
+-              per_page: 1,
+-            });
+-            const note = `The ranked universe (\`ticker_cards\`) has gone stale — the nightly ` +
+-              `hydration run is not landing fresh cards. Check the \`Nightly universe hydration\` ` +
+-              `workflow and \`docs/manual-setup-todo.md\`. Run: ${runUrl}`;
+-            if (existing.data.length > 0) {
+-              await github.rest.issues.createComment({
+-                owner: context.repo.owner,
+-                repo: context.repo.repo,
+-                issue_number: existing.data[0].number,
+-                body: `Still stale — ${runUrl}`,
+-              });
+-            } else {
+-              await github.rest.issues.create({
+-                owner: context.repo.owner,
+-                repo: context.repo.repo,
+-                title: 'Ranked universe is stale',
+-                body: note,
+-                labels: [label],
+-              });
+-            }
++      # One tracking issue (same title and label as before P04, so an open
++      # issue keeps collecting comments), phone push on the first failure and
++      # every third repeat, auto-close on the next scheduled run whose check
++      # actually ran and passed. A skipped (confirmed closed-market) day is not
++      # a recovery.
++      - name: Update stale-signals alert
++        if: always() && !cancelled() && (failure() || (github.event_name == 'schedule' && steps.freshness.outcome == 'success'))
++        env:
++          GH_TOKEN: ${{ github.token }}
++          ALERT_MODE: ${{ job.status == 'failure' && 'failure' || 'recovery' }}
++          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
++          ISSUE_LABEL: stale-signals
++        run: |
++          export RUN_URL="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
++          export ISSUE_TITLE="Ranked universe is stale"
++          export ISSUE_BODY="The ranked universe (\`ticker_cards\`) has gone stale — the nightly hydration run is not landing fresh cards, or the freshness check itself could not run. Check the \`Nightly universe hydration\` workflow and \`docs/manual-setup-todo.md\`. Run: ${RUN_URL}"
++          bash scripts/upsert-workflow-failure-issue.sh
+diff --git a/app/api/health/route.ts b/app/api/health/route.ts
+index 53057ca..c9996fe 100644
+--- a/app/api/health/route.ts
++++ b/app/api/health/route.ts
+@@ -1,15 +1,12 @@
+ import { NextResponse } from "next/server";
+ import sql from "@/lib/db";
+ import { PRICES } from "@/lib/stripe";
+-import { nyseSessionsBetween } from "@/lib/shared/nyse-calendar";
++import { cardFreshness, toIsoDate } from "@/lib/shared/card-freshness";
+ import { newYorkDate } from "@/scripts/lib/hydrate-indicators.mjs";
+ 
+ // No default host: slot 1 (gcp3-backend) is being retired, and a hard-coded
+ // fallback would keep probing it after cutover. Unset means not_configured.
+ const TIMEOUT_MS = 5_000;
+-// Sessions behind today before the card data counts as stale. One session is
+-// normal (today's bar lands after the close); two means the writer missed a run.
+-const CARDS_STALE_TRADING_DAYS = 2;
+ 
+ type DepStatus = "ok" | "degraded" | "down" | "not_configured";
+ 
+@@ -69,19 +66,18 @@ async function checkCardFreshness(): Promise<DepResult> {
+   } catch {
+     return { status: "degraded", latencyMs: null, error: "freshness query failed" };
+   }
+-  if (latest == null) {
++  const latestIso = toIsoDate(latest);
++  if (latestIso == null) {
+     return { status: "degraded", latencyMs: Date.now() - start, error: "ticker_cards is empty" };
+   }
+-  const latestIso = latest instanceof Date ? latest.toISOString().slice(0, 10) : String(latest).slice(0, 10);
+-  const staleTradingDays = nyseSessionsBetween(
+-    new Date(`${latestIso}T00:00:00Z`),
+-    new Date(`${newYorkDate(new Date())}T00:00:00Z`),
+-  );
+-  const status: DepStatus = staleTradingDays >= CARDS_STALE_TRADING_DAYS ? "degraded" : "ok";
++  // Same verdict and threshold as ?meta=freshness and the freshness workflow.
++  const freshness = cardFreshness(latestIso, newYorkDate(new Date()));
+   return {
+-    status,
++    status: freshness.stale ? "degraded" : "ok",
+     latencyMs: Date.now() - start,
+-    ...(status === "degraded" ? { error: `latest bar ${latestIso} is ${staleTradingDays} trading days old` } : {}),
++    ...(freshness.stale
++      ? { error: `latest bar ${latestIso} is ${freshness.sessionsBehind} trading days old` }
++      : {}),
+   };
+ }
+ 
+diff --git a/app/api/pipeline/hydrate-universe/route.ts b/app/api/pipeline/hydrate-universe/route.ts
+index 1028617..dfbc424 100644
+--- a/app/api/pipeline/hydrate-universe/route.ts
++++ b/app/api/pipeline/hydrate-universe/route.ts
+@@ -26,6 +26,7 @@
+  */
+ import { NextRequest, NextResponse } from "next/server";
+ import sql from "@/lib/db";
++import { cardFreshness } from "@/lib/shared/card-freshness";
+ import { ALPACA_FEED, LOOKBACK_DAYS } from "@/lib/shared/hydration-constants";
+ import { newYorkDate } from "@/scripts/lib/hydrate-indicators.mjs";
+ import { bearerTokenMatches } from "@/lib/http-auth";
+@@ -121,13 +122,18 @@ export async function GET(req: NextRequest) {
+ 
+   const params = new URL(req.url).searchParams;
+ 
+-  // ?meta=freshness — the newest bar_date in ticker_cards and how many trading
+-  // days stale it is. Read from outside the write path so a broken writer is
+-  // still detectable (Phase 1.5). scripts/check-card-freshness.mjs consumes it.
++  // ?meta=freshness — the newest bar_date in ticker_cards and how many NYSE
++  // sessions it is behind. Read from outside the write path so a broken writer
++  // is still detectable (Phase 1.5). scripts/check-card-freshness.mjs consumes
++  // it. The verdict comes from lib/shared/card-freshness, the same rule
++  // /api/health uses; staleTradingDays is kept as an alias of sessionsBehind.
+   if (params.get("meta") === "freshness") {
+     const latestBarDate = await latestCardBarDate();
+-    const staleTradingDays = latestBarDate ? tradingDaysBetween(latestBarDate, todayIso()) : null;
+-    return NextResponse.json({ ok: true, latestBarDate, staleTradingDays });
++    if (!latestBarDate) {
++      return NextResponse.json({ ok: true, latestBarDate: null, staleTradingDays: null, sessionsBehind: null });
++    }
++    const freshness = cardFreshness(latestBarDate, todayIso());
++    return NextResponse.json({ ok: true, ...freshness, staleTradingDays: freshness.sessionsBehind });
+   }
+ 
+   if (params.get("meta") === "bars") {
+@@ -493,26 +499,3 @@ function normalizeBarDate(v: unknown): string | null {
+ function todayIso(): string {
+   return newYorkDate(new Date());
+ }
+-
+-/** Weekdays strictly between two ISO dates (UTC), i.e. trading sessions the
+- *  later date is ahead of the earlier. Holidays are not netted out — being off
+- *  by one around a holiday week does not change the freshness verdict. */
+-function tradingDaysBetween(fromIso: string, toIso: string): number {
+-  const from = new Date(`${fromIso}T00:00:00Z`);
+-  const to = new Date(`${toIso}T00:00:00Z`);
+-  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to <= from) return 0;
+-  let count = 0;
+-  const cursor = new Date(from);
+-  while (cursor < to) {
+-    cursor.setUTCDate(cursor.getUTCDate() + 1);
+-    // Strictly-between means `to` itself is never counted, even though it
+-    // passed the loop guard before this increment — the increment can land
+-    // the cursor exactly on `to`. Without this check, tradingDaysBetween on
+-    // two consecutive calendar days counted 1 instead of the correct 0.
+-    // CodeRabbit review, PR #101.
+-    if (cursor >= to) break;
+-    const day = cursor.getUTCDay();
+-    if (day !== 0 && day !== 6) count++;
+-  }
+-  return count;
+-}
+diff --git a/scripts/check-card-freshness.mjs b/scripts/check-card-freshness.mjs
+index fc774bb..31c045b 100644
+--- a/scripts/check-card-freshness.mjs
++++ b/scripts/check-card-freshness.mjs
+@@ -7,28 +7,38 @@
+  * inside the writer: the writer was the thing that was broken. This check reads
+  * `GET /api/pipeline/hydrate-universe?meta=freshness` — the newest `bar_date`
+  * in `ticker_cards` — from *outside* the write path and exits non-zero when it
+- * is more than MAX_STALE_TRADING_DAYS old.
++ * is stale.
+  *
+- * Test it by lowering the threshold, not by waiting three days:
+- *   MAX_STALE_TRADING_DAYS=0 node scripts/check-card-freshness.mjs
++ * The verdict and threshold come from the portal (lib/shared/card-freshness.ts,
++ * the same rule /api/health uses): stale when the newest card is at least
++ * CARDS_STALE_SESSIONS (2) NYSE sessions behind today, i.e. one missed nightly
++ * run. Against an older deployment that only returns `staleTradingDays`
++ * (weekdays strictly between), the count is converted with +1, which matches
++ * on a session day — the only days the workflow runs the check.
++ *
++ * Test it by lowering the threshold, not by waiting:
++ *   STALE_SESSIONS_THRESHOLD=0 node scripts/check-card-freshness.mjs
+  *
+  * Usage:
+  *   PORTAL_URL=... PORTAL_PUSH_SECRET=... node scripts/check-card-freshness.mjs
+- *   MAX_STALE_TRADING_DAYS=3 node scripts/check-card-freshness.mjs   # default 3
+  */
+ 
+ import { readFileSync } from "node:fs";
+-import { join } from "node:path";
++import { join, resolve } from "node:path";
++import { pathToFileURL } from "node:url";
+ 
+-let env = {};
+-try {
+-  const envLocal = readFileSync(join(process.cwd(), ".env.local"), "utf8");
+-  for (const line of envLocal.split("\n")) {
+-    const m = line.match(/^([A-Z0-9_]+)="?([^"]+)"?$/);
+-    if (m && m[1] && m[2]) env[m[1]] = m[2];
++function readEnvLocal() {
++  const env = {};
++  try {
++    const envLocal = readFileSync(join(process.cwd(), ".env.local"), "utf8");
++    for (const line of envLocal.split("\n")) {
++      const m = line.match(/^([A-Z0-9_]+)="?([^"]+)"?$/);
++      if (m && m[1] && m[2]) env[m[1]] = m[2];
++    }
++  } catch {
++    /* .env.local absent — process.env is expected in CI */
+   }
+-} catch {
+-  /* .env.local absent — process.env is expected in CI */
++  return env;
+ }
+ 
+ // A non-HTTPS PORTAL_URL sends PORTAL_PUSH_SECRET in cleartext — acceptable
+@@ -44,43 +54,68 @@ function assertSafePortalUrl(url) {
+   }
+ }
+ 
+-const PORTAL_URL = (process.env.PORTAL_URL ?? env.PORTAL_URL ?? "https://financial.nuwrrrld.com").replace(/\/$/, "");
+-assertSafePortalUrl(PORTAL_URL);
+-const PORTAL_PUSH_SECRET = process.env.PORTAL_PUSH_SECRET ?? env.PORTAL_PUSH_SECRET;
+-const MAX_STALE_TRADING_DAYS = Number(process.env.MAX_STALE_TRADING_DAYS ?? "3");
+-
+-if (!PORTAL_PUSH_SECRET) {
+-  console.error("check-card-freshness: PORTAL_PUSH_SECRET is not set");
+-  process.exit(2);
+-}
+-if (!Number.isInteger(MAX_STALE_TRADING_DAYS) || MAX_STALE_TRADING_DAYS < 0) {
+-  console.error(`check-card-freshness: MAX_STALE_TRADING_DAYS must be a non-negative integer (got ${MAX_STALE_TRADING_DAYS})`);
+-  process.exit(2);
+-}
+ 
+-const res = await fetch(`${PORTAL_URL}/api/pipeline/hydrate-universe?meta=freshness`, {
+-  headers: { Authorization: `Bearer ${PORTAL_PUSH_SECRET}` },
+-  signal: AbortSignal.timeout(30_000),
+-});
++/** Mirrors CARDS_STALE_SESSIONS in lib/shared/card-freshness.ts; used only if
++ *  the deployed endpoint predates the shared verdict and returns no threshold. */
++export const FALLBACK_STALE_SESSIONS = 2;
+ 
+-if (!res.ok) {
+-  console.error(`check-card-freshness: portal returned HTTP ${res.status}`);
+-  process.exit(2);
++/**
++ * Decide freshness from a ?meta=freshness body. Pure, for tests.
++ * @param {{latestBarDate?: string|null, sessionsBehind?: number|null, staleTradingDays?: number|null, threshold?: number}} body
++ * @param {string} override blank, or a non-negative integer threshold
++ * @returns {{ok: boolean, line: string, reason?: string}}
++ */
++export function freshnessVerdict(body, override = "") {
++  if (!body?.latestBarDate) {
++    return { ok: false, line: "", reason: "ticker_cards is empty — no cards have ever been written" };
++  }
++  const sessionsBehind = Number.isInteger(body.sessionsBehind)
++    ? body.sessionsBehind
++    : Number.isInteger(body.staleTradingDays)
++      ? body.staleTradingDays + 1
++      : null;
++  if (sessionsBehind == null) {
++    return { ok: false, line: "", reason: "freshness response carried no session count" };
++  }
++  const threshold = override === ""
++    ? (Number.isInteger(body.threshold) ? body.threshold : FALLBACK_STALE_SESSIONS)
++    : Number(override);
++  const line = `latest bar_date=${body.latestBarDate} sessionsBehind=${sessionsBehind} threshold=${threshold}`;
++  return sessionsBehind >= threshold ? { ok: false, line, reason: "ranked universe is stale" } : { ok: true, line };
+ }
+ 
+-const { latestBarDate, staleTradingDays } = await res.json();
+-
+-if (!latestBarDate) {
+-  console.error("::error::ticker_cards is empty — no cards have ever been written");
+-  process.exit(1);
+-}
++async function main() {
++  const env = readEnvLocal();
++  const PORTAL_URL = (process.env.PORTAL_URL ?? env.PORTAL_URL ?? "https://financial.nuwrrrld.com").replace(/\/$/, "");
++  assertSafePortalUrl(PORTAL_URL);
++  const PORTAL_PUSH_SECRET = process.env.PORTAL_PUSH_SECRET ?? env.PORTAL_PUSH_SECRET;
++  const THRESHOLD_OVERRIDE = process.env.STALE_SESSIONS_THRESHOLD ?? "";
++  if (!PORTAL_PUSH_SECRET) {
++    console.error("check-card-freshness: PORTAL_PUSH_SECRET is not set");
++    process.exit(2);
++  }
++  if (THRESHOLD_OVERRIDE !== "" && !/^\d+$/.test(THRESHOLD_OVERRIDE)) {
++    console.error(`check-card-freshness: STALE_SESSIONS_THRESHOLD must be a non-negative integer (got ${THRESHOLD_OVERRIDE})`);
++    process.exit(2);
++  }
+ 
+-const stale = staleTradingDays ?? 0;
+-const line = `latest bar_date=${latestBarDate} staleTradingDays=${stale} threshold=${MAX_STALE_TRADING_DAYS}`;
++  const res = await fetch(`${PORTAL_URL}/api/pipeline/hydrate-universe?meta=freshness`, {
++    headers: { Authorization: `Bearer ${PORTAL_PUSH_SECRET}` },
++    signal: AbortSignal.timeout(30_000),
++  });
++  if (!res.ok) {
++    console.error(`check-card-freshness: portal returned HTTP ${res.status}`);
++    process.exit(2);
++  }
+ 
+-if (stale > MAX_STALE_TRADING_DAYS) {
+-  console.error(`::error::ranked universe is stale — ${line}`);
+-  process.exit(1);
++  const verdict = freshnessVerdict(await res.json(), THRESHOLD_OVERRIDE);
++  if (!verdict.ok) {
++    console.error(`::error::${verdict.reason}${verdict.line ? ` — ${verdict.line}` : ""}`);
++    process.exit(1);
++  }
++  console.log(`ranked universe is fresh — ${verdict.line}`);
+ }
+ 
+-console.log(`ranked universe is fresh — ${line}`);
++if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
++  await main();
++}
+diff --git a/scripts/test-upsert-workflow-failure-issue.sh b/scripts/test-upsert-workflow-failure-issue.sh
+index a0b48d3..e0fc1cf 100755
+--- a/scripts/test-upsert-workflow-failure-issue.sh
++++ b/scripts/test-upsert-workflow-failure-issue.sh
+@@ -13,6 +13,10 @@ printf '%s\n' "$*" >> "$GH_MOCK_LOG"
+ if [[ "$1" == api ]]; then
+   [[ "${GH_MOCK_RUN_EXIT:-0}" == 0 ]] || exit "$GH_MOCK_RUN_EXIT"
+   printf '%s\n' "$GH_MOCK_RUN"
++elif [[ "$1 $2" == "issue view" ]]; then
++  # Stands in for `--json comments --jq <count of earlier repeat comments>`.
++  [[ "${GH_MOCK_VIEW_EXIT:-0}" == 0 ]] || exit "$GH_MOCK_VIEW_EXIT"
++  printf '%s\n' "${GH_MOCK_REPEATS-0}"
+ elif [[ "$1 $2" == "issue list" ]]; then
+   [[ "${GH_MOCK_LIST_EXIT:-0}" == 0 ]] || exit "$GH_MOCK_LIST_EXIT"
+   printf '%s\n' "${GH_MOCK_LIST:-[]}"
+@@ -42,7 +46,8 @@ export GITHUB_EVENT_NAME=schedule
+ export GH_MOCK_LOG="$TEMP_DIR/gh.log"
+ export CURL_MOCK_LOG="$TEMP_DIR/curl.log"
+ # Do not inherit notification settings, mode or mock behavior from the caller.
+-unset ALERT_MODE NTFY_TOPIC GH_MOCK_LIST GH_MOCK_LIST_EXIT GH_MOCK_MUTATE_EXIT CURL_MOCK_EXIT GH_MOCK_RUN_EXIT
++unset ALERT_MODE NTFY_TOPIC GH_MOCK_LIST GH_MOCK_LIST_EXIT GH_MOCK_MUTATE_EXIT CURL_MOCK_EXIT GH_MOCK_RUN_EXIT \
++  ISSUE_LABEL REPAGE_EVERY GH_MOCK_REPEATS GH_MOCK_VIEW_EXIT
+ export GH_MOCK_RUN='{"id":123,"run_attempt":1,"name":"Nightly AI precompute","head_branch":"main","event":"schedule","run_started_at":"2026-10-12T12:00:00Z"}'
+ readonly EXACT='[{"number":41,"title":"Nightly AI precompute failed yesterday"},{"number":42,"title":"Nightly AI precompute failed","updatedAt":"2026-10-12T11:00:00Z"}]'
+ readonly NEAR='[{"number":41,"title":"Nightly AI precompute failed yesterday"}]'
+@@ -64,7 +69,8 @@ expect_failure() {
+ reset_logs
+ GH_MOCK_LIST="$EXACT" bash "$SCRIPT_DIR/upsert-workflow-failure-issue.sh"
+ grep -Fq 'issue comment 42 --repo owner/repo' "$GH_MOCK_LOG"
+-grep -Fq 'Failed again:' "$GH_MOCK_LOG"
++grep -Fq 'Failed again (failure 2):' "$GH_MOCK_LOG"
++grep -Fq -- '--label pipeline-failure' "$GH_MOCK_LOG"
+ grep -Fq "$RUN_URL" "$GH_MOCK_LOG"
+ grep -Fq -- '--limit 100' "$GH_MOCK_LOG"
+ ! grep -Fq 'issue create' "$GH_MOCK_LOG"
+@@ -224,4 +230,70 @@ ISSUE_TITLE='Pipeline "quoted" \\ failed' GH_MOCK_LIST='[{"number":7,"title":"Pi
+   bash "$SCRIPT_DIR/upsert-workflow-failure-issue.sh"
+ grep -Fq 'issue comment 7' "$GH_MOCK_LOG"
+ 
++# P04: a custom label keeps an existing tracking issue (e.g. hydration-failure #282).
++reset_logs
++ISSUE_LABEL=hydration-failure GH_MOCK_LIST="$EXACT" bash "$SCRIPT_DIR/upsert-workflow-failure-issue.sh"
++grep -Fq -- '--label hydration-failure' "$GH_MOCK_LOG"
++grep -Fq 'issue comment 42' "$GH_MOCK_LOG"
++reset_logs
++ISSUE_LABEL=hydration-failure bash "$SCRIPT_DIR/upsert-workflow-failure-issue.sh"
++grep -Fq -- '--label hydration-failure' "$GH_MOCK_LOG"
++grep -Fq 'issue create' "$GH_MOCK_LOG"
++for label in 'Bad Label' 'pipe;line' '-lead'; do
++  reset_logs
++  expect_failure ISSUE_LABEL="$label"
++  assert_no_mutation
++  [[ ! -s "$GH_MOCK_LOG" ]]
++done
++for every in 0 -1 x 1.5; do
++  reset_logs
++  expect_failure REPAGE_EVERY="$every"
++  assert_no_mutation
++done
++
++# P04: repeated failures page again on every third consecutive failure.
++# GH_MOCK_REPEATS earlier repeats + the issue itself + this run = failures.
++for case in '0:2:no' '1:3:yes' '2:4:no' '4:6:yes'; do
++  IFS=: read -r repeats failures paged <<< "$case"
++  reset_logs
++  NTFY_TOPIC=test-only GH_MOCK_REPEATS="$repeats" GH_MOCK_LIST="$EXACT" \
++    bash "$SCRIPT_DIR/upsert-workflow-failure-issue.sh"
++  grep -Fq "Failed again (failure ${failures}):" "$GH_MOCK_LOG"
++  if [[ "$paged" == yes ]]; then
++    grep -Fq "Still failing (${failures} in a row): https://example.test/run/123" "$CURL_MOCK_LOG"
++  else
++    [[ ! -s "$CURL_MOCK_LOG" ]]
++  fi
++done
++reset_logs
++NTFY_TOPIC=test-only REPAGE_EVERY=1 GH_MOCK_LIST="$EXACT" bash "$SCRIPT_DIR/upsert-workflow-failure-issue.sh"
++grep -Fq 'Still failing (2 in a row)' "$CURL_MOCK_LOG"
++# A broken comment count fails closed before commenting or paging.
++for bad in 'x' '' '-1'; do
++  reset_logs
++  expect_failure NTFY_TOPIC=test-only GH_MOCK_REPEATS="$bad" GH_MOCK_LIST="$EXACT"
++  assert_no_mutation
++done
++reset_logs
++expect_failure NTFY_TOPIC=test-only GH_MOCK_VIEW_EXIT=1 GH_MOCK_LIST="$EXACT"
++assert_no_mutation
++
++# P04: recovery closes every issue this alert owns (exact + legacy dated),
++# each with its own freshness guard, and pushes once.
++readonly MANY='[{"number":208,"title":"Nightly AI precompute failed 2026-10-01","updatedAt":"2026-10-01T06:00:00Z"},{"number":42,"title":"Nightly AI precompute failed","updatedAt":"2026-10-12T11:00:00Z"},{"number":268,"title":"Nightly AI precompute failed 2026-10-12","updatedAt":"2026-10-12T13:00:00Z"},{"number":99,"title":"Nightly AI precompute failed yesterday","updatedAt":"2026-10-01T06:00:00Z"}]'
++reset_logs
++ALERT_MODE=recovery NTFY_TOPIC=test-only GH_MOCK_LIST="$MANY" \
++  bash "$SCRIPT_DIR/upsert-workflow-failure-issue.sh" > "$TEMP_DIR/output"
++grep -Fq 'issue close 42 ' "$GH_MOCK_LOG"
++grep -Fq 'issue close 208 ' "$GH_MOCK_LOG"
++! grep -Fq 'issue close 268' "$GH_MOCK_LOG"
++! grep -Fq 'issue close 99' "$GH_MOCK_LOG"
++grep -Fq 'Recovery deferred for #268' "$TEMP_DIR/output"
++[[ $(grep -c 'Recovered:' "$CURL_MOCK_LOG") == 1 ]]
++# Nothing closable (all newer than the run) means no push.
++reset_logs
++ALERT_MODE=recovery NTFY_TOPIC=test-only GH_MOCK_LIST='[{"number":268,"title":"Nightly AI precompute failed 2026-10-12","updatedAt":"2026-10-12T13:00:00Z"}]' \
++  bash "$SCRIPT_DIR/upsert-workflow-failure-issue.sh" > "$TEMP_DIR/output"
++assert_no_mutation
++
+ echo 'upsert-workflow-failure-issue mock tests passed'
+diff --git a/scripts/upsert-workflow-failure-issue.sh b/scripts/upsert-workflow-failure-issue.sh
+index 36e0389..d6244cb 100755
+--- a/scripts/upsert-workflow-failure-issue.sh
++++ b/scripts/upsert-workflow-failure-issue.sh
+@@ -5,6 +5,17 @@ set -euo pipefail
+ : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is required}"
+ : "${ISSUE_TITLE:?ISSUE_TITLE is required}"
+ mode="${ALERT_MODE:-failure}"
++label="${ISSUE_LABEL:-pipeline-failure}"
++# Page again on every Nth consecutive failure, not only the first (P04).
++repage_every="${REPAGE_EVERY:-3}"
++if [[ ! "$label" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
++  echo 'ISSUE_LABEL must be lowercase letters, digits and hyphens' >&2
++  exit 2
++fi
++if [[ ! "$repage_every" =~ ^[1-9][0-9]*$ ]]; then
++  echo 'REPAGE_EVERY must be a positive integer' >&2
++  exit 2
++fi
+ case "$mode" in
+   failure) : "${ISSUE_BODY:?ISSUE_BODY is required}" ;;
+   recovery)
+@@ -47,31 +58,38 @@ notify_phone() {
+     echo '::warning::ntfy delivery failed'
+ }
+ 
+-existing_issue=""
+ results=$(
+   gh issue list \
+     --repo "$GITHUB_REPOSITORY" \
+-    --label "pipeline-failure" \
++    --label "$label" \
+     --state open \
+     --search "\"${ISSUE_TITLE}\" in:title" \
+     --limit 100 \
+     --json number,title,updatedAt
+ )
++# Every open issue for this alert: the exact title, plus legacy
++# "<title> YYYY-MM-DD" issues from before titles were undated. Oldest first.
+ # Reject malformed API data rather than treating it as an empty lookup.
+-existing_issue=$(jq -ser --arg title "$ISSUE_TITLE" '
++matching_issues=$(jq -ser --arg title "$ISSUE_TITLE" '
+   if length != 1 then error("expected one JSON result") else .[0] end |
+   if type != "array" then error("expected issue array")
+   elif all(.[]; (.number | type == "number") and (.number > 0) and
+       (.number == (.number | floor)) and (.title | type == "string")) then
+-    ([.[] | select(.title == $title) | .number] | min) as $exact |
+-    ([.[] | select(.title | startswith($title + " ")) |
+-      select(.title[($title | length + 1):] | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")) | .number] | min) as $legacy |
+-    ($exact // $legacy // "")
++    [.[] | select(.title == $title or ((.title | startswith($title + " ")) and
++      (.title[($title | length + 1):] | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")))) | .number] |
++    sort | map(tostring) | join(" ")
+   else error("invalid issue lookup") end
+ ' <<< "$results")
++# Failures comment on the exact-title issue if one exists, else the oldest legacy one.
++existing_issue=$(jq -ser --arg title "$ISSUE_TITLE" --arg matches "$matching_issues" '
++  .[0] as $issues |
++  ([$issues[] | select(.title == $title) | .number] | min) as $exact |
++  ($matches | split(" ") | map(select(. != "") | tonumber) | min) as $oldest |
++  ($exact // $oldest // "")
++' <<< "$results")
+ 
+ if [[ "$mode" == recovery ]]; then
+-  [[ -n "$existing_issue" ]] || exit 0
++  [[ -n "$matching_issues" ]] || exit 0
+   # Workflow concurrency serializes mutations but queued runs are not FIFO.
+   # Never let an older successful run close an issue changed by a newer run.
+   run_metadata=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}")
+@@ -86,33 +104,50 @@ if [[ "$mode" == recovery ]]; then
+       ((fromdateiso8601 | todateiso8601) == .)
+     then . else error("invalid run start time") end
+   ' <<< "$run_metadata")
+-  updated_at=$(jq -er --argjson number "$existing_issue" '
+-    .[] | select(.number == $number) | .updatedAt |
+-    if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$") and
+-      ((fromdateiso8601 | todateiso8601) == .)
+-    then . else error("invalid issue update time") end
+-  ' <<< "$results")
+-  if [[ "$updated_at" > "$started_at" || "$updated_at" == "$started_at" ]]; then
+-    echo 'Recovery deferred: issue activity is not older than this run'
+-    exit 0
+-  fi
+-  gh issue close "$existing_issue" --repo "$GITHUB_REPOSITORY" \
+-    --reason completed --comment "Recovered: ${RUN_URL}"
++  # Close every issue this alert owns, not just one: before P04 each green
++  # run closed only the oldest legacy dated issue, so 12 grounding-pack
++  # issues needed 12 more green days (run 39596722959 closed only #205).
++  closed=0
++  for issue in $matching_issues; do
++    updated_at=$(jq -er --argjson number "$issue" '
++      .[] | select(.number == $number) | .updatedAt |
++      if type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$") and
++        ((fromdateiso8601 | todateiso8601) == .)
++      then . else error("invalid issue update time") end
++    ' <<< "$results")
++    if [[ "$updated_at" > "$started_at" || "$updated_at" == "$started_at" ]]; then
++      echo "Recovery deferred for #${issue}: issue activity is not older than this run"
++      continue
++    fi
++    gh issue close "$issue" --repo "$GITHUB_REPOSITORY" \
++      --reason completed --comment "Recovered: ${RUN_URL}"
++    closed=$((closed + 1))
++  done
++  (( closed > 0 )) || exit 0
+   notify_phone "Recovered: ${RUN_URL}" default white_check_mark
+   exit 0
+ fi
+ 
+ if [[ -n "$existing_issue" ]]; then
++  # Consecutive failures so far = the issue itself + earlier repeat comments
++  # (both the current wording and the pre-P04 inline-alert wordings).
++  prior_repeats=$(gh issue view "$existing_issue" --repo "$GITHUB_REPOSITORY" --json comments \
++    --jq '[.comments[].body | select(test("^(Failed again|Another failed run|Still stale)"))] | length')
++  [[ "$prior_repeats" =~ ^[0-9]+$ ]] || { echo 'invalid comment count' >&2; exit 2; }
++  failures=$((prior_repeats + 2))
+   gh issue comment "$existing_issue" \
+     --repo "$GITHUB_REPOSITORY" \
+-    --body "Failed again:
++    --body "Failed again (failure ${failures}):
+ 
+ ${ISSUE_BODY}"
++  if (( failures % repage_every == 0 )); then
++    notify_phone "Still failing (${failures} in a row): ${RUN_URL:-}" high rotating_light
++  fi
+ else
+   gh issue create \
+     --repo "$GITHUB_REPOSITORY" \
+     --title "$ISSUE_TITLE" \
+     --body "$ISSUE_BODY" \
+-    --label "pipeline-failure"
++    --label "$label"
+   notify_phone "First failure: ${RUN_URL:-}" high rotating_light
+ fi
