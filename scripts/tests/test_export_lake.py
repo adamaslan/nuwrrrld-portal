@@ -1,0 +1,82 @@
+import datetime as dt
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import export_lake as el  # noqa: E402
+
+
+def test_expected_day_is_yesterday_in_et():
+    now = dt.datetime(2026, 12, 7, 18, 21, tzinfo=el.ET)
+    assert el.expected_day(now) == dt.date(2026, 12, 6)
+
+
+def test_expected_day_uses_et_not_utc_at_midnight_utc():
+    # 00:30 UTC on Dec 8 is still Dec 7 evening in New York: yesterday is Dec 6.
+    now = dt.datetime(2026, 12, 8, 0, 30, tzinfo=dt.timezone.utc)
+    assert el.expected_day(now) == dt.date(2026, 12, 6)
+
+
+def test_partition_path_is_hive_layout_and_unique_per_run():
+    t = next(x for x in el.TARGETS if x.name == "engine_structure")
+    day = dt.date(2026, 12, 4)
+    a = el.partition_path(t, day, "aaaa1111")
+    b = el.partition_path(t, day, "bbbb2222")
+    assert a == "gold/engine_structure/year=2026/month=12/2026-12-04-aaaa1111.parquet"
+    assert a != b  # the writer cannot overwrite, so a rerun must get a new name
+
+
+def test_bronze_holdfold_has_no_year_month_partition():
+    t = next(x for x in el.TARGETS if x.name == "holdfold")
+    assert el.partition_path(t, dt.date(2026, 12, 4), "cafe0001") == \
+        "bronze/holdfold/2026-12-04-cafe0001.parquet"
+
+
+def test_zero_rows_on_weekday_fails_for_must_have_target():
+    t = next(x for x in el.TARGETS if x.name == "holdfold")
+    monday = dt.date(2026, 12, 7)
+    assert el.check_rows(t, monday, 0) is not None
+
+
+def test_zero_rows_on_weekend_is_fine():
+    t = next(x for x in el.TARGETS if x.name == "holdfold")
+    saturday = dt.date(2026, 12, 5)
+    assert el.check_rows(t, saturday, 0) is None
+
+
+def test_zero_rows_for_optional_target_is_fine_on_weekday():
+    t = next(x for x in el.TARGETS if x.name == "news_score_outcomes")
+    assert el.check_rows(t, dt.date(2026, 12, 7), 0) is None
+
+
+def test_day_filter_is_iso_literal_and_respects_existing_where():
+    t = next(x for x in el.TARGETS if x.name == "daily_bars")  # already has WHERE feed = 'sip'
+    sql = el.build_sql(t, dt.date(2026, 12, 4))
+    assert sql.endswith("WHERE feed = 'sip' AND bar_date >= DATE '2026-12-04' AND bar_date < DATE '2026-12-05'")
+    assert sql.count(" WHERE ") == 1
+
+
+def test_backfill_has_no_day_filter():
+    t = next(x for x in el.TARGETS if x.name == "engine_structure")
+    assert el.build_sql(t, None) == t.sql
+
+
+def test_every_target_sql_is_read_only_select():
+    for t in el.TARGETS:
+        assert re.match(r"^\s*SELECT\b", t.sql, re.I), t.name
+        assert not re.search(r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE)\b", t.sql, re.I), t.name
+
+
+def test_target_names_are_unique_and_match_terraform_gold_tables():
+    names = [t.name for t in el.TARGETS if t.prefix == "gold"]
+    tf_default = ["engine_hits_outcomes", "news_score_outcomes", "followed_ticker_scores", "daily_bars", "engine_structure"]
+    assert sorted(names) == sorted(tf_default)  # every gold prefix has a file, or BigQuery apply fails
+    assert len({t.name for t in el.TARGETS}) == len(el.TARGETS)
+
+
+def test_manifest_line_has_four_tab_separated_fields():
+    t = next(x for x in el.TARGETS if x.name == "engine_structure")
+    line = el.manifest_line(t, dt.date(2026, 12, 4), "aaaa1111", Path("/o/x.parquet"), 10, 99)
+    assert line.count("\t") == 3
