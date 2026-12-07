@@ -57,3 +57,26 @@ export function reservationExceedsBudget(
 ): boolean {
   return totalAfterReservation !== null && totalAfterReservation > budget;
 }
+
+/**
+ * Summarise the WHOLE signals digest for Nu AI's system prompt, grouped by
+ * direction with counts. The route used to pass only the first 8 signals, so a
+ * digest listing 10+ bearish ETFs could be summarised as "no bearish signals"
+ * when the first 8 happened to be bullish (Sunny's Dec 5 review).
+ */
+export function buildDigestLine(
+  digest: { generatedAt?: string; signals?: ReadonlyArray<{ ticker: string; direction: string; confidence: string | number }> } | null | undefined,
+): string {
+  const signals = digest && Array.isArray(digest.signals) ? digest.signals : [];
+  if (signals.length === 0) return "No live signals digest is currently available.";
+  const groups = new Map<string, string[]>();
+  for (const s of signals) {
+    const list = groups.get(s.direction) ?? [];
+    list.push(`${s.ticker} (${s.confidence})`);
+    groups.set(s.direction, list);
+  }
+  const order = ["bullish", "bearish", "neutral"];
+  const keys = [...order.filter(k => groups.has(k)), ...[...groups.keys()].filter(k => !order.includes(k))];
+  const parts = keys.map(k => `${groups.get(k)!.length} ${k}: ${groups.get(k)!.join(", ")}`);
+  return `Latest signals digest (generated ${digest?.generatedAt}), ${signals.length} signals in total; this is the complete list, not a sample. ${parts.join("; ")}.`;
+}
