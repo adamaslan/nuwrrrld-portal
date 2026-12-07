@@ -60,6 +60,9 @@ export function numericCrossCheck(verdict: StructuredVerdict, brief: string): Re
   return flags;
 }
 
+/** Largest stop distance, as a fraction of entry, still treated as a tradable plan. */
+export const MAX_STOP_DISTANCE_FRACTION = 0.4;
+
 /** Parses "entry X / stop Y / target Z" and checks ordering against the call's direction. */
 export function tradeLogicSanity(verdict: StructuredVerdict): RepairFlag[] {
   // Read one complete price token. A comma-grouped price must not become its
@@ -81,7 +84,21 @@ export function tradeLogicSanity(verdict: StructuredVerdict): RepairFlag[] {
 
   const ok =
     direction === "bullish" ? stop < entry && entry < target : target < entry && entry < stop;
-  if (ok) return [];
+  if (ok) {
+    // Ordered correctly, but a stop this far from entry is not a tradable
+    // plan (Sunny's Dec 5 review: HACK entry 128 / stop 71, ~45% away, at the
+    // 52-week low). Ask the model to tighten it rather than ship it.
+    const stopDistance = entry > 0 ? Math.abs(entry - stop) / entry : 0;
+    if (stopDistance > MAX_STOP_DISTANCE_FRACTION) {
+      return [
+        {
+          field: "EXECUTION",
+          message: `Your EXECUTION stop ${stop} is ${(stopDistance * 100).toFixed(0)}% from entry ${entry}. Use a stop within ${MAX_STOP_DISTANCE_FRACTION * 100}% of entry that matches your INVALIDATION level, or say n/a if no tradable plan exists.`,
+        },
+      ];
+    }
+    return [];
+  }
 
   const orderWanted = direction === "bullish" ? "stop < entry < target" : "target < entry < stop";
   return [
