@@ -2,7 +2,7 @@
 date: 2026-07-30
 type: concept
 tags: [free-tier, cost, resilience, openrouter, quota, fallback, cron]
-sources: [../../lib/openrouter.ts, ../../scripts/refresh-free-models.mjs, ../../.github/workflows/refresh-free-models.yml, PR#44, PR#302]
+sources: [../../lib/openrouter.ts, ../../scripts/refresh-free-models.mjs, ../../.github/workflows/refresh-free-models.yml, PR#44, PR#302, PR#471]
 ---
 
 # Concept — Staying Robust on a Free Tier
@@ -141,6 +141,15 @@ models can itself consume a meaningful share of a 50/day budget.
    [[decision-free-tier-model-chain]] survives intact.
 
 ## Contradictions / tensions
+
+- **The chain head is chosen for council answers, not batch extraction**
+  (PR #471, open). From Nov 26 to Dec 4 2026 the grounding-pack compiler read
+  only the head of the chain, a large model with hidden reasoning that can't
+  be switched off, and every daily compile timed out on every chunk. A
+  real-chunk probe showed the second chain member answering in 4–6s. The
+  compiler now walks the chain: one failed extraction moves it to the next
+  model and retries that chunk. An explicit `COMPILE_MODEL` stays pinned. A
+  healthy chain is no use to a consumer that reads only its first entry.
 
 PR #302's owner setup remains pending: notification topics, a separately
 provisioned read-only repository token for Modal, and deployment. The review

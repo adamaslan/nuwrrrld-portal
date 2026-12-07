@@ -60,17 +60,60 @@ const EXTRACT_TIMEOUT_MS = 30_000;
  * copy here. Parsed from source because this is plain-Node ESM with no TS
  * loader — the same reason refresh-free-models.mjs rewrites that file textually.
  */
-function firstFreeModelFromChain() {
+function freeModelChainFromSource() {
   try {
     const src = readFileSync(join(repoRoot, "lib/openrouter.ts"), "utf8");
     const block = /export const FREE_MODEL_CHAIN\s*=\s*\[([\s\S]*?)\]/.exec(src)?.[1];
-    return block ? /['"]([^'"]+)['"]/.exec(block)?.[1] ?? null : null;
+    return block ? [...block.matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1]) : [];
   } catch {
-    return null;
+    return [];
   }
 }
 
-const COMPILE_MODEL = process.env.COMPILE_MODEL ?? firstFreeModelFromChain();
+// An explicit COMPILE_MODEL is a deliberate pin and never falls through. The
+// default walks the live-probed chain: the head of the chain is chosen for
+// council answers, not for this batch extraction, and a slow head (2026-11-26
+// to 12-04: nemotron-3-ultra timed out on every chunk, nine red runs in a row)
+// must not take the whole compile down while faster chain members are healthy.
+const MODEL_CHAIN = process.env.COMPILE_MODEL ? [process.env.COMPILE_MODEL] : freeModelChainFromSource();
+let modelIndex = 0;
+let COMPILE_MODEL = MODEL_CHAIN[0] ?? null;
+/** Consecutive failed extractions on the current model before moving to the next one. */
+// 1, not 2: with a threshold of 2 a run that has a single chunk left to
+// extract never reaches it, so one stuck chunk would keep every run red.
+const MAX_CONSECUTIVE_FAILURES = 1;
+let consecutiveFailures = 0;
+const modelsUsed = new Set(COMPILE_MODEL ? [COMPILE_MODEL] : []);
+
+/** Move to the next chain model. Returns false when the chain is exhausted. */
+function advanceModel(reason) {
+  if (modelIndex + 1 >= MODEL_CHAIN.length) return false;
+  const from = COMPILE_MODEL;
+  modelIndex += 1;
+  COMPILE_MODEL = MODEL_CHAIN[modelIndex];
+  ANSWER_ONLY = supportsOptionalReasoning(COMPILE_MODEL);
+  consecutiveFailures = 0;
+  modelsUsed.add(COMPILE_MODEL);
+  console.warn(`  [model-fallback] ${from} -> ${COMPILE_MODEL} (${reason})`);
+  return true;
+}
+
+/** Reuse the council's explicit capability allowlist, not a guess based on an
+ * ID containing "reasoning". Unknown/mandatory-reasoning models keep their
+ * default behavior. A missing/unreadable policy never forces a disable flag.
+ */
+function supportsOptionalReasoning(model) {
+  try {
+    const src = readFileSync(join(repoRoot, "lib/openrouter.ts"), "utf8");
+    const block = /const OPTIONAL_REASONING_MODELS\s*=\s*new Set(?:<[^>]+>)?\s*\(\s*\[([\s\S]*?)\]/.exec(src)?.[1];
+    return block ? [...block.matchAll(/['"]([^'"]+)['"]/g)].some((match) => match[1] === model) : false;
+  } catch {
+    return false;
+  }
+}
+
+let ANSWER_ONLY = supportsOptionalReasoning(COMPILE_MODEL);
+const EXTRACT_MAX_TOKENS = 2048;
 const MAX_EXPANDED_ROWS_PER_RULE = 24; // guards against a Cartesian blow-up on under-constrained rules
 const DRY_RUN = process.argv.includes("--dry-run");
 const FORCE = process.argv.includes("--force");
@@ -208,9 +251,10 @@ function extractionPrompt(chunk) {
   ].join("\n");
 }
 
-async function extractRules(apiKey, chunk) {
+async function extractOnce(apiKey, chunk) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), EXTRACT_TIMEOUT_MS);
+  let phase = "waiting for response";
   try {
     const res = await fetch(`${OR_BASE}/chat/completions`, {
       method: "POST",
@@ -224,6 +268,11 @@ async function extractRules(apiKey, chunk) {
       body: JSON.stringify({
         model: COMPILE_MODEL,
         temperature: 0,
+        // This is JSON extraction, not open-ended reasoning. Keep one request
+        // per chunk and the existing timeout/call budget, but bound output and
+        // opt out of hidden reasoning only for known optional-reasoning IDs.
+        max_tokens: EXTRACT_MAX_TOKENS,
+        ...(ANSWER_ONLY ? { reasoning: { enabled: false } } : {}),
         messages: [{ role: "user", content: extractionPrompt(chunk) }],
       }),
     });
@@ -242,7 +291,15 @@ async function extractRules(apiKey, chunk) {
       extractFailures++;
       return [];
     }
+    phase = "reading response body";
     const data = await res.json();
+    // A capped response must not make an incomplete extraction look cached,
+    // even if its visible prefix happens to contain a parseable JSON array.
+    if (data?.choices?.[0]?.finish_reason === "length") {
+      console.warn(`  extract reached output limit for ${chunk.chunkId}`);
+      extractFailures++;
+      return [];
+    }
     // A 2xx carrying nothing usable is a failure, not an empty result. Only a
     // well-formed `[]` means "this chunk genuinely had no extractable rule";
     // missing content, no array delimiters, or a non-array payload all mean the
@@ -273,12 +330,44 @@ async function extractRules(apiKey, chunk) {
     // A dead model id is fatal for the whole run, not survivable per-chunk;
     // let it out past the per-chunk tolerance so the process exits non-zero.
     if (err instanceof Error && err.message.includes("returned 404")) throw err;
-    console.warn(`  extract error for ${chunk.chunkId}: ${err.message}`);
+    if (controller.signal.aborted) {
+      console.warn(`  extract timed out after ${EXTRACT_TIMEOUT_MS}ms (${phase}) for ${chunk.chunkId}`);
+    } else {
+      console.warn(`  extract error for ${chunk.chunkId}: ${err.message}`);
+    }
     extractFailures++;
     return [];
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * One chunk's extraction, falling through the model chain when the current
+ * model keeps failing (timeout, output cap, empty or non-array answer). After
+ * MAX_CONSECUTIVE_FAILURES in a row it switches model and retries the chunk
+ * that tipped it over once; that retry replaces the failure it retries, so a
+ * chunk the next model answers is not counted as failed. Real-chunk probe
+ * 2026-12-04: the chain head timed out or hit the output cap on 2 of 3 doc-2
+ * chunks (22-30s), the second chain model answered all 3 in 4-6s.
+ */
+async function extractRules(apiKey, chunk) {
+  const before = extractFailures;
+  const rules = await extractOnce(apiKey, chunk);
+  if (extractFailures === before) {
+    consecutiveFailures = 0;
+    return rules;
+  }
+  consecutiveFailures += 1;
+  if (consecutiveFailures < MAX_CONSECUTIVE_FAILURES ||
+      !advanceModel(`${MAX_CONSECUTIVE_FAILURES} consecutive extraction failures`)) {
+    return rules;
+  }
+  extractFailures = before;
+  callsMade++; // the retry is a real provider call; keep it inside the daily budget
+  const retried = await extractOnce(apiKey, chunk);
+  consecutiveFailures = extractFailures === before ? 0 : 1;
+  return retried;
 }
 
 /** A field is valid if it's "any"/absent (defaults to baseline), one vocab value, or an array of vocab values. */
@@ -510,6 +599,7 @@ async function main() {
       `extract_calls=${callsMade}${DRY_RUN ? " (would make)" : ""} skipped_unchanged=${totalSkipped}` +
       (totalDeferred ? ` deferred_over_budget=${totalDeferred} (next run resumes)` : "") +
       (extractFailures ? ` extract_failures=${extractFailures}` : "") +
+      (DRY_RUN ? "" : ` models=${[...modelsUsed].join(",")}`) +
       (DRY_RUN ? " (dry-run, nothing written)" : ""),
   );
 

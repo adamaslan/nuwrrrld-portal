@@ -652,3 +652,37 @@ describe("quick ask content budgets", () => {
     await expect(callCouncilSeat("T1", "fixture", KEY)).rejects.toMatchObject({ code: "council_no_content" });
   });
 });
+
+
+describe("attempt diagnostic severity", () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+  for (const ci of ["true", "false", "1", ""]) {
+    it(`keeps recovered failures informational in production even with CI=${ci}`, async () => {
+      vi.stubEnv("CI", ci); vi.stubEnv("NODE_ENV", "production");
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const info = vi.spyOn(console, "info").mockImplementation(() => {});
+      stubFetchSequence([() => errorResponse(429), () => jsonCompletion("local fixture")]);
+      await runSeat("T1", [{ role: "user", content: "fixture" }], KEY, 32);
+      expect(error).not.toHaveBeenCalled();
+      expect(info).toHaveBeenCalledWith(expect.stringContaining("outcome=http-429"));
+    });
+  }
+  it("keeps successful Checked attempts informational in production", async () => {
+    vi.stubEnv("CI", "true"); vi.stubEnv("NODE_ENV", "production");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    stubFetchSequence([() => sseResponse(contentFrame("fixture"))]);
+    await fetchWithModelFallbackChecked(KEY, { messages: [{ role: "user", content: "fixture" }] }, "fixture");
+    expect(error).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("sawContent=true"));
+  });
+  it("does not treat CI=false as a CI run in development", async () => {
+    vi.stubEnv("CI", "false"); vi.stubEnv("NODE_ENV", "development");
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    stubFetchSequence([() => errorResponse(429), () => jsonCompletion("fixture")]);
+    await runSeat("T1", [{ role: "user", content: "fixture" }], KEY, 32);
+    expect(error).not.toHaveBeenCalled();
+    expect(info).toHaveBeenCalledWith(expect.stringContaining("outcome=http-429"));
+  });
+});

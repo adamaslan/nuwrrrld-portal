@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { FreshnessBadge } from "@/components/evidence/FreshnessBadge";
+import { DEAD_BAND_PCT, HORIZONS } from "@/lib/eval-scoring";
 import {
   HORIZON_LABEL,
   type CohortCardVM,
@@ -14,11 +16,24 @@ interface Props {
 
 type Tab = "cohort" | "scoreboard" | "judge";
 
+function subscribeNever(): () => void {
+  return () => {};
+}
+
+function readTodayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Outcome data is graded on trading days; 4 calendar days covers a weekend plus one holiday. */
+const FRESHNESS_CADENCE_DAYS = 4;
+
 export function FollowedTickersClient({ initial }: Props) {
   const [view, setView] = useState<FollowedTickersViewVM>(initial);
   const [tab, setTab] = useState<Tab>("cohort");
   const [refreshing, setRefreshing] = useState(false);
   const [staleError, setStaleError] = useState(false);
+  // Reader's date: null on the server and during hydration, so markup matches; the client value after mount.
+  const today = useSyncExternalStore(subscribeNever, readTodayIso, () => null);
 
   async function loadInto(
     onData: (v: FollowedTickersViewVM) => void,
@@ -118,9 +133,9 @@ export function FollowedTickersClient({ initial }: Props) {
 
       {tab === "cohort" && <CohortView bulls={view.bulls} bears={view.bears} />}
       {tab === "scoreboard" && (
-        <ScoreboardView rows={view.scoreboard} minN={view.minResolvedForRate} />
+        <ScoreboardView rows={view.scoreboard} minN={view.minResolvedForRate} today={today} />
       )}
-      {tab === "judge" && <JudgeView view={view} />}
+      {tab === "judge" && <JudgeView view={view} today={today} />}
     </>
   );
 }
@@ -182,7 +197,12 @@ function CohortCard({ card }: { card: CohortCardVM }) {
         </div>
         <div>
           <dt>Last</dt>
-          <dd>{card.lastPrice == null ? "—" : card.lastPrice.toFixed(2)}</dd>
+          <dd>
+            {card.lastPrice == null ? "—" : card.lastPrice.toFixed(2)}
+            {card.lastPrice != null && card.lastPriceOn != null && (
+              <span className="ft-asof"> {card.lastPriceOn}</span>
+            )}
+          </dd>
         </div>
         <div>
           <dt>Signal</dt>
@@ -219,13 +239,27 @@ function CohortCard({ card }: { card: CohortCardVM }) {
 
 // ── Scoreboard ──────────────────────────────────────────────────────────────
 
-function ScoreboardView({ rows, minN }: { rows: ScoreboardRowVM[]; minN: number }) {
+function ScoreboardView({
+  rows,
+  minN,
+  today,
+}: {
+  rows: ScoreboardRowVM[];
+  minN: number;
+  today: string | null;
+}) {
   return (
     <div className="ft-scoreboard">
       <p className="ft-scoreboard-lead">
         Outcome accuracy by horizon. <code>n</code> is resolved picks (hits + misses;
         flats and voids counted separately). A rate under <code>n={minN}</code> is not
         published.
+      </p>
+      <p className="ft-scoreboard-method">
+        Method: a call is a hit when the directional move exceeds the horizon&apos;s
+        dead band ({HORIZONS.map((h) => `${HORIZON_LABEL[h]} ±${DEAD_BAND_PCT[h]}%`).join(", ")});
+        inside the band it is flat. A pick with missing or impossible prices is
+        void: excluded from the rate, never scored as a hit or a miss.
       </p>
 
       {/* Table on wide screens, stacked cards on narrow */}
@@ -236,6 +270,7 @@ function ScoreboardView({ rows, minN }: { rows: ScoreboardRowVM[]; minN: number 
           <span role="columnheader">Hit</span>
           <span role="columnheader">Miss</span>
           <span role="columnheader">Flat</span>
+          <span role="columnheader">Void</span>
           <span role="columnheader">Hit-rate</span>
           <span role="columnheader">Mean ret</span>
         </div>
@@ -256,11 +291,21 @@ function ScoreboardView({ rows, minN }: { rows: ScoreboardRowVM[]; minN: number 
             <div className="ft-sb-row" role="row" key={r.horizon}>
               <span role="cell" data-label="Horizon" className="ft-sb-horizon">
                 {HORIZON_LABEL[r.horizon]}
+                {r.asOf != null && (
+                  <FreshnessBadge asOf={r.asOf} today={today} cadenceDays={FRESHNESS_CADENCE_DAYS} />
+                )}
               </span>
-              <span role="cell" data-label="n">{r.n}</span>
-              <span role="cell" data-label="Hit" className="ft-sb-hit">{r.hits}</span>
-              <span role="cell" data-label="Miss" className="ft-sb-miss">{r.misses}</span>
-              <span role="cell" data-label="Flat">{r.flats}</span>
+              <span role="cell" data-label="n">{r.notYetAvailable ? "\u2014" : r.n}</span>
+              <span role="cell" data-label="Hit" className="ft-sb-hit">
+                {r.notYetAvailable ? "\u2014" : r.hits}
+              </span>
+              <span role="cell" data-label="Miss" className="ft-sb-miss">
+                {r.notYetAvailable ? "\u2014" : r.misses}
+              </span>
+              <span role="cell" data-label="Flat">{r.notYetAvailable ? "\u2014" : r.flats}</span>
+              <span role="cell" data-label="Void" className="ft-sb-void">
+                {r.notYetAvailable ? "\u2014" : r.voids}
+              </span>
               <span role="cell" data-label="Hit-rate" className={`ft-sb-rate ${rateClass}`}>
                 {rate}
               </span>
@@ -273,13 +318,20 @@ function ScoreboardView({ rows, minN }: { rows: ScoreboardRowVM[]; minN: number 
           );
         })}
       </div>
+      {rows.some((r) => r.notYetAvailable) && (
+        <p className="ft-sb-note">
+          A row of — means there is no score data for that horizon: it may not
+          be due yet, or tracking may not have produced scores. A lone — in
+          Mean ret means no hits or misses to average yet.
+        </p>
+      )}
     </div>
   );
 }
 
 // ── Judge ───────────────────────────────────────────────────────────────────
 
-function JudgeView({ view }: { view: FollowedTickersViewVM }) {
+function JudgeView({ view, today }: { view: FollowedTickersViewVM; today: string | null }) {
   const j = view.judge;
   const q = view.quadrant;
 
@@ -298,6 +350,9 @@ function JudgeView({ view }: { view: FollowedTickersViewVM }) {
           </div>
           <p className="ft-judge-count">
             {j.verdictsGraded} verdict{j.verdictsGraded === 1 ? "" : "s"} graded
+            {j.asOf != null && (
+              <span> <FreshnessBadge asOf={j.asOf} today={today} cadenceDays={FRESHNESS_CADENCE_DAYS} /></span>
+            )}
           </p>
         </div>
       )}

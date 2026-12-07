@@ -33,16 +33,21 @@ function isBacktestBucket(value: unknown): value is BacktestBucket {
   const b = value as Record<string, unknown>;
   return (
     typeof b.key === "string" &&
-    typeof b.hits === "number" &&
-    typeof b.total === "number" &&
-    typeof b.hit_rate === "number"
+    typeof b.hits === "number" && Number.isInteger(b.hits) && b.hits >= 0 &&
+    typeof b.total === "number" && Number.isInteger(b.total) && b.total >= 0 &&
+    b.hits <= b.total &&
+    typeof b.hit_rate === "number" && Number.isFinite(b.hit_rate) &&
+    b.hit_rate >= 0 && b.hit_rate <= 1
   );
 }
 
 function isBacktestResult(value: unknown): value is BacktestResult {
   if (!value || typeof value !== "object") return false;
   const r = value as Record<string, unknown>;
-  return Array.isArray(r.by_category) && r.by_category.every(isBacktestBucket)
+  return typeof r.period === "string" && r.period.trim().length > 0
+    && typeof r.horizon_days === "number" && Number.isInteger(r.horizon_days) && r.horizon_days > 0
+    && typeof r.bars_scanned === "number" && Number.isInteger(r.bars_scanned) && r.bars_scanned >= 0
+    && Array.isArray(r.by_category) && r.by_category.every(isBacktestBucket)
     && Array.isArray(r.by_strength) && r.by_strength.every(isBacktestBucket);
 }
 
@@ -64,7 +69,7 @@ export async function fetchBacktest(symbol: string): Promise<BacktestResult | nu
     );
     if (!res.ok) return null;
     const data: unknown = await res.json();
-    if (!isBacktestResult(data)) return null;
+    if (!isBacktestResult(data) || data.symbol !== symbol) return null;
     return data;
   } catch {
     return null;

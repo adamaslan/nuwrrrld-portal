@@ -86,6 +86,12 @@ jobs:
             grep -E '^  (probe|cap|Selected)' "$RUNNER_TEMP/refresh.log" || echo "(no probe lines in the log)"
             echo '```'
             echo
+            echo "**License gate.** A model needs an allowed license tag (Apache-2.0, MIT, BSD, ISC, Unlicense, CC0) and a LICENSE file in its Hugging Face repo. Models below are **held out** of the chain until Adam decides:"
+            echo
+            echo '```'
+            grep -E '^  (held|license OK)' "$RUNNER_TEMP/refresh.log" || echo "(no license lines in the log)"
+            echo '```'
+            echo
             echo "Merge to redeploy. If this PR is empty/absent, the chain was already current."
           } > "$RUNNER_TEMP/pr-body.md"
 

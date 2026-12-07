@@ -1,19 +1,18 @@
 import type { CatalogEntry } from "@/lib/nulogdash-catalog";
 import { formatRunTimeET } from "@/lib/format-time";
 import type { PipelineRunRow } from "@/lib/pipeline-run-log-db";
-import { summarizeOutcomes } from "@/lib/pipeline-run-log-db";
 
 /** Run evidence line. A catalog entry with no `pipeline` writes no
  * pipeline_run_log row, so the honest answer is to say so rather than
  * imply a missing run. */
 function EvidenceLine({ entry, latestRun }: { entry: CatalogEntry; latestRun: PipelineRunRow | null }) {
   if (!entry.pipeline) {
-    return <span className="nld-card-sub">No run log row — check the GitHub Actions run history.</span>;
+    return <span className="nld-card-sub">No linked run log row. Check the owning platform execution history.</span>;
   }
   if (!latestRun) {
     return <span className="nld-card-sub">No run recorded in pipeline_run_log yet.</span>;
   }
-  const outcomes = summarizeOutcomes(latestRun.items);
+  const outcomes = latestRun.outcomes;
   return (
     <span className="nld-card-sub">
       Last recorded {formatRunTimeET(latestRun.runAt)} ·{" "}
@@ -36,6 +35,7 @@ export function ScheduledWorkCard({
     <article className="nld-card nld-work" aria-label={entry.label}>
       <strong>{entry.label}</strong>
       <span className="nld-card-sub">{entry.trigger}</span>
+      {entry.deployment === "unverified" && <span className="nld-card-sub">Source-configured only. Current deployment and schedule unverified.</span>}
       <EvidenceLine entry={entry} latestRun={latestRun} />
       <details className="nld-subfeatures">
         <summary>{entry.subFeatures.length} sub-features</summary>
