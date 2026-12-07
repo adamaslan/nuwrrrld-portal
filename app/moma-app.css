@@ -56,7 +56,6 @@ body .billing-card,
 body .hf-detail,
 body .hf-live-panel {
   border: 2px solid var(--app-ink);
-  background: #fff;
 }
 body .nwf-dash .tool { padding: clamp(18px, 2.5vw, 28px); gap: 14px; }
 body .nwf-dash .tool--link:hover { background: var(--app-panel); border-color: var(--app-ink); }
