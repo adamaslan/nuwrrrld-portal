@@ -187,7 +187,7 @@ function volumeFlow(s: SignalChartSample): SignalGroupChart {
   });
   const bull: number[] = [], bear: number[] = [];
   vols.forEach((v, i) => {
-    const a = avg[i - 1], f = cmf[i];
+    const a = avg[i], f = cmf[i];
     if (typeof a !== "number" || typeof f !== "number" || v < 1.5 * a) return;
     (f > 0 ? bull : bear).push(i);
   });
