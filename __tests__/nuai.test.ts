@@ -46,3 +46,20 @@ describe("reservationExceedsBudget", () => {
     expect(reservationExceedsBudget(secondTotal, budget)).toBe(true);
   });
 });
+
+import { buildDigestLine } from "@/lib/nuai";
+
+describe("buildDigestLine", () => {
+  it("lists every signal by direction so bearish ETFs past the first 8 are not dropped", () => {
+    const bull = Array.from({ length: 9 }, (_, i) => ({ ticker: `BULL${i}`, direction: "bullish", confidence: "high" }));
+    const bear = ["BOTZ", "ICLN", "ITB", "LIT", "REM", "SOCL", "SOXX", "URA", "XME", "KRE"].map(t => ({ ticker: t, direction: "bearish", confidence: "medium" }));
+    const line = buildDigestLine({ generatedAt: "2026-12-04T21:00:00Z", signals: [...bull, ...bear] });
+    expect(line).toContain("10 bearish");
+    for (const t of ["BOTZ", "XME", "KRE"]) expect(line).toContain(t);
+    expect(line).toContain("19 signals in total");
+  });
+  it("says so when there is no digest", () => {
+    expect(buildDigestLine(null)).toBe("No live signals digest is currently available.");
+    expect(buildDigestLine({ signals: [] })).toBe("No live signals digest is currently available.");
+  });
+});
