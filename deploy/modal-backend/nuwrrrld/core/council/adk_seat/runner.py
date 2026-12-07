@@ -60,7 +60,7 @@ def _parse(reply):
         return None
     if isinstance(conviction, bool) or not isinstance(conviction, (int, float)):
         return None
-    if not math.isfinite(conviction) or not 0.0 <= conviction <= 1.0:
+    if not 0.0 <= conviction <= 1.0 or not math.isfinite(conviction):
         return None
     return {"stance": stance, "conviction": float(conviction)}
 

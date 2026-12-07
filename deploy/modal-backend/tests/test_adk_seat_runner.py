@@ -207,3 +207,10 @@ def test_deeply_nested_reply_is_malformed_not_a_crash():
     out, t = run([Reply(200, "[" * 100000), GOOD], state=state)
     assert out["stance"] == "long" and t.calls == 2
 
+
+
+def test_oversized_integer_conviction_is_rejected_then_retried():
+    oversized = '{"stance":"long","conviction":' + '1' + '0' * 400 + '}'
+    out, transport = run([Reply(200, oversized), GOOD])
+    assert out == {"stance": "long", "conviction": 0.6}
+    assert transport.calls == 2
