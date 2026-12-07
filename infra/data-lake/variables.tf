@@ -92,3 +92,9 @@ variable "create_user_ideas" {
   type        = bool
   default     = false
 }
+
+variable "create_budget" {
+  description = "Budget alert switch. Off until the project's current spend is measured, because the threshold must be that spend plus the alert amount (plan Phase 0.5)."
+  type        = bool
+  default     = true
+}

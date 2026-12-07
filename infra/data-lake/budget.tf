@@ -1,6 +1,7 @@
 data "google_project" "this" {}
 
 resource "google_billing_budget" "free_tier_guard" {
+  count           = var.create_budget ? 1 : 0
   billing_account = var.billing_account
   display_name    = "nuwrrrld free-tier guard"
 
