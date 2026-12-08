@@ -67,7 +67,7 @@ jobs:
       - name: Export (read-only Neon, Parquet to OUT_DIR)
         if: ${{ !inputs.smoke }}
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.LAKE_EXPORT_DATABASE_URL }}   # read-only role lake_export_ro
           OUT_DIR: out
         run: |
           if [ "${{ inputs.backfill }}" = "true" ]; then

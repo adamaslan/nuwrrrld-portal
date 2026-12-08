@@ -6,12 +6,9 @@ terraform {
       version = "~> 6.0"
     }
   }
-  # Phase 1 starts with local state. Step 1.8 moves it to GCS by replacing
-  # this comment with:
-  #   backend "gcs" {
-  #     bucket = "<project>-tfstate"
-  #     prefix = "data-lake"
-  #   }
+  # State lives in GCS. The bucket name comes from backend.hcl (gitignored; see
+  # backend.hcl.example), passed to: terraform init -backend-config=backend.hcl
+  backend "gcs" {}
 }
 
 provider "google" {

@@ -1,0 +1,6 @@
+# Copy to backend.hcl (gitignored) and fill in. Never commit the real file.
+# bucket: the project's state bucket, created with versioning and public access
+#         prevention enforced. The state holds project numbers and service
+#         account emails, so keep the bucket private.
+bucket = "<PROJECT_ID>-nwf-tfstate"
+prefix = "data-lake"
