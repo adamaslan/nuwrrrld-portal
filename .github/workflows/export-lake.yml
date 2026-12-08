@@ -1,0 +1,97 @@
+name: Export to lake
+
+# Draft (PR 4 of the data-lake plan). Merging this is a T6 change (CI/CD and a
+# secret read). It runs only from main. Smoke mode proves keyless auth and the
+# create-only upload; it exports nothing.
+
+on:
+  schedule:
+    - cron: "7 23 * * 1-5"   # after hydrate-universe (22:30 UTC); odd minute avoids top-of-hour delays
+  workflow_dispatch:
+    inputs:
+      backfill:
+        description: "Export all history instead of yesterday"
+        type: boolean
+        default: false
+      smoke:
+        description: "Only prove keyless auth: write one tmp/ object, export nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write              # required for keyless GCP auth
+
+concurrency:
+  group: export-lake
+  cancel-in-progress: false    # never cut an export in half
+
+jobs:
+  export:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_LAKE_WRITER }}
+
+      # Create-only upload. The JSON API media upload needs only
+      # storage.objects.create, which is exactly what the writer has.
+      - name: Smoke (create-only upload)
+        if: ${{ inputs.smoke }}
+        env:
+          LAKE_BUCKET: ${{ vars.GCS_LAKE_BUCKET }}
+        run: |
+          echo "smoke ${GITHUB_RUN_ID}" > smoke.txt
+          NAME=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "tmp/smoke-${GITHUB_RUN_ID}.txt")
+          curl -sf -X POST \
+            -H "Authorization: Bearer $(gcloud auth print-access-token)" \
+            -H "Content-Type: text/plain" \
+            --data-binary @smoke.txt \
+            "https://storage.googleapis.com/upload/storage/v1/b/${LAKE_BUCKET}/o?uploadType=media&name=${NAME}" \
+            -o /dev/null
+          echo "wrote tmp/smoke-${GITHUB_RUN_ID}.txt"
+
+      - uses: actions/setup-python@v5
+        if: ${{ !inputs.smoke }}
+        with:
+          python-version: "3.12"
+
+      - name: Install export deps
+        if: ${{ !inputs.smoke }}
+        run: pip install -r scripts/requirements-export.txt
+
+      - name: Export (read-only Neon, Parquet to OUT_DIR)
+        if: ${{ !inputs.smoke }}
+        env:
+          DATABASE_URL: ${{ secrets.LAKE_EXPORT_DATABASE_URL }}   # read-only role lake_export_ro
+          OUT_DIR: out
+        run: |
+          if [ "${{ inputs.backfill }}" = "true" ]; then
+            python scripts/export_lake.py --backfill
+          else
+            python scripts/export_lake.py
+          fi
+
+      # One create-only upload per manifest line. Object names are URL-encoded.
+      # A failed upload fails the job; nothing overwrites an existing object.
+      - name: Upload to lake (create-only)
+        if: ${{ !inputs.smoke }}
+        env:
+          LAKE_BUCKET: ${{ vars.GCS_LAKE_BUCKET }}
+        run: |
+          set -euo pipefail
+          TOKEN=$(gcloud auth print-access-token)
+          while IFS=$'\t' read -r LOCAL OBJ ROWS BYTES; do
+            [ -n "$LOCAL" ] || continue
+            NAME=$(python3 -c 'import sys,urllib.parse;print(urllib.parse.quote(sys.argv[1],safe=""))' "$OBJ")
+            curl -sf -X POST -H "Authorization: Bearer $TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$LOCAL" \
+              "https://storage.googleapis.com/upload/storage/v1/b/${LAKE_BUCKET}/o?uploadType=media&name=${NAME}" \
+              -o /dev/null
+            echo "uploaded $OBJ rows=$ROWS bytes=$BYTES"
+          done < out/manifest.tsv
