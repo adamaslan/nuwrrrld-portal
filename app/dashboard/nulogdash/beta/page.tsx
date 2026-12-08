@@ -6,6 +6,9 @@ import { isNulogdashAdmin, canPerformAdminAction } from "@/lib/nulogdash";
 import { listBetaGrants, listPendingBetaEmails } from "@/lib/beta-grant-list";
 import { NulogdashTabs, MfaNotice } from "../ReportComponents";
 import { GrantForm, RevokeButton, RevokePendingButton } from "./_components/BetaControls";
+import { RequestDecisionButtons } from "./_components/BetaRequestControls";
+import { listRequests } from "@/lib/beta-program-db";
+import { parseBetaProgramConfig } from "@/lib/beta-program";
 import "../nulogdash.css";
 
 export const metadata: Metadata = {
@@ -23,7 +26,12 @@ export default async function BetaTestersPage() {
   if (!isNulogdashAdmin(user)) notFound();
 
   const canMutate = canPerformAdminAction(user);
-  const [{ grants, truncated }, pending] = await Promise.all([listBetaGrants(), listPendingBetaEmails(userId)]);
+  const betaProgram = parseBetaProgramConfig(process.env);
+  const [{ grants, truncated }, pending, requests] = await Promise.all([
+    listBetaGrants(),
+    listPendingBetaEmails(userId),
+    listRequests(),
+  ]);
 
   return (
     <main className="nld-page">
@@ -90,6 +98,49 @@ export default async function BetaTestersPage() {
           The owner account in <code>lib/beta-testers.ts</code> is always Pro and isn&apos;t managed here.
         </p>
       </section>
+
+      <section>
+        <h2>Beta requests ({requests.pendingCount} pending)</h2>
+        <p className="nld-meta">
+          Requests from /beta while <code>NWF_BETA_REQUESTS=true</code> (currently{" "}
+          {betaProgram.requestsEnabled ? "on" : "off"}; unset the flag to close the form).
+          Approving grants beta Pro with no expiry. Members&apos; invite links (currently{" "}
+          {betaProgram.invitesEnabled ? "on" : "off"} via <code>NWF_BETA_INVITES</code>) skip this
+          queue and appear in the tester list above with an expiry two months out.
+        </p>
+        {!requests.available ? (
+          <p className="nld-empty">The beta_requests table is not readable from this deployment yet.</p>
+        ) : requests.rows.length === 0 ? (
+          <p className="nld-empty">No requests yet.</p>
+        ) : (
+          <div className="nld-table-wrap">
+            <table className="nld-table">
+              <thead>
+                <tr><th>Email</th><th>Requested</th><th>Status</th><th /></tr>
+              </thead>
+              <tbody>
+                {requests.rows.map((r) => (
+                  <tr key={r.clerkUserId} className={r.status === "pending" ? undefined : "nld-row--not_run"}>
+                    <td>{r.email}</td>
+                    <td>{r.requestedAt.slice(0, 10)}</td>
+                    <td>
+                      <span className={`nld-badge nld-badge--${r.status === "pending" ? "not_run" : r.status === "approved" ? "pass" : "fail"}`}>
+                        {r.status}
+                      </span>
+                    </td>
+                    <td>
+                      {r.status === "pending" && (
+                        <RequestDecisionButtons userId={r.clerkUserId} canMutate={canMutate} />
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </main>
   );
 }
+
