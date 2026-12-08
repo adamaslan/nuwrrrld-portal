@@ -144,23 +144,18 @@ describe("getRepoActions", () => {
     expect(JSON.stringify(res)).not.toContain("t0ken");
   });
 
-  it("passes a finite request deadline to GitHub", async () => {
-    const controller = new AbortController();
-    const deadline = controller.signal;
-    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline);
-    const signals: AbortSignal[] = [];
-    const fn: FetchLike = async (url, init) => {
-      if (init?.signal instanceof AbortSignal) signals.push(init.signal);
-      return ok(url.includes("/workflows?") ? WORKFLOWS : RUNS);
-    };
-    await getRepoActions("a", "b", fn);
+  it("aborts a stalled GitHub request when its deadline expires", async () => {
+    const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() => nativeTimeout(1));
+    const stalled: FetchLike = async (_url, init) => new Promise((_resolve, reject) => {
+      const signal = init?.signal;
+      if (!signal) return reject(new Error("request has no abort signal"));
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    const result = await getRepoActions("a", "b", stalled);
     expect(timeout).toHaveBeenCalledWith(REQUEST_TIMEOUT_MS);
     expect(REQUEST_TIMEOUT_MS).toBe(10_000);
-    expect(signals.length).toBeGreaterThan(0);
-    expect(signals.every((signal) => signal === deadline)).toBe(true);
-    expect(signals.every((signal) => !signal.aborted)).toBe(true);
-    controller.abort();
-    expect(signals.every((signal) => signal.aborted)).toBe(true);
+    expect(result).toMatchObject({ ok: false, reason: "network" });
   });
 
   it("asks Next to cache for 15 minutes so the page cannot burn the rate limit", async () => {
