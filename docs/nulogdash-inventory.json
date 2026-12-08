@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-09-14T14:20:40.921Z",
+  "generatedAt": "2026-10-11T22:13:23.627Z",
   "features": [
     {
       "slug": "watchlist-add",
@@ -491,6 +491,61 @@
       "writesData": false,
       "note": null,
       "excluded": null
+    },
+    {
+      "slug": "undocumented-get--api-paper-__DYNAMIC__-nav",
+      "label": "GET /api/paper/__DYNAMIC__/nav (undocumented)",
+      "method": "GET",
+      "path": "/api/paper/__DYNAMIC__/nav",
+      "auth": null,
+      "dependencies": [],
+      "tier": [],
+      "status": "not_run",
+      "reason": "not in inventory — add a FEATURE_META entry in scripts/nulogdash-inventory.mjs"
+    },
+    {
+      "slug": "undocumented-get--api-paper-__DYNAMIC__-orders",
+      "label": "GET /api/paper/__DYNAMIC__/orders (undocumented)",
+      "method": "GET",
+      "path": "/api/paper/__DYNAMIC__/orders",
+      "auth": null,
+      "dependencies": [],
+      "tier": [],
+      "status": "not_run",
+      "reason": "not in inventory — add a FEATURE_META entry in scripts/nulogdash-inventory.mjs"
+    },
+    {
+      "slug": "undocumented-get--api-paper-__DYNAMIC__",
+      "label": "GET /api/paper/__DYNAMIC__ (undocumented)",
+      "method": "GET",
+      "path": "/api/paper/__DYNAMIC__",
+      "auth": null,
+      "dependencies": [],
+      "tier": [],
+      "status": "not_run",
+      "reason": "not in inventory — add a FEATURE_META entry in scripts/nulogdash-inventory.mjs"
+    },
+    {
+      "slug": "undocumented-get--api-paper-__DYNAMIC__-watchlist",
+      "label": "GET /api/paper/__DYNAMIC__/watchlist (undocumented)",
+      "method": "GET",
+      "path": "/api/paper/__DYNAMIC__/watchlist",
+      "auth": null,
+      "dependencies": [],
+      "tier": [],
+      "status": "not_run",
+      "reason": "not in inventory — add a FEATURE_META entry in scripts/nulogdash-inventory.mjs"
+    },
+    {
+      "slug": "undocumented-get--api-paper-accounts",
+      "label": "GET /api/paper/accounts (undocumented)",
+      "method": "GET",
+      "path": "/api/paper/accounts",
+      "auth": null,
+      "dependencies": [],
+      "tier": [],
+      "status": "not_run",
+      "reason": "not in inventory — add a FEATURE_META entry in scripts/nulogdash-inventory.mjs"
     },
     {
       "slug": "undocumented-post--api-pipeline-paper-portfolios",
@@ -1042,6 +1097,11 @@
     }
   ],
   "driftWarnings": [
+    "GET /api/paper/__DYNAMIC__/nav (app/api/paper/[account]/nav/route.ts) has no FEATURE_META entry",
+    "GET /api/paper/__DYNAMIC__/orders (app/api/paper/[account]/orders/route.ts) has no FEATURE_META entry",
+    "GET /api/paper/__DYNAMIC__ (app/api/paper/[account]/route.ts) has no FEATURE_META entry",
+    "GET /api/paper/__DYNAMIC__/watchlist (app/api/paper/[account]/watchlist/route.ts) has no FEATURE_META entry",
+    "GET /api/paper/accounts (app/api/paper/accounts/route.ts) has no FEATURE_META entry",
     "POST /api/pipeline/paper-portfolios (app/api/pipeline/paper-portfolios/route.ts) has no FEATURE_META entry"
   ]
 }
