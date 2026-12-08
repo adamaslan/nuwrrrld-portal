@@ -57,3 +57,43 @@ export function reservationExceedsBudget(
 ): boolean {
   return totalAfterReservation !== null && totalAfterReservation > budget;
 }
+
+/**
+ * Summarise the WHOLE signals digest for Nu AI's system prompt, grouped by
+ * direction with counts. The route used to pass only the first 8 signals, so a
+ * digest listing 10+ bearish ETFs could be summarised as "no bearish signals"
+ * when the first 8 happened to be bullish (Sunny's Dec 5 review).
+ */
+const TICKER_RE = /^[A-Z0-9.\-]{1,10}$/;
+const KNOWN_DIRECTIONS = new Set(["bullish", "bearish", "neutral"]);
+function sanitizeConfidence(c: string | number): string {
+  if (typeof c === "number") return Number.isFinite(c) ? String(c) : "?";
+  const t = String(c ?? "").trim();
+  return /^[A-Za-z0-9.%\- ]{1,12}$/.test(t) ? t : "?";
+}
+
+export function buildDigestLine(
+  digest: { generatedAt?: string; signals?: ReadonlyArray<{ ticker: string; direction: string; confidence: string | number }> } | null | undefined,
+): string {
+  const signals = digest && Array.isArray(digest.signals) ? digest.signals : [];
+  if (signals.length === 0) return "No live signals digest is currently available.";
+  const groups = new Map<string, string[]>();
+  let shown = 0;
+  for (const s of signals) {
+    // Digest fields land in the system prompt: accept only the expected shape.
+    const ticker = String(s?.ticker ?? "");
+    if (!TICKER_RE.test(ticker)) continue;
+    const direction = KNOWN_DIRECTIONS.has(String(s.direction)) ? String(s.direction) : "other";
+    const confidence = sanitizeConfidence(s.confidence);
+    const list = groups.get(direction) ?? [];
+    list.push(`${ticker} (${confidence})`);
+    groups.set(direction, list);
+    shown++;
+  }
+  if (shown === 0) return "No live signals digest is currently available.";
+  const order = ["bullish", "bearish", "neutral"];
+  const keys = [...order.filter(k => groups.has(k)), ...[...groups.keys()].filter(k => !order.includes(k))];
+  const parts = keys.map(k => `${groups.get(k)!.length} ${k}: ${groups.get(k)!.join(", ")}`);
+  const when = typeof digest?.generatedAt === "string" && digest.generatedAt ? ` (generated ${digest.generatedAt.replace(/[\r\n]+/g, " ").slice(0, 40)})` : "";
+  return `Latest signals digest${when}, ${shown} signals in total; this is the complete list, not a sample. ${parts.join("; ")}.`;
+}
