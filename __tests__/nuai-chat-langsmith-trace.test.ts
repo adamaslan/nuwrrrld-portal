@@ -86,7 +86,8 @@ describe("AI chat paths with opt-in LangSmith tracing and intercepted transport"
     const { res, fetch } = await callNuai();
     expect(res.status).toBe(200);
     expect(fetch).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(sent.some(r => r.name === "council.run_seat")).toBe(true));
+    await vi.waitFor(() => expect(sent.some(r => r.name === "nuai.chat")).toBe(true));
+    expect(sent.some(r => r.name === "council.run_seat")).toBe(false);
     expect(JSON.stringify(sent)).toContain("nuai-chat");
     const payload = JSON.stringify(sent);
     for (const s of ["SYNTHETIC_PRIVATE_PROMPT", "SYNTHETIC_PRIVATE_ANSWER", "synthetic-provider-key", "synthetic-user"])

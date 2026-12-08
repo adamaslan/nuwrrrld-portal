@@ -177,6 +177,7 @@ export async function POST(req: NextRequest) {
         "NuWrrrld Financial Nu AI",
         controller.signal,
       ),
+      "nuai.chat",
     );
 
     // Model selection has its own budget; give the stream a fresh one.

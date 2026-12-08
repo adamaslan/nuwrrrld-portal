@@ -256,6 +256,7 @@ export async function traceCouncilAttempt<T extends AttemptResult>(
 export async function traceCouncilRun<T>(
   seat: string,
   operation: () => Promise<T>,
+  runName = "council.run_seat",
 ): Promise<T> {
   const client = langSmithClient();
   if (!client) return operation();
@@ -278,7 +279,7 @@ export async function traceCouncilRun<T>(
       }
     },
     {
-      name: "council.run_seat",
+      name: runName,
       run_type: "chain",
       project_name: "nuwrrrld-council-attempts",
       client,
