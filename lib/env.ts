@@ -46,6 +46,17 @@ const envSchema = z.object({
   // deploy without this var being set anywhere. Set it only to add testers
   // without a code change.
   BETA_TESTER_EMAILS: z.string().optional(),
+  // Open beta program (/beta). NWF_BETA_REQUESTS / NWF_BETA_INVITES must be
+  // exactly "true" to accept page requests / invite joins; anything else
+  // closes that path. The pending cap bounds waiting page requests (default
+  // 500 when unset or invalid).
+  NWF_BETA_REQUESTS: z.string().optional(),
+  NWF_BETA_REQUESTS_PENDING_CAP: z.string().optional(),
+  NWF_BETA_INVITES: z.string().optional(),
+  // Beta admin notification (new request, invite used). BOTH addresses (plus
+  // RESEND_API_KEY) are required before any email can send; unset = inert.
+  BETA_REQUEST_NOTIFY_TO: z.string().optional(),
+  BETA_REQUEST_NOTIFY_FROM: z.string().optional(),
   // Production Neon branch host. When set, lib/pipeline-db-guard.ts and
   // scripts/local-trigger.mjs refuse a live (--no-dry-run / dashboard) pipeline
   // run whose DATABASE_URL resolves to this host. Unset ⇒ guard inert.
@@ -74,3 +85,4 @@ export const env = new Proxy({} as z.infer<typeof envSchema>, {
     return parseEnv()[key as keyof z.infer<typeof envSchema>];
   },
 });
+

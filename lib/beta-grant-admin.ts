@@ -28,7 +28,8 @@ export interface BetaGrant {
   tier: 'pro';
   grantedAt: string;
   expiresAt: string | null;
-  grantedBy: 'admin';
+  /** 'admin' from the panel (incl. approved /beta requests); 'invite' from an invite-link join. */
+  grantedBy: 'admin' | 'invite';
   /** Always present: `null` makes Clerk delete a note left by an earlier grant. */
   note: string | null;
 }
@@ -114,3 +115,4 @@ export function summarizeBetaGrant(
     note: typeof note === 'string' && note ? note : null,
   };
 }
+
