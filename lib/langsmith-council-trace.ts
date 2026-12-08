@@ -16,6 +16,90 @@ type AttemptResult = {
 
 let cachedClient: Client | null | undefined;
 
+// --- Trace guardrails -------------------------------------------------------
+// Best-effort, per-instance controls so tracing stays well under LangSmith's
+// free-plan 5,000 base traces/month. The account has no card on file, so
+// LangSmith itself hard-stops at the cap; these guards keep the app far below
+// it and stop a dead endpoint from adding latency to user requests.
+// Serverless instances count independently, so the budget bounds each
+// instance, not the fleet; the account-side cap remains the backstop.
+
+const DEFAULT_MAX_RUNS_PER_DAY = 150; // ~4.5k runs/month per instance
+const TRACE_FAILURE_THRESHOLD = 3;
+const TRACE_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
+
+let budgetDay = dayKeyUtc();
+let runsPostedToday = 0;
+let consecutivePostFailures = 0;
+let circuitOpenUntil = 0;
+
+function dayKeyUtc(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function maxRunsPerDay(): number {
+  const raw = process.env.NWF_LANGSMITH_MAX_RUNS_PER_DAY?.trim();
+  if (!raw) return DEFAULT_MAX_RUNS_PER_DAY;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : DEFAULT_MAX_RUNS_PER_DAY;
+}
+
+/** True when the daily run budget is exhausted or the failure circuit is open. */
+function traceGuardBlocks(): boolean {
+  if (Date.now() < circuitOpenUntil) return true;
+  const cap = maxRunsPerDay();
+  if (cap === 0) return true;
+  const today = dayKeyUtc();
+  if (today !== budgetDay) {
+    budgetDay = today;
+    runsPostedToday = 0;
+  }
+  return runsPostedToday >= cap;
+}
+
+function recordPostSuccess(countsTowardBudget: boolean): void {
+  consecutivePostFailures = 0;
+  if (countsTowardBudget) runsPostedToday += 1;
+}
+
+function recordPostFailure(): void {
+  consecutivePostFailures += 1;
+  if (consecutivePostFailures >= TRACE_FAILURE_THRESHOLD) {
+    circuitOpenUntil = Date.now() + TRACE_FAILURE_COOLDOWN_MS;
+    consecutivePostFailures = 0;
+  }
+}
+
+type RunPost = (...args: never[]) => Promise<unknown>;
+
+/**
+ * Count createRun posts against the daily budget and trip a circuit after
+ * repeated post failures. Run creation counts once per run; updates do not.
+ */
+function guardClientPosts(client: Client): Client {
+  const wrap =
+    (fn: RunPost, countsTowardBudget: boolean): RunPost =>
+    async (...args: never[]) => {
+      try {
+        const result = await fn(...args);
+        recordPostSuccess(countsTowardBudget);
+        return result;
+      } catch (error) {
+        recordPostFailure();
+        throw error;
+      }
+    };
+  client.createRun = wrap(
+    client.createRun.bind(client) as RunPost,
+    true,
+  ) as unknown as Client["createRun"];
+  client.updateRun = wrap(
+    client.updateRun.bind(client) as RunPost,
+    false,
+  ) as unknown as Client["updateRun"];
+  return client;
+}
+
 function langSmithClient(): Client | null {
   if (cachedClient !== undefined) return cachedClient;
 
@@ -31,7 +115,7 @@ function langSmithClient(): Client | null {
   }
 
   try {
-    cachedClient = new Client({
+    cachedClient = guardClientPosts(new Client({
       apiKey,
       apiUrl,
       // Payload allowlists below are defense in depth. Never persist prompts,
@@ -44,7 +128,7 @@ function langSmithClient(): Client | null {
       anonymizer: () => ({ error: "[redacted]" }),
       omitTracedRuntimeInfo: true,
       blockOnRootRunFinalization: false,
-    });
+    }));
   } catch {
     cachedClient = null;
   }
@@ -124,6 +208,7 @@ export async function traceCouncilAttempt<T extends AttemptResult>(
 ): Promise<T> {
   const client = langSmithClient();
   if (!client) return operation();
+  if (traceGuardBlocks()) return operation();
 
   const state: { complete: boolean; failed: boolean; result?: T; error?: unknown } = {
     complete: false,
@@ -174,6 +259,7 @@ export async function traceCouncilRun<T>(
 ): Promise<T> {
   const client = langSmithClient();
   if (!client) return operation();
+  if (traceGuardBlocks()) return operation();
 
   const state: { complete: boolean; failed: boolean; result?: T; error?: unknown } = {
     complete: false,
