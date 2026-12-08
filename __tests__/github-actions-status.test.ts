@@ -145,7 +145,8 @@ describe("getRepoActions", () => {
   });
 
   it("passes a finite request deadline to GitHub", async () => {
-    const deadline = new AbortController().signal;
+    const controller = new AbortController();
+    const deadline = controller.signal;
     const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline);
     const signals: AbortSignal[] = [];
     const fn: FetchLike = async (url, init) => {
@@ -157,6 +158,9 @@ describe("getRepoActions", () => {
     expect(REQUEST_TIMEOUT_MS).toBe(10_000);
     expect(signals.length).toBeGreaterThan(0);
     expect(signals.every((signal) => signal === deadline)).toBe(true);
+    expect(signals.every((signal) => !signal.aborted)).toBe(true);
+    controller.abort();
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
   });
 
   it("asks Next to cache for 15 minutes so the page cannot burn the rate limit", async () => {
