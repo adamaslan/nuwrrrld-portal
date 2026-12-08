@@ -3,6 +3,7 @@ import {
   describeFailure,
   describeRun,
   getRepoActions,
+  REQUEST_TIMEOUT_MS,
   type FetchLike,
   type LiveRun,
 } from "@/lib/github-actions-status";
@@ -45,7 +46,10 @@ function router(extra: Record<string, unknown> = {}): { fn: FetchLike; calls: st
   return { fn, calls };
 }
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe("getRepoActions", () => {
   it("returns the newest run per workflow path, not an older one", async () => {
@@ -116,6 +120,12 @@ describe("getRepoActions", () => {
     };
     const res = await getRepoActions("adamaslan", "gcp3", fn);
     expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.workflows.find((w) => w.path.endsWith("weekly.yml"))).toMatchObject({
+        latest: null,
+        latestError: "network",
+      });
+    }
   });
 
   it("sends the optional token only as an Authorization header, and none when unset", async () => {
@@ -124,6 +134,7 @@ describe("getRepoActions", () => {
       seen.push((init?.headers ?? {}) as Record<string, string>);
       return ok(url.includes("/workflows?") ? WORKFLOWS : { workflow_runs: [] });
     };
+    vi.stubEnv("GITHUB_ACTIONS_READ_TOKEN", "");
     await getRepoActions("a", "b", fn);
     expect(seen.every((h) => !("Authorization" in h))).toBe(true);
     vi.stubEnv("GITHUB_ACTIONS_READ_TOKEN", "t0ken");
@@ -131,6 +142,21 @@ describe("getRepoActions", () => {
     const res = await getRepoActions("a", "b", fn);
     expect(seen.every((h) => h.Authorization === "Bearer t0ken")).toBe(true);
     expect(JSON.stringify(res)).not.toContain("t0ken");
+  });
+
+  it("passes a finite request deadline to GitHub", async () => {
+    const deadline = new AbortController().signal;
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline);
+    const signals: AbortSignal[] = [];
+    const fn: FetchLike = async (url, init) => {
+      if (init?.signal instanceof AbortSignal) signals.push(init.signal);
+      return ok(url.includes("/workflows?") ? WORKFLOWS : RUNS);
+    };
+    await getRepoActions("a", "b", fn);
+    expect(timeout).toHaveBeenCalledWith(REQUEST_TIMEOUT_MS);
+    expect(REQUEST_TIMEOUT_MS).toBe(10_000);
+    expect(signals.length).toBeGreaterThan(0);
+    expect(signals.every((signal) => signal === deadline)).toBe(true);
   });
 
   it("asks Next to cache for 15 minutes so the page cannot burn the rate limit", async () => {

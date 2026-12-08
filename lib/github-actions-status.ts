@@ -40,6 +40,8 @@ export interface LiveWorkflow {
   enabled: boolean;
   /** Latest run, or null when GitHub returned none. */
   latest: LiveRun | null;
+  /** Why a targeted latest-run lookup failed, when the repo-wide list lacked it. */
+  latestError?: RepoActionsFailure;
 }
 
 export type RepoActionsFailure = "rate_limited" | "http_error" | "network" | "bad_payload";
@@ -54,6 +56,7 @@ export type FetchLike = (
 ) => Promise<Pick<Response, "ok" | "status" | "headers" | "json">>;
 
 export const REVALIDATE_SECONDS = 900;
+export const REQUEST_TIMEOUT_MS = 10_000;
 /** The repo-wide list is one call and covers busy workflows; anything it
  * misses is looked up individually, capped so a page load stays cheap. */
 const REPO_RUNS_PAGE = 100;
@@ -106,7 +109,11 @@ class ApiFailure extends Error {
 async function getJson(fetchFn: FetchLike, url: string): Promise<unknown> {
   let res;
   try {
-    res = await fetchFn(url, { headers: headers(), next: { revalidate: REVALIDATE_SECONDS } });
+    res = await fetchFn(url, {
+      headers: headers(),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      next: { revalidate: REVALIDATE_SECONDS },
+    });
   } catch (err) {
     throw new ApiFailure("network", err instanceof Error ? err.message : "fetch failed");
   }
@@ -147,6 +154,7 @@ export async function getRepoActions(
 
     // Runs come newest first, so the first run seen per path is the latest.
     const latestByPath = new Map<string, LiveRun>();
+    const latestErrorByPath = new Map<string, RepoActionsFailure>();
     for (const raw of runs) {
       if (typeof raw.path !== "string") continue;
       // `path` on a run can carry "@refs/heads/main" for reusable workflows.
@@ -167,17 +175,28 @@ export async function getRepoActions(
     const missing = base_workflows.filter((w) => !latestByPath.has(w.path)).slice(0, MAX_PER_WORKFLOW_LOOKUPS);
     await Promise.all(
       missing.map(async (w) => {
-        if (typeof w.id !== "number") return;
+        if (typeof w.id !== "number") {
+          latestErrorByPath.set(w.path, "bad_payload");
+          return;
+        }
         try {
           const one = (await getJson(
             fetchFn,
             `${base}/workflows/${w.id}/runs?per_page=1&exclude_pull_requests=true`,
           )) as { workflow_runs?: RawRun[] };
-          const run = Array.isArray(one?.workflow_runs) && one.workflow_runs[0] ? toRun(one.workflow_runs[0]) : null;
-          if (run) latestByPath.set(w.path, run);
-        } catch {
-          // A single lookup failing leaves that workflow at "no run found";
-          // the repo-level result is still valid, so do not fail the repo.
+          if (!Array.isArray(one?.workflow_runs)) {
+            throw new ApiFailure("bad_payload", "no workflow_runs array");
+          }
+          const first = one.workflow_runs[0];
+          if (first) {
+            const run = toRun(first);
+            if (run) latestByPath.set(w.path, run);
+            else latestErrorByPath.set(w.path, "bad_payload");
+          }
+        } catch (err) {
+          // Preserve the repo-level result, but do not mislabel a failed
+          // targeted lookup as a successful "no run found" result.
+          latestErrorByPath.set(w.path, err instanceof ApiFailure ? err.reason : "network");
         }
       }),
     );
@@ -192,6 +211,7 @@ export async function getRepoActions(
         state: w.state,
         enabled: w.state === "active",
         latest: latestByPath.get(w.path) ?? null,
+        latestError: latestErrorByPath.get(w.path),
       })),
     };
   } catch (err) {

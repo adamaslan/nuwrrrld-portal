@@ -36,8 +36,9 @@ export function LiveWorkflowLine({
 export function LiveWorkflowState({ wf }: { wf: LiveWorkflow }) {
   const disabled = !wf.enabled;
   const run = wf.latest;
+  const failed = !run && wf.latestError;
   return (
-    <span className="nld-card-sub" data-live={disabled ? "disabled" : run ? "run" : "no-run"}>
+    <span className="nld-card-sub" data-live={disabled ? "disabled" : run ? "run" : failed ? "error" : "no-run"}>
       Live GitHub:{" "}
       {disabled && (
         <>
@@ -50,6 +51,8 @@ export function LiveWorkflowState({ wf }: { wf: LiveWorkflow }) {
           {formatRunTimeET(run.createdAt)} · {run.event.replace(/_/g, " ")} ·{" "}
           <a href={run.htmlUrl} rel="noreferrer">run</a>
         </>
+      ) : failed ? (
+        <>latest run unavailable. {describeFailure(failed)}</>
       ) : (
         "no run found."
       )}

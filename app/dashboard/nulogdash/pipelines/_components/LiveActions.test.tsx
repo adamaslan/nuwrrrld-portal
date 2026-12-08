@@ -37,6 +37,21 @@ describe("LiveWorkflowLine", () => {
     render(<LiveWorkflowLine result={okResult} path=".github/workflows/weekly.yml" />);
     expect(screen.getByText(/no run found/)).toBeInTheDocument();
   });
+  it("does not report no run when the targeted lookup failed", () => {
+    const result: RepoActionsResult = {
+      ...okResult,
+      workflows: okResult.ok
+        ? okResult.workflows.map((wf) =>
+            wf.path.endsWith("weekly.yml") ? { ...wf, latestError: "rate_limited" as const } : wf,
+          )
+        : [],
+    };
+    const { container } = render(<LiveWorkflowLine result={result} path=".github/workflows/weekly.yml" />);
+    expect(screen.getByText(/latest run unavailable/)).toBeInTheDocument();
+    expect(screen.getByText(/rate limit/i)).toBeInTheDocument();
+    expect(container.querySelector('[data-live="error"]')).not.toBeNull();
+    expect(screen.queryByText(/no run found/)).toBeNull();
+  });
   it("says so when the workflow is not in GitHub's list", () => {
     render(<LiveWorkflowLine result={okResult} path=".github/workflows/ghost.yml" />);
     expect(screen.getByText(/not in adamaslan\/gcp3's workflow list/)).toBeInTheDocument();
