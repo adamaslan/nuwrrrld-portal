@@ -1026,3 +1026,34 @@ CREATE TABLE IF NOT EXISTS confluence_news_weights (
   decided_by      text NOT NULL,                     -- 'evaluator' | admin user id
   created_at      timestamptz NOT NULL DEFAULT now()
 );
+
+
+-- ── Open beta program (docs/beta-email-enrollment.md): /beta page requests
+--    (admin-approved) and member invite links (skip approval, time-boxed
+--    grant). These tables are the audit trail and the pending/invite cap
+--    counts, never the gating read path — that stays on Clerk metadata. ─────
+
+CREATE TABLE IF NOT EXISTS beta_requests (
+  id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  clerk_user_id text        NOT NULL UNIQUE,          -- Clerk userId
+  email         text        NOT NULL,                 -- verified primary email at request time
+  status        text        NOT NULL DEFAULT 'pending', -- pending | approved | rejected
+  requested_at  timestamptz NOT NULL DEFAULT now(),
+  decided_at    timestamptz,
+  decided_by    text                                  -- admin Clerk userId
+);
+CREATE INDEX IF NOT EXISTS beta_requests_pending_idx ON beta_requests (requested_at) WHERE status = 'pending';
+
+CREATE TABLE IF NOT EXISTS beta_invites (
+  clerk_user_id text PRIMARY KEY,                   -- the member who owns the link
+  code          text NOT NULL UNIQUE,               -- random, URL-safe
+  created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS beta_invite_uses (
+  id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  inviter_id text NOT NULL,
+  invitee_id text NOT NULL UNIQUE,                  -- one invite use per account
+  used_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS beta_invite_uses_inviter_idx ON beta_invite_uses (inviter_id);
