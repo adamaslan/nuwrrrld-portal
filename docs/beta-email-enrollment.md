@@ -30,3 +30,25 @@ The existing configured MFA policy is unchanged. MFA is required only when `NULO
 Unit and component tests cover metadata merge shape, capacity, admin gating, normal signup link, verified-primary matching, unverified/secondary/different claimants, expiry, revocation, provider errors and partial registry reads. All server entitlement callers use the async registry-aware wrapper. The shared mobile subscription module is unchanged; billing views continue to show real Stripe state.
 
 A real signup/verification/grant/revoke test still requires an authorized test recipient and environment. Local tests and screenshots are not that proof. Independent exact-head review, required CI and source-bound deployed proof remain release gates. Nothing here authorizes issuing actual grants, sending messages or deploying to production.
+
+
+## Open beta program
+
+Added December 2026. Two self-serve ways into the beta, both off until their flag is set.
+
+### Page requests (`NWF_BETA_REQUESTS=true`)
+
+`/beta` lets anyone ask for access: ordinary Clerk sign-up (no invitation ticket), verified primary email, then "Request beta access". The request lands in `beta_requests` (schema in lib/db/schema.sql) and in nulogdash > Beta testers, where an admin approves (the same no-expiry Pro grant the panel issues, `grantedBy: "admin"`) or declines. Declined users cannot re-request; an admin can still add them by email. At most `NWF_BETA_REQUESTS_PENDING_CAP` (default 500, hard ceiling 10,000) requests can be pending at once.
+
+### Invite links (`NWF_BETA_INVITES=true`)
+
+Every active beta member can fetch an invite link (`/beta?invite=<code>`, code in `beta_invites`). A friend who joins through it skips approval and gets Pro for two months (`grantedBy: "invite"`, `expiresAt` two calendar months out, enforced by the existing `hasActiveBetaGrant` expiry path). Each member can hand out at most 10 invites, enforced atomically in `recordInviteUse`. A link dies when its owner leaves the beta, an account can use only one invite ever, and the inviter cannot use their own link. Invite uses are recorded in `beta_invite_uses`.
+
+### Shared boundaries
+
+- Kill switches: unset either flag and that path closes immediately; existing grants are untouched. Revoke stays in the panel and works on invite grants like any other.
+- Notification email (new request, invite used): inert unless `BETA_REQUEST_NOTIFY_TO` and `BETA_REQUEST_NOTIFY_FROM` are both set and `RESEND_API_KEY` exists. Nothing is sent otherwise, and a provider failure never fails or blocks a join.
+- Table failures fail closed on the visitor paths (an unreadable cap is not unlimited access; a failed audit write rolls the grant back) and open on the panel (an empty section, never a broken console).
+- All visitor actions require a verified primary email, are rate-limited per user and per instance, and are idempotent. Gating still reads `publicMetadata.beta` synchronously; these tables are never on the entitlement read path.
+
+Admin email-based grants (above) are unchanged and independent of both paths. A real request/approve and invite-join/expiry test on a deployed environment remains a release gate, as does turning either flag on in production.
