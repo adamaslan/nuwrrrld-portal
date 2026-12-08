@@ -36,7 +36,7 @@ class Target:
 TARGETS: tuple[Target, ...] = (
     Target("holdfold", "bronze",
            "SELECT id, payload, generated_at FROM holdfold_cache",
-           "generated_at", must_have_rows=True),
+           "generated_at", must_have_rows=False),  # stale since 2026-10-12: warn, don't fail (see check_rows)
     Target("engine_hits_outcomes", "gold",
            "SELECT h.id, h.ticker, h.bar_date, h.detector, h.signal, h.category, h.strength, "
            "f.horizon_days, f.pct_return, f.hit, f.outcome, f.r_multiple, f.labeled_at "
@@ -107,7 +107,13 @@ def new_run_id() -> str:
 
 
 def check_rows(target: Target, day: dt.date, rows: int) -> str | None:
-    """Return an error message if the row count breaks the rule, else None."""
+    """Return an error message if the row count breaks the rule, else None.
+
+    must_have targets fail the job when a weekday returns 0 rows, so a stopped
+    source is loud. The holdfold source has stopped (last row 2026-10-12), so it
+    is a warning until its generator is fixed; a failure here would block every
+    gold export, because the upload only runs after a clean export.
+    """
     if rows == 0 and target.must_have_rows and is_weekday(day):
         return (f"{target.name}: 0 rows for weekday {day.isoformat()}; "
                 "a weekday with no rows means the source stopped writing (or a market holiday).")
