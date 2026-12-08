@@ -2,7 +2,7 @@ import { auth, currentUser } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 import { hasEntitlement } from "@/lib/subscription";
 import { parseSubscriptionWithPendingBeta } from "@/lib/subscription-admin-server";
-import { isRefusedQuery, NU_AI_DISCLAIMER, NU_AI_DAILY_TOKEN_BUDGET } from "@/lib/nuai";
+import { isRefusedQuery, buildDigestLine, NU_AI_DISCLAIMER, NU_AI_DAILY_TOKEN_BUDGET } from "@/lib/nuai";
 import type { ChatRequest } from "@/lib/nuai";
 import { fetchWithModelFallbackChecked } from "@/lib/openrouter";
 import { traceCouncilRun } from "@/lib/langsmith-council-trace";
@@ -116,13 +116,7 @@ export async function POST(req: NextRequest) {
     ? `The user's watchlist: ${watchlist.map(w => w.ticker).join(", ")}.`
     : "The user has not added any tickers to their watchlist yet.";
 
-  const digestLine = digest && Array.isArray(digest.signals) && digest.signals.length > 0
-    ? `Latest signals digest (generated ${digest.generatedAt}): ` +
-      digest.signals
-        .slice(0, 8)
-        .map(s => `${s.ticker} ${s.direction} (${s.confidence} confidence)`)
-        .join("; ") + "."
-    : "No live signals digest is currently available.";
+  const digestLine = buildDigestLine(digest);
 
   // If the user's question names a ticker we actually track (watchlist or
   // digest), fetch that ticker's REAL DATA brief — same grounding pattern as
