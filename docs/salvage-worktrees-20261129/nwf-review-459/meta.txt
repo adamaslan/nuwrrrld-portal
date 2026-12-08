@@ -1,0 +1,7 @@
+path: nuwrrrld-portal/nwf-review-459
+branch: DETACHED
+head: 9264bde4792d7a71a430ec3ac45c85e116d606ea
+--- ls-remote --heads origin DETACHED ---
+
+--- git status --porcelain ---
+?? .claude/fresh-session-brief-20261127-pr459.md
