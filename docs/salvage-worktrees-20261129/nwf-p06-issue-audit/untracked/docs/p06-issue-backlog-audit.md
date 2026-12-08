@@ -1,3 +1,6 @@
+ARCHIVED: 2026-12-08
+REASON: Preserved from an idle worktree as a historical issue audit; consult the current issue tracker before reuse.
+
 # P06 — issue backlog audit (2026-10-21)
 
 **Scope:** TODO item P06 only: "Clear the issue backlog by evidence." Check the

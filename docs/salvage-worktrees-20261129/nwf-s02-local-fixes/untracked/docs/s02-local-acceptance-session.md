@@ -1,3 +1,6 @@
+ARCHIVED: 2026-12-08
+REASON: Preserved from an idle worktree as a historical acceptance report; consult current product docs before reuse.
+
 # S02 — Slot 2 local acceptance: session report
 
 **Worktree:** `/Users/adamaslan/orca/workspaces/nuwrrrld-portal/nwf-s02-local-fixes`

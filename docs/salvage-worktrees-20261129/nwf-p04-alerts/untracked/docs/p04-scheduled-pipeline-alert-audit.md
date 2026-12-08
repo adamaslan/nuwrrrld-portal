@@ -1,3 +1,6 @@
+ARCHIVED: 2026-12-08
+REASON: Preserved from an idle worktree as a historical alerting audit; consult current pipeline docs before reuse.
+
 # P04 — Scheduled pipeline alert audit
 
 - **Audit date:** 2026-10-21 (evidence taken 16:40–17:05 UTC)

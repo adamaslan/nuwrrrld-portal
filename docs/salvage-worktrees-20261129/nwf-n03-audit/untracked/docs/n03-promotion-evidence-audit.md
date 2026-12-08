@@ -1,3 +1,6 @@
+ARCHIVED: 2026-12-08
+REASON: Preserved from an idle worktree as a historical promotion audit; consult current promotion evidence before reuse.
+
 # N03 — NWF4 news-weight promotion: evidence audit
 
 **Audited:** 2026-10-21 · **Code state:** `origin/main` at `e2b7ba9` · **Mode:** read-only

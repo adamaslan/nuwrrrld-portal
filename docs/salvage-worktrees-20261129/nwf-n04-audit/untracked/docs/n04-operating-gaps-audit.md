@@ -1,3 +1,6 @@
+ARCHIVED: 2026-12-08
+REASON: Preserved from an idle worktree as a historical audit; consult current operating docs before reuse.
+
 # N04 — nwf4 operating-gaps audit
 
 **Written:** 2026-10-21 · **Branch:** `adamaslan/nwf-n04-audit` (worktree, based on `origin/main` `e2b7ba9`)

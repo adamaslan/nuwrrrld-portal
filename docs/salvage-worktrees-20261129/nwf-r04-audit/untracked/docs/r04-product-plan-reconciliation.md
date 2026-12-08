@@ -1,3 +1,6 @@
+ARCHIVED: 2026-12-08
+REASON: Preserved from an idle worktree as a historical plan audit; consult current product docs before reuse.
+
 # R04 — Product plan reconciliation
 
 **Prepared:** 2026-10-21 (America/New_York) · **Item:** R04 in
@@ -234,7 +237,7 @@ Expect an empty table.
 **Step 3 — D5 baseline (local backtest; writes only a local SQLite file).**
 
 ```bash
-cd ~/code/nuwrrrld-portal-paper-core-books && rm -f backups/paper-backtest-v4.sqlite && npx -y tsx --env-file=../nuwrrrld-portal/.env.local scripts/paper-backtest.ts --watchlists=backups/paper-local.sqlite --days=22 --out=backups/paper-backtest-v4.sqlite && sqlite3 -header -column backups/paper-backtest-v4.sqlite "SELECT account, sum(reason='stop') stops FROM orders GROUP BY account"
+cd ~/code/nuwrrrld-portal-paper-core-books && test ! -e backups/paper-backtest-v4.sqlite && npx -y tsx --env-file=../nuwrrrld-portal/.env.local scripts/paper-backtest.ts --watchlists=backups/paper-local.sqlite --days=22 --out=backups/paper-backtest-v4.sqlite && sqlite3 -header -column backups/paper-backtest-v4.sqlite "SELECT account, sum(reason='stop') stops FROM orders GROUP BY account"
 ```
 Expect RISK around 21 stops at 5%. Note that this worktree is at a **detached
 HEAD** (`69ffd69`). Confirm it still matches the v4 engine before you trust
