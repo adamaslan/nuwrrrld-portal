@@ -57,9 +57,14 @@ function traceGuardBlocks(): boolean {
   return runsPostedToday >= cap;
 }
 
-function recordPostSuccess(countsTowardBudget: boolean): void {
+function recordPostSuccess(isRunCreate: boolean): void {
+  // Only a successful run creation proves the endpoint is healthy. A run's
+  // finalize update can still succeed while creates keep failing (partial
+  // outage); letting it reset the counter would keep the circuit from ever
+  // tripping, since each failed create is followed by a successful update.
+  if (!isRunCreate) return;
   consecutivePostFailures = 0;
-  if (countsTowardBudget) runsPostedToday += 1;
+  runsPostedToday += 1;
 }
 
 function recordPostFailure(): void {
