@@ -262,7 +262,7 @@ def maintenance(run_key: str | None = None, force: bool = False):
     return _ep().maintenance_job("/cache", run_key, force)
 
 
-@app.function(image=py_image, secrets=JOB_SECRETS, schedule=modal.Period(minutes=15), timeout=300)
+@app.function(image=py_image, secrets=JOB_SECRETS, schedule=modal.Period(hours=1), timeout=300)
 def watchdog():
     _init_obs()
     return _ep().watchdog(lambda tripped: hot_cache.__setitem__("llm_breaker", tripped))
