@@ -22,15 +22,15 @@ def test_expected_day_uses_et_not_utc_at_midnight_utc():
 def test_partition_path_is_hive_layout_and_unique_per_run():
     t = next(x for x in el.TARGETS if x.name == "engine_structure")
     day = dt.date(2026, 12, 4)
-    a = el.partition_path(t, day, "aaaa1111")
-    b = el.partition_path(t, day, "bbbb2222")
+    a = el.daily_partition(t, day, "aaaa1111")
+    b = el.daily_partition(t, day, "bbbb2222")
     assert a == "gold/engine_structure/year=2026/month=12/2026-12-04-aaaa1111.parquet"
     assert a != b  # the writer cannot overwrite, so a rerun must get a new name
 
 
 def test_bronze_holdfold_has_no_year_month_partition():
     t = next(x for x in el.TARGETS if x.name == "holdfold")
-    assert el.partition_path(t, dt.date(2026, 12, 4), "cafe0001") == \
+    assert el.daily_partition(t, dt.date(2026, 12, 4), "cafe0001") == \
         "bronze/holdfold/2026-12-04-cafe0001.parquet"
 
 
@@ -84,5 +84,43 @@ def test_target_names_are_unique_and_match_terraform_gold_tables():
 
 def test_manifest_line_has_four_tab_separated_fields():
     t = next(x for x in el.TARGETS if x.name == "engine_structure")
-    line = el.manifest_line(t, dt.date(2026, 12, 4), "aaaa1111", Path("/o/x.parquet"), 10, 99)
+    line = el.manifest_line("gold/x/y.parquet", Path("/o/x.parquet"), 10, 99)
     assert line.count("\t") == 3
+
+
+def test_group_by_month_puts_each_row_under_its_own_month():
+    cols = ["id", "bar_date"]
+    rows = [(1, dt.date(2026, 10, 30)), (2, dt.date(2026, 11, 2)), (3, dt.date(2026, 10, 1))]
+    g = el.group_by_month(rows, cols, "bar_date")
+    assert sorted(g) == [(2026, 10), (2026, 11)]
+    assert [r[0] for r in g[(2026, 10)]] == [1, 3]  # no row dropped, none moved
+
+
+def test_timestamp_rows_group_by_their_own_date():
+    cols = ["generated_at"]
+    ts = dt.datetime(2026, 10, 12, 3, 12, tzinfo=dt.timezone.utc)
+    assert el.month_of(ts) == (2026, 10)
+
+
+def test_null_day_column_is_refused_not_dropped():
+    import pytest
+    with pytest.raises(ValueError):
+        el.month_of(None)
+
+
+def test_backfill_partition_label_matches_the_rows_it_holds():
+    t = next(x for x in el.TARGETS if x.name == "engine_structure")
+    path = el.partition_path(t, 2026, 10, "2026-10-backfill", "aaaa1111")
+    assert path == "gold/engine_structure/year=2026/month=10/2026-10-backfill-aaaa1111.parquet"
+
+
+def test_normalize_makes_uuid_decimal_and_jsonb_parquet_safe():
+    import decimal
+    import json
+    import uuid
+    u = uuid.UUID("5adb5163-dabc-4a2c-9e73-3fddb770419c")
+    assert el.normalize(u) == "5adb5163-dabc-4a2c-9e73-3fddb770419c"
+    assert el.normalize(decimal.Decimal("1.25")) == 1.25
+    assert json.loads(el.normalize({"b": 1, "a": [2]})) == {"a": [2], "b": 1}
+    assert el.normalize(None) is None
+    assert el.normalize(dt.date(2026, 12, 4)) == dt.date(2026, 12, 4)
