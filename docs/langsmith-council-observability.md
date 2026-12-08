@@ -39,6 +39,45 @@ configured the LangSmith endpoint and reviewed the applicable data-retention
 terms. No hosted or self-hosted trace ingestion was performed for this change.
 
 
+## Guardrails
+
+Two per-instance controls keep tracing inside the free plan and off the
+request path's critical list. They are best-effort: serverless instances count
+independently, so the account-side free-plan cap remains the enforcement of
+last resort.
+
+- **Daily run budget.** `NWF_LANGSMITH_MAX_RUNS_PER_DAY` caps runs created per
+  UTC day, default 150 (~4.5k/month per instance, under the free plan's 5,000
+  base traces/month). Set it to `0` to disable tracing without removing the
+  key or flag. When the budget is exhausted the model operation still runs
+  once, untraced; the budget resets at UTC midnight.
+- **Failure circuit breaker.** After 3 consecutive failed trace posts, tracing
+  pauses for 5 minutes, then retries. A dead endpoint or revoked key therefore
+  adds no latency to user requests beyond the first few failures. The model
+  operation is never repeated and never fails because of tracing.
+
+Cost math for the free plan: 5,000 base traces/month is ~166/day. The default
+budget of 150/day per instance stays under that with headroom. LangSmith
+rate-limits past the cap when no card is on file (HTTP 429), so even a
+misconfiguration cannot produce charges; tracing simply degrades until the
+month resets. Source: https://docs.langchain.com/langsmith/billing
+
+## Operations runbook
+
+- **Enable:** set `NWF_LANGSMITH_TRACING=true`, `LANGSMITH_API_KEY`,
+  `LANGSMITH_API_URL`. Runs appear in project `nuwrrrld-council-attempts`.
+- **Disable temporarily:** set `NWF_LANGSMITH_MAX_RUNS_PER_DAY=0`.
+- **Disable fully:** unset `NWF_LANGSMITH_TRACING`. No database or provider
+  behavior depends on LangSmith availability.
+- **Verify arrival:** the tracing key is write-only, so check the LangSmith UI
+  for new `council.run_seat` / `council.model_attempt` runs after enabling in
+  a preview or production environment.
+- **429s or missing traces near month-end:** the free-plan monthly cap was
+  reached; tracing resumes on the monthly reset. Lower the daily budget to
+  spread volume.
+- **Key rotation:** create a new write-scoped key, update `LANGSMITH_API_KEY`,
+  redeploy. The circuit breaker covers the gap.
+
 ## Offline verification boundary
 
 Enabled-tracing tests exercise the actual Council `runSeat` fallback with mocked

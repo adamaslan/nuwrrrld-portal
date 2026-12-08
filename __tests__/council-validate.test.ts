@@ -116,6 +116,14 @@ describe("numericCrossCheck", () => {
 });
 
 describe("tradeLogicSanity", () => {
+  it("flags an ordered plan whose stop is untradably far from entry", () => {
+    const flags = tradeLogicSanity(verdict({ execution: "entry 128 / stop 71 / target 134" }));
+    expect(flags).toHaveLength(1);
+    expect(flags[0].message).toContain("45% from entry");
+  });
+  it("accepts a stop at the distance limit", () => {
+    expect(tradeLogicSanity(verdict({ execution: "entry 100 / stop 60 / target 120" }))).toEqual([]);
+  });
   it("passes a correctly ordered long", () => {
     expect(tradeLogicSanity(verdict())).toEqual([]);
   });

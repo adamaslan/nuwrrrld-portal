@@ -2,9 +2,10 @@ import { auth, currentUser } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 import { hasEntitlement } from "@/lib/subscription";
 import { parseSubscriptionWithPendingBeta } from "@/lib/subscription-admin-server";
-import { isRefusedQuery, NU_AI_DISCLAIMER, NU_AI_DAILY_TOKEN_BUDGET } from "@/lib/nuai";
+import { isRefusedQuery, buildDigestLine, NU_AI_DISCLAIMER, NU_AI_DAILY_TOKEN_BUDGET } from "@/lib/nuai";
 import type { ChatRequest } from "@/lib/nuai";
 import { fetchWithModelFallbackChecked } from "@/lib/openrouter";
+import { traceCouncilRun } from "@/lib/langsmith-council-trace";
 import { getUsedTokensToday, addTokenUsage } from "@/lib/nuai-db";
 import { getWatchlist } from "@/lib/watchlist-store";
 import { getOrFetchDigest } from "@/lib/digest-cache";
@@ -115,13 +116,7 @@ export async function POST(req: NextRequest) {
     ? `The user's watchlist: ${watchlist.map(w => w.ticker).join(", ")}.`
     : "The user has not added any tickers to their watchlist yet.";
 
-  const digestLine = digest && Array.isArray(digest.signals) && digest.signals.length > 0
-    ? `Latest signals digest (generated ${digest.generatedAt}): ` +
-      digest.signals
-        .slice(0, 8)
-        .map(s => `${s.ticker} ${s.direction} (${s.confidence} confidence)`)
-        .join("; ") + "."
-    : "No live signals digest is currently available.";
+  const digestLine = buildDigestLine(digest);
 
   // If the user's question names a ticker we actually track (watchlist or
   // digest), fetch that ticker's REAL DATA brief — same grounding pattern as
@@ -157,21 +152,26 @@ export async function POST(req: NextRequest) {
   let timer = setTimeout(() => controller.abort(), 30_000);
 
   try {
-    const { response } = await fetchWithModelFallbackChecked(
-      apiKey,
-      {
-        max_tokens: 1024,
-        stream: true,
-        messages: [
-          { role: "system", content: systemPrompt },
-          ...messages.map(m => ({
-            role: m.role as "user" | "assistant",
-            content: m.content,
-          })),
-        ],
-      },
-      "NuWrrrld Financial Nu AI",
-      controller.signal,
+    // Opt-in (NWF_LANGSMITH_TRACING=true), content-free: the run records only
+    // the seat name "nuai-chat" plus timing, never prompts or answers.
+    const { response } = await traceCouncilRun("nuai-chat", () =>
+      fetchWithModelFallbackChecked(
+        apiKey,
+        {
+          max_tokens: 1024,
+          stream: true,
+          messages: [
+            { role: "system", content: systemPrompt },
+            ...messages.map(m => ({
+              role: m.role as "user" | "assistant",
+              content: m.content,
+            })),
+          ],
+        },
+        "NuWrrrld Financial Nu AI",
+        controller.signal,
+      ),
+      "nuai.chat",
     );
 
     // Model selection has its own budget; give the stream a fresh one.
