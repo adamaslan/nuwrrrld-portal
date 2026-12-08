@@ -1,0 +1,156 @@
+<title>Pipeline Health Report</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one summary strip, then a status table grouped by verdict, then root causes and next steps. */
+:root {
+  --bg: #f6f7f5; --surface: #ffffff; --fg: #1d2420; --muted: #5d675f; --line: #dde2dc;
+  --ok: #1f7a4d; --ok-bg: #e2f2e9;
+  --warn: #9a6200; --warn-bg: #fbefd2;
+  --bad: #b3261e; --bad-bg: #fbe3e0;
+  --info: #3b5b7a; --info-bg: #e3ecf4;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121715; --surface: #1a211e; --fg: #e6ebe7; --muted: #9aa69d; --line: #2c3631;
+  --ok: #6ccf9b; --ok-bg: #1b3a2b; --warn: #e8b550; --warn-bg: #3d3115;
+  --bad: #f2877f; --bad-bg: #432220; --info: #8db4d6; --info-bg: #22313f; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #121715; --surface: #1a211e; --fg: #e6ebe7; --muted: #9aa69d; --line: #2c3631;
+  --ok: #6ccf9b; --ok-bg: #1b3a2b; --warn: #e8b550; --warn-bg: #3d3115;
+  --bad: #f2877f; --bad-bg: #432220; --info: #8db4d6; --info-bg: #22313f; color-scheme: dark; }
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.55; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 2rem 1rem 3rem; display: flex; flex-direction: column; gap: 2rem; }
+h1 { font-size: 1.7rem; margin: 0; text-wrap: balance; font-weight: 600; }
+h2 { font-size: 1.1rem; margin: 0 0 .75rem; font-weight: 600; }
+p { margin: 0; max-width: 68ch; }
+.sub { color: var(--muted); margin-top: .35rem; }
+code, .mono { font-family: var(--mono); font-size: .85em; }
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: .75rem; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: .8rem 1rem; }
+.stat b { display: block; font-size: 1.8rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.stat span { color: var(--muted); font-size: .85rem; }
+.stat.ok b { color: var(--ok); } .stat.warn b { color: var(--warn); } .stat.bad b { color: var(--bad); } .stat.info b { color: var(--info); }
+.bar { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: .75rem; background: var(--line); }
+.bar i { display: block; } .bar .ok { background: var(--ok); } .bar .info { background: var(--info); } .bar .warn { background: var(--warn); } .bar .bad { background: var(--bad); }
+.tablebox { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; min-width: 640px; }
+th, td { text-align: left; padding: .6rem .8rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+.pill { display: inline-block; font-size: .75rem; font-weight: 600; padding: .1rem .55rem; border-radius: 999px; white-space: nowrap; }
+.pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.info { background: var(--info-bg); color: var(--info); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.bad { background: var(--bad-bg); color: var(--bad); }
+.dots { display: inline-flex; gap: 3px; }
+.dots i { width: 9px; height: 9px; border-radius: 2px; display: block; }
+.dots .g { background: var(--ok); } .dots .r { background: var(--bad); } .dots .n { background: var(--line); }
+.cause { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
+.cause + .cause { margin-top: .75rem; }
+.cause h3 { margin: 0; font-size: 1rem; font-weight: 600; display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.note { color: var(--muted); font-size: .85rem; }
+pre { margin: 0; padding: .7rem .8rem; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; overflow-x: auto; font-family: var(--mono); font-size: .8rem; }
+ol { margin: 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: .5rem; }
+td { min-width: 0; }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Pipeline health, 11 Oct 2026</h1>
+    <p class="sub">Built from the last five GitHub Actions runs of each workflow in <code>.github/workflows</code>, the failed-run logs, and a read-only query of <code>pipeline_run_log</code>. The pipelines page only shows runs that wrote a row to that table, so it understates what is working.</p>
+  </header>
+
+  <section>
+    <div class="strip">
+      <div class="stat ok"><b>8</b><span>healthy</span></div>
+      <div class="stat info"><b>3</b><span>failed earlier, last run passed</span></div>
+      <div class="stat warn"><b>2</b><span>green but degraded</span></div>
+      <div class="stat bad"><b>2</b><span>failing</span></div>
+    </div>
+    <div class="bar" role="img" aria-label="8 healthy, 3 recovered, 2 degraded, 2 failing, of 15 workflows">
+      <i class="ok" style="flex:8"></i><i class="info" style="flex:3"></i><i class="warn" style="flex:2"></i><i class="bad" style="flex:2"></i>
+    </div>
+    <p class="note" style="margin-top:.5rem">15 workflow files exist. The dashboard lists 17, including <code>engine-nightly</code>, which has no file in this checkout.</p>
+  </section>
+
+  <section>
+    <h2>Every workflow, newest run first</h2>
+    <div class="tablebox">
+      <table>
+        <thead><tr><th>Workflow</th><th>Verdict</th><th>Last 5 runs</th><th>What the logs show</th></tr></thead>
+        <tbody>
+          <tr><td><code>compile-grounding-pack</code></td><td><span class="pill bad">Failing</span></td>
+            <td><span class="dots" title="newest first"><i class="r"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></td>
+            <td>Scheduled runs on 9, 10 and 11 Oct all failed with <code>Cannot find package '@neondatabase/serverless'</code>. The workflow runs the script without installing dependencies. A manual run on 10 Oct later passed; I did not check why.</td></tr>
+          <tr><td><code>select-followed-tickers</code></td><td><span class="pill bad">Failing on schedule</span></td>
+            <td><span class="dots"><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i></span></td>
+            <td>The monthly cron failed on 1 Sep and 1 Oct. The three manual runs (4, 10, 11 Oct) passed, so the cohort selection works but the scheduled path does not. No cause read from the logs.</td></tr>
+          <tr><td><code>precompute-ai</code></td><td><span class="pill warn">Degraded</span></td>
+            <td><span class="dots"><i class="g"></i><i class="r"></i><i class="g"></i><i class="g"></i><i class="r"></i></span></td>
+            <td>Scheduled runs are green but incomplete. The 11 Oct run attempted 7 batches, generated 4 and stopped on budget. The manual run on 10 Oct sent the whole watchlist as one batch, got <code>failureMode: error</code> and generated 0.</td></tr>
+          <tr><td><code>judge-followed-tickers</code></td><td><span class="pill warn">Degraded</span></td>
+            <td><span class="dots"><i class="g"></i><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i></span></td>
+            <td>Green since 10 Oct, but every run reports <code>gold-agreement-below-80</code> and <code>published: false</code>. Agreement was 0.67, 0 and 0.5 on a gold set of only 3 items.</td></tr>
+          <tr><td><code>backup-to-sqlite</code></td><td><span class="pill info">Recovered</span></td>
+            <td><span class="dots"><i class="g"></i><i class="r"></i><i class="r"></i><i class="g"></i><i class="n"></i></span></td>
+            <td>Failed 9 and 10 Oct: live column <code>ticker_cards.is_final</code> was missing from <code>lib/db/schema.sqlite.sql</code>. The 11 Oct scheduled run passed.</td></tr>
+          <tr><td><code>model-usage-report</code></td><td><span class="pill info">Recovered</span></td>
+            <td><span class="dots"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></td>
+            <td>Three failed weekly runs, then passes on 5 and 10 Oct. Failure reason not read.</td></tr>
+          <tr><td><code>refresh-free-models</code></td><td><span class="pill info">Recovered</span></td>
+            <td><span class="dots"><i class="g"></i><i class="g"></i><i class="r"></i><i class="r"></i><i class="r"></i></span></td>
+            <td>Failed on 14, 21 and 28 Sep, passed 5 and 10 Oct. Failure reason not read.</td></tr>
+          <tr><td><code>afternoon-pipeline</code></td><td><span class="pill ok">Healthy</span></td>
+            <td><span class="dots"><i class="r"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></td>
+            <td>Four scheduled runs passed. The one failure is a manual run where the signals refresh returned an HTML page instead of JSON.</td></tr>
+          <tr><td><code>paper-portfolios</code></td><td><span class="pill ok">Healthy</span></td>
+            <td><span class="dots"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></td>
+            <td>All eight accounts report <code>ok</code> on every slot for 9 Oct.</td></tr>
+          <tr><td><code>track-followed-tickers</code></td><td><span class="pill ok">Healthy</span></td>
+            <td><span class="dots"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></td>
+            <td>Workflow passes. Inside it, the 20-ticker dry run had 12 of 20 council results degraded (see below).</td></tr>
+          <tr><td><code>hydrate-universe</code></td><td><span class="pill ok">Healthy</span></td>
+            <td><span class="dots"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></td><td>Nightly runs pass.</td></tr>
+          <tr><td><code>signal-freshness-check</code></td><td><span class="pill ok">Healthy</span></td>
+            <td><span class="dots"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></td><td>Weekday runs pass.</td></tr>
+          <tr><td><code>ci</code> · <code>e2e-resiliency</code> · <code>integration-tests</code></td><td><span class="pill ok">Healthy</span></td>
+            <td><span class="dots"><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i><i class="g"></i></span></td><td>Pull request and push runs all pass.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>What is behind the failures</h2>
+    <div class="cause">
+      <h3><span class="pill bad">1</span> One free model fails across the AI pipelines</h3>
+      <p>Every failed item in the precompute run and the followed-tickers dry run names <code>nvidia/nemotron-3-ultra-550b-a55b:free</code>. Other items came back <code>empty</code> with no model serving at all. The followed-tickers dry run shows <code>councilDegraded: 12</code> of 20, <code>missedObservations: 20</code> and <code>backtestAvailable: false</code>. The failure is on the model side. The workflow itself exits 0.</p>
+      <p class="note">I saw the model name on the failures. I did not test whether the fallback chain is skipping it.</p>
+    </div>
+    <div class="cause">
+      <h3><span class="pill bad">2</span> The grounding-pack workflow never installs packages</h3>
+      <p>A missing install step explains three days of red scheduled runs. This one is a code-side fix in the workflow file.</p>
+    </div>
+    <div class="cause">
+      <h3><span class="pill warn">3</span> Green does not mean it did the work</h3>
+      <p>Precompute and the judge both pass while generating or publishing only part of their output. The workflow status cannot show this. Only <code>pipeline_run_log</code> can.</p>
+    </div>
+    <div class="cause">
+      <h3><span class="pill info">4</span> The dashboard cannot see most workflows</h3>
+      <p>Only precompute-ai, followed-tickers, followed-tickers-judge and the news jobs write to <code>pipeline_run_log</code>. The other cards always read "No run log row", whatever happened.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Next steps, in order</h2>
+    <ol>
+      <li>Add the missing install step to <code>compile-grounding-pack.yml</code>. Confirm with:
+        <pre>gh workflow run compile-grounding-pack.yml &amp;&amp; sleep 90 &amp;&amp; gh run list --workflow=compile-grounding-pack.yml --limit 1</pre></li>
+      <li>Find out why the monthly <code>select-followed-tickers</code> cron fails when manual runs pass:
+        <pre>gh run list --workflow=select-followed-tickers.yml --event schedule --limit 2 --json databaseId -q '.[0].databaseId' | xargs -I{} gh run view {} --log-failed | tail -40</pre></li>
+      <li>Check why the free-model chain keeps serving the failing Nemotron model, and whether it should be dropped from the chain.</li>
+      <li>Grow the judge gold set past 3 items. At that size one disagreement swings agreement by 33 points, so the 80% gate cannot pass reliably.</li>
+      <li>Make the dashboard honest: show the latest GitHub run status for workflows with no log row instead of "No run log row".</li>
+    </ol>
+  </section>
+
+  <p class="note">Sources: <code>gh run list</code> and <code>gh run view --log-failed</code> for all 15 workflows, and a read-only query of <code>pipeline_run_log</code>. Nothing was written. Modal app health was not checked.</p>
+</div>

@@ -4,6 +4,15 @@
 `feat/local-signal-report`, against the live Neon database, against the GitHub
 Actions run history, and against Alpaca's published API limits.
 
+**Status update (2026-10-21):** The September outage/secrets findings below are
+historical and must not be used as current production state. The current
+consolidated queue reports 6 of 6 recent scheduled hydration runs failed and
+PR #301 is open; see [TODO.md](../TODO.md) and
+[`nwf-consolidated-todo-2026-10-20.md`](nwf-consolidated-todo-2026-10-20.md).
+The current database state was not rechecked for this update. Resolve P01,
+S04's one-live-host decision, and the migration gate before treating parity as
+complete.
+
 Files verified: `deploy/universe-hydration/modal_app.py`,
 `scripts/lib/hydrate-indicators.mjs`, `scripts/hydrate-local.mjs`,
 `scripts/seed-signals-universe.mjs`, `scripts/prune-universe.mjs`,

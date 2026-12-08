@@ -1,6 +1,6 @@
 # TODO — Demote "Market snapshot", promote confluence score + explanation
 
-**Status:** proposed, not started
+**Status:** dashboard index chips and top movers were archived from the blocking initial render on 2026-10-21 because their upstream requests had 8s/7s abort budgets. Static landing sample and stored public cards remain. The explicitly requested `/api/brief` consumer remains available.
 **Date:** 2026-09-02
 **Owner:** unassigned
 
@@ -18,8 +18,8 @@ dependency from the render path of pages whose value doesn't come from it.
 
 | Surface | File | What it does | Live dependency |
 |---|---|---|---|
-| Landing hero phone mockup | [app/page.tsx:198-234](../app/page.tsx#L198-L234) | Renders S&P/QQQ/DIA/IWM prices, or the literal `"Market snapshot loading…"` string when `indices.SPY` is absent | `GET {MCP}/market-overview`, 5s abort, 3600s revalidate |
-| Dashboard cockpit chips | [app/dashboard/page.tsx:28-35](../app/dashboard/page.tsx#L28-L35) | Index chips + market tone | same endpoint, 8s abort, 900s revalidate |
+| Landing hero phone mockup | [app/page.tsx](../app/page.tsx) | Static sample/mockup content; no market-overview request on the landing render path | none |
+| Dashboard cockpit chips | Archived 2026-10-21; see `file-archive/` | Index chips + market tone | formerly same endpoint, 8s abort, 900s revalidate |
 | Brief API | [app/api/brief/route.ts:39](../app/api/brief/route.ts#L39) | `/market-overview?sections=brief` | same endpoint |
 
 The confluence score itself is **not** part of `/market-overview`. It arrives on
@@ -28,7 +28,10 @@ the `/signals` payload as `confluence_score` per ticker and is consumed in
 [lib/shared/signal-policy.ts:53](../lib/shared/signal-policy.ts#L53). The two
 are already independent fetches — which is what makes this cheap to separate.
 
-## Why "Market snapshot loading…" is the wrong thing to fix
+## Historical defect: why "Market snapshot loading…" was the wrong thing to fix
+
+The landing page issue below is historical; PRs #269/#281 removed that live
+request from the public landing render path.
 
 The string is a *fallback*, not a loading state. It renders whenever
 `indices.SPY == null` — i.e. when the MCP call failed, timed out at 5s, or
@@ -93,18 +96,17 @@ audience this serves.
 **Effect:** the core feature becomes fast and always-available; the number and
 its explanation survive an MCP outage entirely.
 
-### Tier 3 — Retire `/market-overview` from the portal (only if Tier 1+2 land)
+### Tier 3 — Retire `/market-overview` from dashboard initial render
 
-- [ ] Audit whether the dashboard cockpit's index chips
-      ([app/dashboard/page.tsx:28](../app/dashboard/page.tsx#L28)) earn their
-      8-second worst-case blocking fetch for a signed-in user. If they're
-      context-setting garnish, move them behind a client component that
-      streams in after paint, or cut them.
+- [x] Archive the dashboard cockpit index chips and top movers from the
+      blocking render path. Their prior 8s/7s request budgets and implementation
+      are preserved in `file-archive/`. These budgets describe configured
+      worst cases, not measured field timings.
 - [ ] `app/api/brief/route.ts` is a separate consumer — decide independently;
       an explicitly-requested brief endpoint is a legitimate live call in a way
       a decorative hero panel is not.
 - [ ] If no consumer remains, delete the `MCP_URL` market-overview constant and
-      its interfaces from both page files.
+      its interfaces. `/api/brief` remains an explicit consumer, so it stays.
 
 ## What NOT to do
 

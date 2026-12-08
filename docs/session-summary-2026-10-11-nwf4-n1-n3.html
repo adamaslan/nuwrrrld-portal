@@ -1,0 +1,195 @@
+<title>nwf4 N1/N3 session</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: stat strip -> two-phase narrative timeline -> two bug cards -> blocker card -> file manifest -> footer. */
+:root {
+  --bg: #f6f7f5; --surface: #ffffff; --fg: #1d2420; --muted: #5d675f; --line: #dde2dc;
+  --ok: #1f7a4d; --ok-bg: #e2f2e9;
+  --warn: #9a6200; --warn-bg: #fbefd2;
+  --bad: #b3261e; --bad-bg: #fbe3e0;
+  --info: #3b5b7a; --info-bg: #e3ecf4;
+  --accent: #3b6e5e;
+  --sans: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121715; --surface: #1a211e; --fg: #e6ebe7; --muted: #9aa69d; --line: #2c3631;
+  --ok: #6ccf9b; --ok-bg: #1b3a2b; --warn: #e8b550; --warn-bg: #3d3115;
+  --bad: #f2877f; --bad-bg: #432220; --info: #8db4d6; --info-bg: #22313f;
+  --accent: #6ccf9b; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #121715; --surface: #1a211e; --fg: #e6ebe7; --muted: #9aa69d; --line: #2c3631;
+  --ok: #6ccf9b; --ok-bg: #1b3a2b; --warn: #e8b550; --warn-bg: #3d3115;
+  --bad: #f2877f; --bad-bg: #432220; --info: #8db4d6; --info-bg: #22313f;
+  --accent: #6ccf9b; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.6; margin: 0; padding-inline: 16px; }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 2.5rem 4rem; display: flex; flex-direction: column; gap: 2.25rem; }
+h1 { font-size: clamp(1.5rem, 4vw, 1.9rem); margin: 0; text-wrap: balance; font-weight: 600; }
+h2 { font-size: 1.05rem; margin: 0 0 .9rem; font-weight: 600; display: flex; align-items: center; gap: .5rem; }
+p { margin: 0; max-width: 68ch; }
+.sub { color: var(--muted); margin-top: .4rem; max-width: 72ch; }
+code, .mono { font-family: var(--mono); font-size: .86em; background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: .05em .35em; }
+
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: .7rem; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .85rem 1rem; min-width: 0; }
+.stat b { display: block; font-size: 1.7rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.stat span { color: var(--muted); font-size: .8rem; }
+.stat.ok b { color: var(--ok); } .stat.warn b { color: var(--warn); } .stat.bad b { color: var(--bad); } .stat.info b { color: var(--info); }
+
+.timeline { display: flex; flex-direction: column; gap: 1.1rem; }
+.phase { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem 1.25rem; min-width: 0; }
+.phase .tag { font: 600 .72rem var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.phase h3 { margin: .2rem 0 .6rem; font-size: 1.05rem; font-weight: 600; }
+.phase ul { margin: 0; padding-left: 1.15rem; display: flex; flex-direction: column; gap: .4rem; }
+.phase li { max-width: 70ch; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1rem; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem 1.25rem; display: flex; flex-direction: column; gap: .6rem; min-width: 0; }
+.card.bad { border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
+.card.warn { border-color: color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.card h3 { margin: 0; font-size: .98rem; font-weight: 600; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.card .note { color: var(--muted); font-size: .85rem; }
+pre { margin: 0; padding: .65rem .8rem; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; font-family: var(--mono); font-size: .78rem; max-width: 100%; }
+
+.pill { display: inline-flex; align-items: center; gap: .3em; font-size: .72rem; font-weight: 600; padding: .15rem .6rem; border-radius: 999px; white-space: nowrap; text-transform: uppercase; letter-spacing: .03em; }
+.pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.info { background: var(--info-bg); color: var(--info); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); } .pill.bad { background: var(--bad-bg); color: var(--bad); }
+
+.tablebox { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+table { border-collapse: collapse; width: 100%; min-width: 560px; }
+th, td { text-align: left; padding: .55rem .75rem; border-bottom: 1px solid var(--line); vertical-align: top; font-size: .88rem; }
+th { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+
+footer { color: var(--muted); font-size: .82rem; border-top: 1px solid var(--line); padding-top: 1.25rem; display: flex; flex-direction: column; gap: .4rem; }
+footer code { word-break: break-word; }
+</style>
+
+<div class="wrap">
+
+<header>
+  <h1>Getting nwf4 off zero: a two-correction, two-bug session</h1>
+  <p class="sub">2026-10-10 &ndash; 2026-10-11, nuwrrrld-portal. A pipeline census artifact flagged nwf4's weight as stuck at zero. The actual arc of the session: build a duplicate of already-merged code without knowing it, catch and fix that, then build the two phases the design doc said were still missing &mdash; and catch two real correctness bugs in the process of doing it carefully.</p>
+</header>
+
+<section>
+  <div class="strip">
+    <div class="stat ok"><b>1,145</b><span>TS tests passing, final run</span></div>
+    <div class="stat ok"><b>104</b><span>Python tests passing</span></div>
+    <div class="stat bad"><b>2</b><span>real bugs caught &amp; fixed</span></div>
+    <div class="stat warn"><b>1</b><span>external blocker (Modal billing)</span></div>
+    <div class="stat info"><b>19</b><span>files touched in the end</span></div>
+    <div class="stat info"><b>0</b><span>commits &mdash; nothing shipped yet</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>How the session actually went</h2>
+  <div class="timeline">
+
+    <div class="phase">
+      <span class="tag">Correction 1</span>
+      <h3>The design doc's own status section was wrong &mdash; in both directions</h3>
+      <ul>
+        <li>Started from a census artifact calling nwf4 &ldquo;0 rows, designed not built.&rdquo; The working branch (<code>feat/deluxe-nulogdash-report</code>) really did show nothing but a <code>smoke()</code> check, so a full 7-job skeleton got built from scratch to match.</li>
+        <li>Before shipping that, a check against <code>origin/main</code> turned up <strong>PR #241</strong> &mdash; merged the day before, with a real <code>news_core.py</code>, <code>news_io.py</code>, and all seven jobs already deployed in shadow. The working branch simply predated the merge; its view of the repo was stale, not the repo itself.</li>
+        <li>The duplicate files were reverted off the stale branch, replaced with the real ones from <code>origin/main</code>, and the design doc's own status section was rewritten a second time &mdash; this time pointing at <code>git log</code> and <code>gh pr view</code> instead of a snapshot of one checkout.</li>
+      </ul>
+    </div>
+
+    <div class="phase">
+      <span class="tag">Scoping</span>
+      <h3>&ldquo;Implement it all&rdquo; became three separate decisions</h3>
+      <ul>
+        <li>The remaining phases &mdash; N1 (two-year history backfill) and N3 (confluence wiring) &mdash; are different sizes and different risk levels. Rather than guess, three things got confirmed up front: build on a fresh worktree off <code>origin/main</code> (not the unrelated nulogdash branch), go ahead with the four nullable <code>ticker_cards</code> columns N3 needs, and write all of N1's code without running it against live Alpaca yet.</li>
+        <li>New worktree: <code>../nuwrrrld-portal-nwf4-backfill</code>, branch <code>feat/nwf4-backfill-confluence</code>.</li>
+      </ul>
+    </div>
+
+    <div class="phase">
+      <span class="tag">N3</span>
+      <h3>Confluence wiring, weight still 0</h3>
+      <ul>
+        <li><code>lib/shared/news-confluence.json</code> and <code>news-vote.mjs</code> &mdash; the design doc's §8.2 constants and vote formula, as a standalone module both the live script and any future caller can import.</li>
+        <li><code>confluence()</code> in <code>hydrate-indicators.mjs</code> took a 4th, optional news-vote argument. Same change ported to the Python mirror in <code>deploy/universe-hydration/modal_app.py</code>, which turned out to need <strong>the same fix</strong> &mdash; see the bug card below.</li>
+        <li>New route <code>GET /api/pipeline/news-scores</code>, wired into one fetch per <code>hydrate-local.mjs</code> run (not per ticker), with the exact fallback the design doc specifies: any failure degrades to weight 0 and a logged warning, never a thrown error.</li>
+        <li>The four audit columns flow all the way through: <code>hydrate-local.mjs</code> &rarr; the ingest route &rarr; <code>ticker-cards-db.ts</code>'s <code>upsertCards</code>.</li>
+      </ul>
+    </div>
+
+    <div class="phase">
+      <span class="tag">N1</span>
+      <h3>History backfill, built but not run</h3>
+      <ul>
+        <li>New <code>backfill_core.py</code> (pure logic &mdash; month sharding, checksums, the chronological fit/embargo/holdout split) and <code>backfill.py</code> (the eight B0&ndash;B7 stages as Modal functions).</li>
+        <li>B4 and B5 don't reimplement scoring or aggregation &mdash; they call the <em>live</em> <code>news_score_articles</code> and <code>news_aggregate(session=d, force=True)</code> directly, in a loop, because both were already generic enough to run over backfilled data unchanged.</li>
+        <li>Schema additions for <code>news_backfill_runs</code>/<code>news_backfill_shards</code> and provenance columns &mdash; which is where the second bug surfaced.</li>
+      </ul>
+    </div>
+
+  </div>
+</section>
+
+<section>
+  <h2>Two real bugs, caught before anything ran live</h2>
+  <div class="cards">
+
+    <div class="card bad">
+      <h3><span class="pill bad">correctness</span> News could manufacture a direction from nothing</h3>
+      <p>First draft of the news-vote wiring computed <code>direction</code> from the vote array <em>after</em> news had already been pushed into it &mdash; in both the JS engine and its Python mirror. Result: an all-neutral technical read (no RSI or MACD signal at all) plus one strong news vote produced a large-looking score under a label that claimed no call had been made. That's the exact thing §8.1 of the design doc rules out: <em>&ldquo;news can't create a direction on its own.&rdquo;</em></p>
+      <pre>// before: direction computed from a vote array
+// that news had already been added to
+const net = votes.reduce((a, b) => a + b, 0);
+// -&gt; a strong news vote alone could flip net's sign
+
+// after: direction locked from technical votes
+// only, before news is ever appended
+const techNet = votes.reduce((a, b) => a + b, 0);
+const direction = techNet &gt; 0 ? "bullish" : ...;
+if (newsVote &amp;&amp; newsVote.weight &gt; 0) votes.push(newsVote.vote);</pre>
+      <p class="note">Caught by hand-testing the all-neutral-plus-strong-news case before trusting the formula, in both languages. Six new tests in <code>hydrate-indicators.test.ts</code> pin the regression; the Python side was verified the same way with a stubbed <code>modal</code> module since no pytest file exists for that app yet.</p>
+    </div>
+
+    <div class="card warn">
+      <h3><span class="pill warn">schema</span> SQLite can't do <code>ADD COLUMN IF NOT EXISTS</code></h3>
+      <p>The design doc's own §10.2.3 spec adds backfill provenance columns via <code>ALTER TABLE &hellip; ADD COLUMN IF NOT EXISTS</code> &mdash; correct Postgres, and exactly how the live <code>ticker_cards</code> columns were added in PR&nbsp;#241. SQLite has no such syntax at all. Because the three affected tables' <code>CREATE TABLE</code> statements didn't also declare the columns the way <code>ticker_cards</code>'s already did, the generated <code>schema.sqlite.sql</code> failed to load with <code>near "EXISTS": syntax error</code>, and the db-parity test caught it.</p>
+      <p class="note">Fixed by adding the columns to all three <code>CREATE TABLE</code> statements directly (matching the existing <code>ticker_cards</code> precedent) and extending the sqlite generator's strip-list with eight new patterns, so the now-redundant Postgres migration ALTERs don't leak into the SQLite file. Full re-run afterward: 1,145 passed, 0 failed.</p>
+    </div>
+
+  </div>
+</section>
+
+<section>
+  <h2>What's still blocked</h2>
+  <div class="cards">
+    <div class="card warn">
+      <h3><span class="pill warn">external</span> Modal workspace over its spend limit</h3>
+      <p><code>modal app list</code> confirmed <code>nwf4</code> really is deployed, and <code>modal run &hellip;::app.run_stage</code> correctly listed every new backfill function &mdash; proof the wiring itself is sound. The actual invocation returned:</p>
+      <pre>Error: Workspace ac-JfpcZhUHczQNAL8exVXHyN
+has exceeded its spend limit</pre>
+      <p class="note">An account billing limit, not a code problem. Alpaca credentials were confirmed working directly from the laptop as a substitute check (<code>/v2/clock</code> &rarr; 200). Needs the Modal dashboard's billing page before any stage can run, including the planned 7-day validation census.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Where it all landed</h2>
+  <div class="tablebox">
+    <table>
+      <tr><th>Location</th><th>What's there</th></tr>
+      <tr><td class="mono">~/code/nuwrrrld-portal-nwf4-backfill</td><td>New worktree, branch <code>feat/nwf4-backfill-confluence</code> off <code>origin/main</code> &mdash; every N1/N3 file above, uncommitted, ready for review</td></tr>
+      <tr><td class="mono">~/code/nuwrrrld-portal</td><td>Back to its own branch (<code>feat/deluxe-nulogdash-report</code>), cleaned of the duplicate work this session caused and corrected</td></tr>
+      <tr><td class="mono">docs/nwf4-backfill-and-confluence-roadmap.md</td><td>The plan (written 2026-10-10) plus the as-built record (§4, added 2026-10-11) &mdash; both bugs, both verification runs, the exact resume commands for once Modal's billing clears</td></tr>
+      <tr><td class="mono">docs/fin-api-and-4th-aws-modal-pipeline.md</td><td>The design doc itself, local-only by convention (holds real AWS account identifiers) &mdash; its status section now points at <code>git log</code>/<code>gh pr view</code> rather than a snapshot</td></tr>
+    </table>
+  </div>
+</section>
+
+<footer>
+  <span>Nothing in this session was committed or pushed. Next step, once Modal's spend limit is raised: the 7-day validation census in the roadmap doc's §4.3, then the real review of this branch.</span>
+  <span>Built 2026-10-12, covering work from 2026-10-10 and 2026-10-11.</span>
+</footer>
+
+</div>

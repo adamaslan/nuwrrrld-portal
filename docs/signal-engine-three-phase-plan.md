@@ -4,6 +4,13 @@
 [docs/signal-engine-parity-across-hosts.md](signal-engine-parity-across-hosts.md).
 That document is the *evidence*; this one is the *order of operations*.
 
+**Status update (2026-10-21):** The hydration coverage/freshness exit gate is
+still red (see [TODO.md](../TODO.md), P01); slot 2 runtime acceptance and the
+one-live-host/slot-1 retirement decision remain open (S01/S04). Therefore the
+later parity and relative-strength phases are gated. The older status tables
+below are planning history, not current production verification; see the
+[current parity reconciliation](signal-engine-parity-across-hosts.md).
+
 Spans two repos: `nuwrrrld-portal` (this one) and `~/code/signals-app`. Their
 manual checklists are [docs/manual-setup-todo.md](manual-setup-todo.md) and
 `~/code/signals-app/docs/TODO.md`.

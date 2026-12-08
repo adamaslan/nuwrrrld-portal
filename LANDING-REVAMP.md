@@ -1,5 +1,7 @@
 # Landing Page Revamp — sell the product, not the architecture
 
+**Status (2026-10-21):** Phase 3/4 shipped in PR #43; later landing/data-path work landed in #269, #281, and #285. Remaining work is post-change TTFB measurement and verification that the persisted council sample producer ran. The design findings below are historical (verified 2026-07-24).
+
 Scope: `app/page.tsx` + `app/landing.css` (the **signed-out** landing only; signed-in
 users `redirect("/dashboard")` on line 59). Goal: make a stranger want an account
 in 8 seconds, and make the page shareable enough to spread on its own.
