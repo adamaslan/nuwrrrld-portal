@@ -1,0 +1,3 @@
+# Pins for scripts/export_lake.py (CI only; not a runtime dependency of the app).
+psycopg[binary]>=3.2,<4
+pyarrow>=17,<22
