@@ -40,15 +40,28 @@ council_events = modal.Queue.from_name("nuwrrrld-council-events", create_if_miss
 live_last = modal.Dict.from_name("nuwrrrld-live-last", create_if_missing=True)
 
 # --- Image ------------------------------------------------------------------------------------------------
-py_image = (
+# Modal forbids build steps (pip_install) after add_local_*, so both images branch from base_image and add local files last.
+base_image = (
     modal.Image.debian_slim(python_version="3.12")
     .pip_install(
         "fastapi[standard]~=0.115", "asyncpg~=0.30", "psycopg[binary]~=3.2", "pydantic-settings~=2.6", "httpx~=0.28",
         "PyJWT[crypto]~=2.10", "svix~=1.40", "stripe~=11.0", "pandas~=2.2", "numpy~=2.1", "pyarrow~=18.0",
         "exchange_calendars~=4.5", "tenacity~=9.0", "sentry-sdk[fastapi]~=2.18", "pyyaml~=6.0", "boto3~=1.35",
-        "google-adk==2.13.0", "litellm>=1.84,<1.106.3",
     )
     .env({"PYTHONUNBUFFERED": "1"})
+)
+py_image = (
+    base_image
+    .add_local_file("council_members.yaml", "/root/council_members.yaml")
+    .add_local_python_source("nuwrrrld")          # keep last: code-only edits don't rebuild layers
+)
+
+# Seat-only image: the ADK council seat needs google-adk + litellm (heavy; ADK also pulls newer fastapi/starlette).
+# Only functions that opt into seat_image pay for it; the shared py_image stays small. No function uses it yet
+# (the seat is not wired to a live call). Mirrored in requirements-seat.txt.
+seat_image = (
+    base_image
+    .pip_install("google-adk==2.13.0", "litellm>=1.84,<1.106.3")
     .add_local_file("council_members.yaml", "/root/council_members.yaml")
     .add_local_python_source("nuwrrrld")          # keep last: code-only edits don't rebuild layers
 )
@@ -432,3 +445,4 @@ def smoke():
 def backfill(start: str, end: str, stage: str = "all"):
     """modal run deploy/modal-backend/modal_app.py::backfill --start 2024-01-01 --end 2026-10-06 --stage all --env staging"""
     print(backfill_job.remote(start, end, stage))
+

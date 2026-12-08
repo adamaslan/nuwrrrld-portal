@@ -1,0 +1,5 @@
+# Seat-only deps (ADK council seat). Mirrors seat_image.pip_install(...) in modal_app.py, layered on py_image;
+# tests/test_requirements_sync.py fails if the two lists drift. Kept out of requirements.txt so the shared
+# image, and every job and the API built on it, does not pay for the heavier install.
+google-adk==2.13.0
+litellm>=1.84,<1.106.3
