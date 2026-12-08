@@ -6,7 +6,7 @@ Uncommitted changes captured from idle portal worktrees before they were removed
 
 Folders nwf-s02-audit, nwf-s03-audit and nwf-s04-audit hold their untracked files as untracked.tar.gz: the repo pre-commit secret pattern matched the substring sk- inside the words task-board and task-split in doc paths (checked by hand, no secrets; gitleaks reported none).
 
-This is a historical snapshot. Review archived instructions and patches before reuse; some commands refer to local credentials or overwrite local outputs.
+This is a historical snapshot. Review archived instructions and patches before reuse; some commands refer to local credentials, and output-writing commands check for existing files before proceeding.
 
 | Worktree folder | Origin branch | HEAD |
 |---|---|---|
