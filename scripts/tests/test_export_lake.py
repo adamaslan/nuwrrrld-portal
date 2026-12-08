@@ -124,3 +124,38 @@ def test_normalize_makes_uuid_decimal_and_jsonb_parquet_safe():
     assert json.loads(el.normalize({"b": 1, "a": [2]})) == {"a": [2], "b": 1}
     assert el.normalize(None) is None
     assert el.normalize(dt.date(2026, 12, 4)) == dt.date(2026, 12, 4)
+
+
+def test_full_copy_skips_tables_with_user_columns_and_named_exclusions():
+    cols = {
+        "daily_bars": ["ticker", "bar_date"],
+        "watchlist_items": ["id", "user_id"],
+        "disclaimer_acks": ["id", "user_agent"],
+        "council_messages": ["id", "session_id", "body"],
+        "public_demo_usage": ["id", "ip_hash"],
+        "paper_orders": ["id", "account"],
+    }
+    targets, skipped = el.full_copy_targets(cols)
+    assert [t.name for t in targets] == ["full/daily_bars", "full/paper_orders"]
+    assert skipped == ["council_messages", "disclaimer_acks", "public_demo_usage", "watchlist_items"]
+
+
+def test_full_copy_targets_are_read_only_bronze_selects_with_no_day_filter():
+    targets, _ = el.full_copy_targets({"ticker_cards": ["ticker"]})
+    t = targets[0]
+    assert t.prefix == "bronze" and t.day_column == ""
+    assert el.build_sql(t, None) == 'SELECT * FROM public."ticker_cards"'
+    assert el.partition_path(t, 0, 0, "2026-12-08", "ab12cd34") == "bronze/full/ticker_cards/2026-12-08-ab12cd34.parquet"
+
+
+def test_full_copy_never_interpolates_an_odd_table_name():
+    targets, skipped = el.full_copy_targets({'x"; drop table y; --': ["a"], "Mixed": ["a"]})
+    assert targets == [] and len(skipped) == 2
+
+
+def test_full_copy_refuses_to_combine_with_backfill_or_day():
+    import pytest
+    with pytest.raises(SystemExit):
+        el.main(["--full-copy", "--backfill"])
+    with pytest.raises(SystemExit):
+        el.main(["--full-copy", "--day", "2026-12-01"])
