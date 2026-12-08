@@ -1,6 +1,7 @@
 import type { CatalogEntry } from "@/lib/nulogdash-catalog";
 import { formatRunTimeET } from "@/lib/format-time";
 import type { PipelineRunRow } from "@/lib/pipeline-run-log-db";
+import type { ReactNode } from "react";
 
 /** Run evidence line. A catalog entry with no `pipeline` writes no
  * pipeline_run_log row, so the honest answer is to say so rather than
@@ -27,9 +28,12 @@ function EvidenceLine({ entry, latestRun }: { entry: CatalogEntry; latestRun: Pi
 export function ScheduledWorkCard({
   entry,
   latestRun,
+  liveLine,
 }: {
   entry: CatalogEntry;
   latestRun: PipelineRunRow | null;
+  /** Optional live status line (GitHub Actions). Absent for Modal. */
+  liveLine?: ReactNode;
 }) {
   return (
     <article className="nld-card nld-work" aria-label={entry.label}>
@@ -37,6 +41,7 @@ export function ScheduledWorkCard({
       <span className="nld-card-sub">{entry.trigger}</span>
       {entry.deployment === "unverified" && <span className="nld-card-sub">Source-configured only. Current deployment and schedule unverified.</span>}
       <EvidenceLine entry={entry} latestRun={latestRun} />
+      {liveLine}
       <details className="nld-subfeatures">
         <summary>{entry.subFeatures.length} sub-features</summary>
         <ul>
@@ -61,12 +66,14 @@ export function ScheduledWorkSection({
   description,
   entries,
   latestRunFor,
+  liveLineFor,
 }: {
   id: string;
   title: string;
   description: string;
   entries: readonly CatalogEntry[];
   latestRunFor: (entry: CatalogEntry) => PipelineRunRow | null;
+  liveLineFor?: (entry: CatalogEntry) => ReactNode;
 }) {
   return (
     <section aria-labelledby={id}>
@@ -74,7 +81,7 @@ export function ScheduledWorkSection({
       <p className="nld-meta">{description}</p>
       <div className="nld-cards nld-cards--work">
         {entries.map((entry) => (
-          <ScheduledWorkCard key={entry.id} entry={entry} latestRun={latestRunFor(entry)} />
+          <ScheduledWorkCard key={entry.id} entry={entry} latestRun={latestRunFor(entry)} liveLine={liveLineFor?.(entry)} />
         ))}
       </div>
     </section>
