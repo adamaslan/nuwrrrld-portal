@@ -35,9 +35,15 @@ def test_bronze_holdfold_has_no_year_month_partition():
 
 
 def test_zero_rows_on_weekday_fails_for_must_have_target():
-    t = next(x for x in el.TARGETS if x.name == "holdfold")
+    t = next(x for x in el.TARGETS if x.name == "daily_bars")
     monday = dt.date(2026, 12, 7)
     assert el.check_rows(t, monday, 0) is not None
+
+
+def test_stale_holdfold_warns_instead_of_failing_the_export():
+    t = next(x for x in el.TARGETS if x.name == "holdfold")
+    assert t.must_have_rows is False
+    assert el.check_rows(t, dt.date(2026, 12, 7), 0) is None
 
 
 def test_zero_rows_on_weekend_is_fine():
