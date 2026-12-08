@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import decimal
+import json
 import os
 import sys
 import uuid
@@ -91,15 +93,56 @@ def build_sql(target: Target, day: dt.date | None) -> str:
     return base + clause
 
 
-def partition_path(target: Target, day: dt.date, run_id: str) -> str:
-    """Hive-style object name. Unique per run, so the append-only writer never collides.
+def partition_path(target: Target, year: int, month: int, stamp: str, run_id: str) -> str:
+    """Object name. Unique per run, so the append-only writer never collides.
 
+    Hive layout for gold: the year/month must be the month of the rows inside the
+    file, because BigQuery's require_partition_filter prunes on these labels.
     Example: gold/engine_structure/year=2026/month=12/2026-12-04-3f9a1c2e.parquet
     """
     if target.prefix == "bronze":
-        return f"{target.prefix}/{target.name}/{day.isoformat()}-{run_id}.parquet"
-    return (f"{target.prefix}/{target.name}/year={day.year:04d}/month={day.month:02d}/"
-            f"{day.isoformat()}-{run_id}.parquet")
+        return f"{target.prefix}/{target.name}/{stamp}-{run_id}.parquet"
+    return (f"{target.prefix}/{target.name}/year={year:04d}/month={month:02d}/"
+            f"{stamp}-{run_id}.parquet")
+
+
+def daily_partition(target: Target, day: dt.date, run_id: str) -> str:
+    """Object name for a single-day run: every row is in `day`, so its month labels it."""
+    return partition_path(target, day.year, day.month, day.isoformat(), run_id)
+
+
+def normalize(value):
+    """Make one cell Parquet-safe. pyarrow can't infer UUID, Decimal or jsonb values.
+
+    uuid -> str, Decimal -> float (numeric is used for analysis, not exact money),
+    dict/list (jsonb) -> JSON text, everything else unchanged.
+    """
+    if value is None or isinstance(value, (str, bool, int, float, dt.date, dt.datetime)):
+        return value
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, decimal.Decimal):
+        return float(value)
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, separators=(",", ":"), sort_keys=True)
+    return str(value)
+
+
+def month_of(value) -> tuple[int, int]:
+    """(year, month) of a date or timestamp value. Aware datetimes use their own offset."""
+    if value is None:
+        raise ValueError("day column is NULL; refusing to write an undated row")
+    d = value.date() if isinstance(value, dt.datetime) else value
+    return d.year, d.month
+
+
+def group_by_month(rows: list, cols: list[str], column: str) -> dict[tuple[int, int], list]:
+    """Split rows into one group per (year, month) of `column`. No row is dropped."""
+    idx = cols.index(column)
+    groups: dict[tuple[int, int], list] = {}
+    for r in rows:
+        groups.setdefault(month_of(r[idx]), []).append(r)
+    return groups
 
 
 def new_run_id() -> str:
@@ -120,8 +163,7 @@ def check_rows(target: Target, day: dt.date, rows: int) -> str | None:
     return None
 
 
-def manifest_line(target: Target, day: dt.date, run_id: str, local: Path, rows: int, nbytes: int) -> str:
-    obj = partition_path(target, day, run_id)
+def manifest_line(obj: str, local: Path, rows: int, nbytes: int) -> str:
     return f"{local}\t{obj}\t{rows}\t{nbytes}"
 
 
@@ -151,12 +193,28 @@ def export(day: dt.date | None, out_dir: Path, run_id: str) -> int:
                     continue
             if not rows:
                 continue  # weekend, or an empty backfill window: nothing to write
-            table = pa.Table.from_pylist([dict(zip(cols, r)) for r in rows])
-            day_stamp = day or expected_day()  # backfill: names use the run day
-            local = out_dir / f"{target.name}-{run_id}.parquet"
-            pq.write_table(table, local, compression="zstd")
-            manifest.append(manifest_line(target, day_stamp, run_id, local, len(rows), local.stat().st_size))
-            print(f"{target.name}\trows={len(rows)}\tbytes={local.stat().st_size}\tobject={partition_path(target, day_stamp, run_id)}")
+
+            if target.prefix == "gold" and target.day_column:
+                # One file per month of the rows, so each lands under its real partition.
+                groups = group_by_month(rows, cols, target.day_column)
+                pieces = [((y, m), g, f"{y:04d}-{m:02d}") for (y, m), g in sorted(groups.items())]
+                stamp_of = (lambda y, m: day.isoformat()) if day is not None else (lambda y, m: f"{y:04d}-{m:02d}-backfill")
+            else:
+                stamp = (day or expected_day()).isoformat()
+                pieces = [((0, 0), rows, "bronze")]
+                stamp_of = lambda y, m: stamp
+
+            for (y, m), group, tag in pieces:
+                if target.prefix == "bronze":
+                    obj = partition_path(target, 0, 0, stamp_of(0, 0), run_id)
+                else:
+                    obj = partition_path(target, y, m, stamp_of(y, m), run_id)
+                local = out_dir / f"{target.name}-{tag}-{run_id}.parquet"
+                table = pa.Table.from_pylist([{c: normalize(v) for c, v in zip(cols, r)} for r in group])
+                pq.write_table(table, local, compression="zstd")
+                nbytes = local.stat().st_size
+                manifest.append(manifest_line(obj, local, len(group), nbytes))
+                print(f"{target.name}\trows={len(group)}\tbytes={nbytes}\tobject={obj}")
 
     (out_dir / "manifest.tsv").write_text("\n".join(manifest) + ("\n" if manifest else ""))
     if failures:
