@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ManageBillingButton } from "./ManageBillingButton";
-import { tierFromStatus } from "@/lib/subscription";
+import { resolveTierWithPendingBeta } from "@/lib/subscription-admin-server";
 import type { SubscriptionStatus } from "@/lib/subscription";
 import "./billing.css";
 
@@ -19,7 +19,13 @@ export default async function BillingPage() {
   const meta = user?.publicMetadata ?? {};
 
   const status = (meta.subscription_status as SubscriptionStatus) ?? "free";
-  const tier = tierFromStatus(status);
+  // The effective tier, resolved the same way the dashboard header resolves it
+  // (pending-beta grants included). Billing previously used the raw payment
+  // status, so a beta-program Pro user saw "Plan: Free" and an "Upgrade to
+  // Pro" button here while the dashboard said "Pro · all features unlocked".
+  // Status below stays the raw payment status — that row is about Stripe.
+  const tier = await resolveTierWithPendingBeta(status, user);
+  const proViaBeta = tier === "pro" && status === "free";
   const trialEndSeconds = meta.trial_end as number | undefined;
   const periodEndSeconds = meta.current_period_end as number | undefined;
   const hasStripeCustomer = Boolean(meta.stripe_customer_id);
@@ -78,6 +84,8 @@ export default async function BillingPage() {
                 </Link>
               )}
             </>
+          ) : proViaBeta ? (
+            <span className="billing-note">Pro access is active through the beta program — no payment method on file.</span>
           ) : (
             <Link href="/pricing" className="billing-upgrade-btn">
               Upgrade to Pro
