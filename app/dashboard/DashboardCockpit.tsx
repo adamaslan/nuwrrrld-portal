@@ -2,6 +2,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { consumeSSE } from "@/lib/shared/sse";
+import { aiErrorCopy } from "@/lib/ai-error-copy";
 
 export interface IndexChip {
   name: string;
@@ -107,8 +108,14 @@ export function DashboardCockpit({ isPro, indices = [], marketTone, movers = [] 
         return;
       }
       if (!res.ok) {
+        // The route's 503 body carries error/reason/lastStatus; name the cause
+        // (provider outage, rate limit, quota) instead of "try again shortly".
+        const data = await res.json().catch(() => ({}));
         setBriefStatus("error");
-        setBriefError("Brief unavailable — try again shortly.");
+        setBriefError(
+          aiErrorCopy({ status: res.status, code: data?.error, reason: data?.reason })
+          || "Brief unavailable — try again shortly.",
+        );
         return;
       }
       const contentType = res.headers.get("content-type") ?? "";
