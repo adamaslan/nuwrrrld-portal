@@ -34,7 +34,12 @@ async function fetchIndustryData() {
       next: { revalidate: 3600 },
     });
     if (!res.ok) return null;
-    const data = await res.json() as { date?: string; industries?: Record<string, IndustryEntry> };
+    const data = await res.json() as {
+      date?: string;
+      quotes_as_of?: string;
+      data_status?: { partial?: boolean };
+      industries?: Record<string, IndustryEntry>;
+    };
     const industries = data.industries ?? {};
     const sorted = Object.entries(industries)
       .filter(([, e]) => e.change_pct != null)
@@ -49,6 +54,8 @@ async function fetchIndustryData() {
     return {
       gainers: sorted.slice(0, 5).map(toEntry),
       losers: sorted.slice(-5).reverse().map(toEntry),
+      quotesAsOf: data.quotes_as_of ?? data.date ?? null,
+      partial: data.data_status?.partial ?? false,
     };
   } catch { return null; } finally { clearTimeout(t); }
 }
@@ -87,6 +94,8 @@ export default async function PortfolioPage() {
         initialWatchlist={watchlist}
         gainers={industryData?.gainers ?? []}
         losers={industryData?.losers ?? []}
+        sectorQuotesAsOf={industryData?.quotesAsOf ?? null}
+        sectorPartial={industryData?.partial ?? false}
       />
 
       <p className="port-disclaimer">
