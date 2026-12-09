@@ -92,6 +92,24 @@ describe("SignalAskAnything", () => {
     expect(input).toHaveValue("why?");
   });
 
+  it("says why on a reasoned 503 instead of the bare 'signal chat unavailable'", async () => {
+    // The route classifies chain failures (2026-12-08 outage: this surface
+    // showed only "signal chat unavailable" while the provider was down).
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: "signal chat unavailable", reason: "provider_error", lastStatus: 502 }),
+    } as Response);
+    const user = userEvent.setup();
+    render(<SignalAskAnything ticker="AAPL" />);
+
+    await user.type(screen.getByRole("textbox"), "why?");
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+
+    expect(await screen.findByText(/having an outage/)).toBeInTheDocument();
+    expect(screen.queryByText("signal chat unavailable")).not.toBeInTheDocument();
+  });
+
   it("shows a network-error message when fetch itself rejects", async () => {
     global.fetch = vi.fn().mockRejectedValue(new Error("boom"));
     const user = userEvent.setup();
