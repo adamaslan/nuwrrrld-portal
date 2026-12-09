@@ -1,4 +1,5 @@
 import { getStoredHoldFold } from "./holdfold/stored-signals";
+import { Greeting } from "@/components/Greeting";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth, currentUser } from "@clerk/nextjs/server";
@@ -78,8 +79,6 @@ export default async function Dashboard({
       }))
     : [];
 
-  const hour = new Date().getUTCHours();
-  const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
 
   return (
     <div className="nwf-dash">
@@ -112,7 +111,7 @@ export default async function Dashboard({
           </div>
         )}
         <div className="greeting">
-          <h1>{greeting}, {firstName}.</h1>
+          <Greeting firstName={firstName} />
           <span className="greeting-sub">
             {isPro ? "Pro · all features unlocked" : "Free plan · "}
             {!isPro && <Link href="/pricing" className="upgrade-link">upgrade to Pro →</Link>}
