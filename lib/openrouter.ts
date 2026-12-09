@@ -781,3 +781,47 @@ export async function callCouncilSeat(
     options,
   );
 }
+
+/** Stable machine-readable cause for a failed free-model chain walk, so API
+ *  routes can tell clients *why* an AI feature is down instead of returning a
+ *  bare "AI unavailable" (the 2026-12-08 production outage surfaced as a raw
+ *  "HTTP 503" in Nu AI and "try again shortly" everywhere else, with no hint
+ *  the cause was provider-side). */
+export type AiChainFailureReason =
+  | "timed_out"
+  | "models_returned_empty"
+  | "provider_rate_limited"
+  | "provider_quota_exceeded"
+  | "provider_rejected_key"
+  | "models_unavailable"
+  | "provider_error"
+  | "not_configured"
+  | "unknown";
+
+/** Maps a chain error (from fetchWithModelFallback* or a caller-side
+ *  AbortError) to a stable reason plus the last upstream status, when one was
+ *  observed. Pure classification: never throws, safe in any catch block. */
+export function classifyChainFailure(err: unknown): { reason: AiChainFailureReason; lastStatus: number | null } {
+  const msg = err instanceof Error ? err.message : "";
+  const statusMatch = msg.match(/OpenRouter (\d+)/);
+  const lastStatus = statusMatch ? Number(statusMatch[1]) : null;
+  const reason: AiChainFailureReason =
+    (err instanceof Error && err.name === "AbortError") ? "timed_out"
+    : msg.includes("OPENROUTER_API_KEY not set") ? "not_configured"
+    : msg.includes("empty completions") ? "models_returned_empty"
+    : lastStatus === 429 ? "provider_rate_limited"
+    : lastStatus === 402 ? "provider_quota_exceeded"
+    : lastStatus === 401 || lastStatus === 403 ? "provider_rejected_key"
+    : lastStatus === 400 || lastStatus === 404 ? "models_unavailable"
+    : lastStatus !== null && lastStatus >= 500 ? "provider_error"
+    : "unknown";
+  return { reason, lastStatus };
+}
+
+/** Standard 503 body for "the model chain failed" catch blocks: the error
+ *  code stays "AI unavailable" for existing clients, and `reason`/`lastStatus`
+ *  let newer clients say why. */
+export function aiUnavailableBody(err: unknown): { error: string; reason: AiChainFailureReason; lastStatus?: number } {
+  const { reason, lastStatus } = classifyChainFailure(err);
+  return { error: "AI unavailable", reason, ...(lastStatus !== null ? { lastStatus } : {}) };
+}
