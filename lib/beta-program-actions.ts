@@ -11,7 +11,7 @@
  *   INVITES_PER_MEMBER invites.
  *
  * The admin notification email is inert unless BETA_REQUEST_NOTIFY_TO and
- * BETA_REQUEST_NOTIFY_FROM are both set and RESEND_API_KEY exists; with none
+ * BETA_REQUEST_NOTIFY_FROM are both set and BREVO_API_KEY exists; with none
  * of that configured nothing is ever sent.
  *
  * Every call re-derives identity from the session; nothing the client sends
@@ -44,7 +44,7 @@ import {
   recordInviteUse,
   type BetaRequestRow,
 } from "@/lib/beta-program-db";
-import { createResendProvider } from "@/lib/notify/email";
+import { createBrevoProvider } from "@/lib/notify/brevo";
 
 const ACTIONS_PER_WINDOW = 10;
 const ACTION_WINDOW_MS = 5 * 60_000;
@@ -103,19 +103,18 @@ async function notifyAdmin(
   config: BetaProgramConfig,
   subject: string,
   html: string,
-  idempotencyKey: string,
 ): Promise<void> {
   if (!notificationConfigured(config)) return;
-  const apiKey = process.env.RESEND_API_KEY;
+  const apiKey = process.env.BREVO_API_KEY;
   if (!apiKey) {
-    console.warn("[beta-program] notify addresses set but RESEND_API_KEY is missing; no email sent");
+    console.warn("[beta-program] notify addresses set but BREVO_API_KEY is missing; no email sent");
     return;
   }
   try {
-    const provider = createResendProvider(apiKey);
+    const provider = createBrevoProvider(apiKey);
     const result = await provider.send(
       { from: config.notifyFrom!, to: [config.notifyTo!], subject, html },
-      { timeoutMs: 10_000, idempotencyKey },
+      { timeoutMs: 10_000 },
     );
     if (!result.ok) console.warn("[beta-program] notify email failed", { status: result.status });
   } catch (exc) {
@@ -201,7 +200,6 @@ export async function requestBeta(): Promise<BetaActionResult> {
     config,
     "NWF beta access requested",
     `<p><strong>${escapeHtml(email)}</strong> requested beta access on /beta.</p><p>Approve or decline in nulogdash &gt; Beta testers.</p>`,
-    `beta-request:${userId}`,
   );
 
   revalidatePath(BETA_PATH);
@@ -300,7 +298,6 @@ export async function acceptBetaInvite(rawCode: string): Promise<BetaActionResul
     config,
     "NWF beta invite used",
     `<p><strong>${escapeHtml(email)}</strong> joined the beta through an invite link (access until ${grant.expiresAt}).</p>`,
-    `beta-invite:${userId}`,
   );
 
   revalidatePath(BETA_PATH);
