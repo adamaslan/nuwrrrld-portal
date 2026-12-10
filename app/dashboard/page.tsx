@@ -92,6 +92,7 @@ export default async function Dashboard({
           <Link href="/dashboard/signals">Signals</Link>
           <Link href="/dashboard/holdfold">Hold/Fold</Link>
           <Link href="/dashboard/nuai">Nu AI</Link>
+          <Link href="/dashboard/council">Council</Link>
           <Link href="/dashboard/portfolio">Portfolio</Link>
           <Link href="/dashboard/followed-tickers" title={NWF2_MESSAGE} style={nwf2Withheld("followed-tickers") ? { opacity: 0.5 } : undefined}>Followed{nwf2Withheld("followed-tickers") ? " · NWF 2.0" : ""}</Link>
           <Link href="/dashboard/council/portfolios" title={NWF2_MESSAGE} style={nwf2Withheld("paper-portfolios") ? { opacity: 0.5 } : undefined}>Paper{nwf2Withheld("paper-portfolios") ? " · NWF 2.0" : ""}</Link>
