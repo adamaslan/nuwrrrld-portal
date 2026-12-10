@@ -4,21 +4,21 @@
 .cd-lede { color: var(--text-dim); line-height: 1.55; margin: .5rem 0 1.25rem; }
 .cd-form { display: flex; flex-direction: column; gap: .5rem; }
 .cd-form label { font-size: .8rem; color: var(--text-dim); }
-.cd-form textarea, .cd-form input { border: 1px solid var(--border); border-radius: 0; padding: .65rem .9rem; font: inherit; background: var(--surface); color: var(--text); }
+.cd-form textarea, .cd-form input { border: var(--bw-standard) solid var(--border); border-radius: 0; padding: .65rem .9rem; font: inherit; background: var(--surface); color: var(--text); }
 .cd-form textarea:focus, .cd-form input:focus { outline: none; border-color: var(--neon-blue); }
 .cd-form button { align-self: flex-start; margin-top: .5rem; padding: .6rem 1.1rem; border: none; border-radius: 0; background: var(--neon-blue); color: var(--bg); font-weight: 700; cursor: pointer; }
 .cd-form button:disabled { opacity: .5; cursor: not-allowed; }
 .cd-wait, .cd-note, .cd-foot { font-size: .85rem; color: var(--text-dim); }
-.cd-error { margin-top: 1rem; font-size: .9rem; color: var(--bear); }
+.cd-error { margin-top: 1rem; font-size: .9rem; font-weight: 600; border: var(--bw-standard) solid var(--border); padding: .6rem .8rem; }
 .cd-result h2 { font-size: 1.05rem; margin: 1.5rem 0 .5rem; }
-.cd-seat { border: 1px solid var(--border); background: var(--surface); padding: .75rem 1rem; margin-bottom: .6rem; }
+.cd-seat { border: var(--bw-standard) solid var(--border); background: var(--surface); padding: .75rem 1rem; margin-bottom: .6rem; }
 .cd-seat header { display: flex; gap: .6rem; align-items: baseline; flex-wrap: wrap; margin-bottom: .35rem; font-size: .85rem; color: var(--text-dim); }
 .cd-seat header strong { color: var(--text); }
 .cd-seat p { margin: 0; white-space: pre-wrap; line-height: 1.55; font-size: .92rem; }
 .cd-model { margin-left: auto; font-size: .72rem; }
-.cd-seat--critique { border-left: 3px solid var(--bear); }
-.cd-seat--chair { border-left: 3px solid var(--neon-blue); }
-.cd-verdict { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0; font-size: .92rem; }
+.cd-seat--critique { border-style: dashed; }
+.cd-seat--chair { border-width: var(--bw-primary); }
+.cd-verdict { border: var(--bw-primary) solid var(--border); padding: .9rem 1rem; display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0; font-size: .92rem; }
 .cd-verdict dt { color: var(--text-dim); }
-.cd-verdict dd { margin: 0; }
+.cd-verdict dd { margin: 0; font-weight: 600; }
 .cd-foot { margin-top: 1.25rem; }
