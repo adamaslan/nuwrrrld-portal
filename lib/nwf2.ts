@@ -11,7 +11,7 @@ export const NWF2_MESSAGE = "See these features in NWF 2.0";
 export type Nwf2Surface = "followed-tickers" | "paper-portfolios";
 
 const WITHHELD: Record<Nwf2Surface, boolean> = {
-  "followed-tickers": true,
+  "followed-tickers": false,
   "paper-portfolios": true,
 };
 
