@@ -35,8 +35,8 @@ vi.mock("@/lib/beta-program-db", () => ({
   countInviteUses: m.countInviteUses,
   recordInviteUse: m.recordInviteUse,
 }));
-vi.mock("@/lib/notify/email", () => ({
-  createResendProvider: () => ({ send: m.send }),
+vi.mock("@/lib/notify/brevo", () => ({
+  createBrevoProvider: () => ({ send: m.send }),
 }));
 
 import {
@@ -95,7 +95,7 @@ beforeEach(() => {
   delete process.env.NWF_BETA_REQUESTS_PENDING_CAP;
   delete process.env.BETA_REQUEST_NOTIFY_TO;
   delete process.env.BETA_REQUEST_NOTIFY_FROM;
-  delete process.env.RESEND_API_KEY;
+  delete process.env.BREVO_API_KEY;
   m.auth.mockResolvedValue({ userId: "user_new" });
   m.user.mockResolvedValue(visitor());
   m.findRequest.mockResolvedValue(null);
@@ -212,13 +212,23 @@ describe("requestBeta", () => {
   it("emails the admin only when fully configured, and never fails a request over it", async () => {
     process.env.BETA_REQUEST_NOTIFY_TO = "adam@example.com";
     process.env.BETA_REQUEST_NOTIFY_FROM = "nwf@example.com";
-    process.env.RESEND_API_KEY = "rk_test";
+    process.env.BREVO_API_KEY = "brevo-test-key";
     m.send.mockRejectedValue(new Error("provider down"));
     expect(await requestBeta()).toMatchObject({ ok: true });
     expect(m.send).toHaveBeenCalledWith(
       expect.objectContaining({ to: ["adam@example.com"], subject: expect.stringContaining("beta") }),
-      expect.objectContaining({ idempotencyKey: "beta-request:user_new" }),
+      { timeoutMs: 10_000 },
     );
+  });
+
+  it("does not send without a Brevo key or on a duplicate request", async () => {
+    process.env.BETA_REQUEST_NOTIFY_TO = "adam@example.com";
+    process.env.BETA_REQUEST_NOTIFY_FROM = "nwf@example.com";
+    expect(await requestBeta()).toMatchObject({ ok: true });
+    process.env.BREVO_API_KEY = "brevo-test-key";
+    m.insertRequest.mockResolvedValue(false);
+    expect(await requestBeta()).toMatchObject({ ok: true, message: expect.stringContaining("already") });
+    expect(m.send).not.toHaveBeenCalled();
   });
 
   it("denies signed-out calls", async () => {
