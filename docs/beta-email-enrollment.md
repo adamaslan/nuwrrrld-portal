@@ -47,7 +47,7 @@ Every active beta member can fetch an invite link (`/beta?invite=<code>`, code i
 ### Shared boundaries
 
 - Kill switches: unset either flag and that path closes immediately; existing grants are untouched. Revoke stays in the panel and works on invite grants like any other.
-- Notification email (new request, invite used): inert unless `BETA_REQUEST_NOTIFY_TO` and `BETA_REQUEST_NOTIFY_FROM` are both set and `RESEND_API_KEY` exists. Nothing is sent otherwise, and a provider failure never fails or blocks a join.
+- Notification email (new request, invite used): inert unless `BETA_REQUEST_NOTIFY_TO` and `BETA_REQUEST_NOTIFY_FROM` are both set and `BREVO_API_KEY` exists. Use a verified Brevo sender for `BETA_REQUEST_NOTIFY_FROM`. Notices are attempted once, after a new request or invite-use record succeeds. No retry or fallback; a provider failure does not fail the request or join.
 - Table failures fail closed on the visitor paths (an unreadable cap is not unlimited access; a failed audit write rolls the grant back) and open on the panel (an empty section, never a broken console).
 - All visitor actions require a verified primary email, are rate-limited per user and per instance, and are idempotent. Gating still reads `publicMetadata.beta` synchronously; these tables are never on the entitlement read path.
 
