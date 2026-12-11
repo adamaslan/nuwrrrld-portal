@@ -42,15 +42,22 @@ describeDb("local portfolio health (live Neon)", () => {
       return;
     }
 
-    const health = await localPortfolioHealth(tickers);
+    const health = await localPortfolioHealth(tickers, { strict: true });
     expect(health, "a seeded watchlist must produce a score with no backend").not.toBeNull();
 
     // The exact contract the client validates before rendering. A shape the
     // client rejects is the "score 0 / Grade F" class of silent failure.
     expect(isPortfolioHealth(health)).toBe(true);
 
-    expect(health!.score).toBeGreaterThanOrEqual(0);
-    expect(health!.score).toBeLessThanOrEqual(100);
+    if (health!.gradeStatus === "graded") {
+      expect(health!.score).toBeGreaterThanOrEqual(0);
+      expect(health!.score).toBeLessThanOrEqual(100);
+      expect(health!.grade).toBeTruthy();
+    } else {
+      expect(["provisional", "insufficient"]).toContain(health!.gradeStatus);
+      expect(health!.score).toBeNull();
+      expect(health!.grade).toBeNull();
+    }
     expect(health!.factors.length).toBeGreaterThan(0);
     for (const f of health!.factors) {
       expect(f.score, f.name).toBeGreaterThanOrEqual(0);
@@ -61,12 +68,13 @@ describeDb("local portfolio health (live Neon)", () => {
     // to whatever happened to have a card.
     const coverage = health!.factors.find((f) => f.name === "Signal coverage");
     expect(coverage, "coverage factor must always be reported").toBeDefined();
-    expect(coverage!.description).toContain(`of ${tickers.length}`);
+    expect(coverage!.description).toContain(`of ${new Set(tickers).size}`);
   });
 
-  it("returns null — not a fabricated score — for tickers with no cards", async () => {
+  it("returns insufficient coverage, not a fabricated grade, for tickers with no cards", async () => {
     const { localPortfolioHealth } = await import("@/lib/portfolio-health-local");
-    const health = await localPortfolioHealth(["ZZZZNOTAREALTICKER1", "ZZZZNOTAREALTICKER2"]);
-    expect(health).toBeNull();
+    const health = await localPortfolioHealth(["ZZZZNOTAREALTICKER1", "ZZZZNOTAREALTICKER2"], { strict: true });
+    expect(health).toMatchObject({ score: null, grade: null, gradeStatus: "insufficient",
+      diagnostics: { requested: 2, covered: 0, freshFinal: 0, meanQualityPct: null } });
   });
 });
