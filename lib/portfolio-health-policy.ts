@@ -31,6 +31,7 @@ import type {
   PortfolioHealth,
 } from "./portfolio";
 import type { CardAction, CardUniverse } from "./shared/card-policy";
+import { nyseSessionsBetween } from "./shared/nyse-calendar";
 import { dayNumber } from "./shared/data-freshness";
 import type { StateKeyParts } from "./grounding/taxonomy";
 
@@ -76,9 +77,6 @@ const DIVERSIFICATION_TARGET = 10;
 /** Signal balance and breadth weights. Evidence freshness is an admission gate. */
 const WEIGHTS = { signal: 0.45, direction: 0.30, diversification: 0.25 } as const;
 
-/** A card at or below this many days old carries no freshness penalty at all —
- *  the normal gap between a bar closing and a read the same or next day. */
-const FRESHNESS_FULL_WEIGHT_DAYS = 2;
 function clamp(n: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, n));
 }
@@ -88,12 +86,40 @@ function toHealthScale(cardScore: number): number {
   return clamp((cardScore + 100) / 2, 0, 100);
 }
 
-const marketDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+const MARKET_CLOCK = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York",
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+// NYSE's published 2026–2028 early closes. Outside this calendar, use the
+// regular 4 PM ET close conservatively until the new dates are published.
+// https://ir.theice.com/press/news-details/2025/NYSE-Group-Announces-2026-2027-and-2028-Holiday-and-Early-Closings-Calendar/
+const EARLY_CLOSES = new Set(["2026-11-27", "2026-12-24", "2027-11-26", "2028-07-03", "2028-11-24"]);
+const DAY_MS = 86_400_000;
+const isoDay = (day: number) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+const isSession = (day: number) => nyseSessionsBetween(new Date((day - 1) * DAY_MS), new Date(day * DAY_MS)) === 1;
 
-function barAge(barDate: string | undefined, now: Date): number | null {
+/** Latest completed NYSE cash session in ET; also keys both route caches. */
+export function latestPortfolioSession(now: Date): string {
+  const parts = Object.fromEntries(MARKET_CLOCK.formatToParts(now).map(({ type, value }) => [type, value]));
+  const date = `${parts.year}-${parts.month}-${parts.day}`;
+  const close = EARLY_CLOSES.has(date) ? 13 * 60 : 16 * 60;
+  let day = dayNumber(date)!;
+  if (Number(parts.hour) * 60 + Number(parts.minute) < close) day--;
+  while (!isSession(day)) day--;
+  return isoDay(day);
+}
+
+function validCardDate(card: HealthCardInput, today: string, latest: string): string | null {
+  const { barDate, isFinal } = card;
   const date = dayNumber(barDate);
-  const today = dayNumber(marketDate.format(now));
-  return date === null || today === null || date > today ? null : today - date;
+  // A partial bar may be from the still-open current session, so its source
+  // date is not invalid merely because that session has not closed. The
+  // diagnostics caller uses today's NY date for validity separately.
+  return date === null || !barDate || barDate > today ||
+    (barDate > latest && isFinal !== false) || !isSession(date) ? null : barDate;
+}
+
+function marketDay(now: Date): string {
+  const p = Object.fromEntries(MARKET_CLOCK.formatToParts(now).map(({ type, value }) => [type, value]));
+  return `${p.year}-${p.month}-${p.day}`;
 }
 
 function quality(card: HealthCardInput): number {
@@ -110,9 +136,8 @@ const MIN_CURRENT_QUALITY = 0.8;
 const MIN_GRADED_NAMES = 3;
 const MIN_GRADED_SHARE = 0.6;
 
-function isEligible(card: HealthCardInput, now: Date): boolean {
-  const age = barAge(card.barDate, now);
-  return age !== null && age <= FRESHNESS_FULL_WEIGHT_DAYS && card.isFinal === true &&
+function isEligible(card: HealthCardInput, latest: string): boolean {
+  return card.barDate === latest && card.isFinal === true &&
     quality(card) >= MIN_CURRENT_QUALITY && Number.isFinite(card.score);
 }
 
@@ -132,12 +157,15 @@ function buildSignalFactor(cards: HealthCardInput[]): HealthFactor {
  * ones (§0's central finding). A single date cannot describe this set
  * honestly; a short distribution can.
  */
-function summarizeBarDates(cards: HealthCardInput[], now: Date): string | null {
-  const dated = cards.filter((c): c is HealthCardInput & { barDate: string } => barAge(c.barDate, now) !== null);
+function summarizeBarDates(cards: HealthCardInput[], today: string, latest: string): string | null {
+  const dated = cards.flatMap(c => {
+    const date = validCardDate(c, today, latest);
+    return date ? [date] : [];
+  });
   if (dated.length === 0) return null;
 
   const counts = new Map<string, number>();
-  for (const c of dated) counts.set(c.barDate, (counts.get(c.barDate) ?? 0) + 1);
+  for (const date of dated) counts.set(date, (counts.get(date) ?? 0) + 1);
   const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1));
 
   const shown = sorted.slice(0, 3).map(([date, n]) => `${n} from ${date}`);
@@ -209,9 +237,8 @@ function buildCoverageFactor(covered: number, requested: number): HealthFactor {
 /**
  * Build a `PortfolioHealth` from locally-computed cards.
  *
- * Returns `null` when not one requested ticker has a card — the honest
- * terminal state. A zero-coverage portfolio has no score, and inventing one
- * (the upstream path's `score ?? 0` behaviour) is worse than saying so.
+ * Returns null for an empty watchlist, and explicit insufficient evidence
+ * for a nonempty watchlist with no eligible cards.
  *
  * @param requestedTickers every ticker on the watchlist, including uncovered ones.
  * @param cards            the subset that had a `ticker_cards` row. Each
@@ -227,11 +254,12 @@ export function buildLocalHealth(
   now: Date = new Date(),
 ): PortfolioHealth | null {
   const requested = new Set(requestedTickers);
-  if (!requested.size || !cards.length) return null;
+  if (!requested.size) return null;
   const available = [...new Map(cards.filter(card => requested.has(card.ticker)).map(card => [card.ticker, card])).values()];
-  if (!available.length) return null;
-  const eligible = available.filter(card => isEligible(card, now));
-  const diagnostics = buildDiagnostics(requested.size, available, now);
+  const latest = latestPortfolioSession(now);
+  const eligible = available.filter(card => isEligible(card, latest));
+  const today = marketDay(now);
+  const diagnostics = buildDiagnostics(requested.size, available, today, latest);
   const eligibleShare = eligible.length / requested.size;
   const gradeStatus = !eligible.length ? "insufficient" :
     eligible.length < MIN_GRADED_NAMES || eligibleShare < MIN_GRADED_SHARE ? "provisional" : "graded";
@@ -249,8 +277,8 @@ export function buildLocalHealth(
     factors.unshift(signal, direction, breadth);
   }
   const score = gradeStatus === "graded" ? rawScore : null;
-  const barDates = summarizeBarDates(available, now);
-  const summary = `${eligible.length} of ${requested.size} watchlist names have an eligible signal (final bar, 0–2 calendar days old, and card quality ≥80%).` +
+  const barDates = summarizeBarDates(available, today, latest);
+  const summary = `${eligible.length} of ${requested.size} watchlist names have an eligible signal (latest completed NYSE session, final bar, and card quality ≥80%).` +
     (gradeStatus === "provisional" ? " Coverage is provisional; the headline grade is withheld." :
       gradeStatus === "insufficient" ? " Insufficient evidence for a grade." : "") +
     (barDates ? ` Bar dates: ${barDates}.` : "");
@@ -260,17 +288,17 @@ export function buildLocalHealth(
 
 
 /** Evidence about the score, not extra factors that quietly move the grade. */
-function buildDiagnostics(requested: number, cards: HealthCardInput[], now: Date): HealthDiagnostics {
+function buildDiagnostics(requested: number, cards: HealthCardInput[], today: string, latest: string): HealthDiagnostics {
   const dates: string[] = [];
   let freshFinal = 0, stale = 0, partial = 0, undated = 0;
   let buy = 0, hold = 0, sell = 0, volatilityKnown = 0, highVolatility = 0;
   for (const card of cards) {
-    const age = barAge(card.barDate, now);
-    if (age === null) undated++;
+    const date = validCardDate(card, today, latest);
+    if (date === null) undated++;
     else {
-      dates.push(card.barDate!);
-      if (age > FRESHNESS_FULL_WEIGHT_DAYS) stale++;
-      else if (card.isFinal === true) freshFinal++;
+      dates.push(date);
+      if (date < latest) stale++;
+      if (date === latest && card.isFinal === true) freshFinal++;
     }
     if (card.isFinal === false) partial++;
     if (card.action === "BUY") buy++;
@@ -285,7 +313,7 @@ function buildDiagnostics(requested: number, cards: HealthCardInput[], now: Date
   }
   dates.sort();
   return { requested, covered: cards.length, freshFinal, stale, partial, undated,
-    meanQualityPct: Math.round(cards.reduce((total, card) => total + quality(card), 0) * 100 / cards.length),
+    meanQualityPct: cards.length ? Math.round(cards.reduce((total, card) => total + quality(card), 0) * 100 / cards.length) : null,
     buy, hold, sell, highVolatility, volatilityKnown,
     oldestBar: dates[0] ?? null, latestBar: dates.at(-1) ?? null };
 }
@@ -337,7 +365,8 @@ export function buildLocalSuggestions(
 ): OptimizerSuggestion[] {
   const out: OptimizerSuggestion[] = [];
 
-  const eligible = cards.filter(card => isEligible(card, now));
+  const latest = latestPortfolioSession(now);
+  const eligible = cards.filter(card => isEligible(card, latest));
   const sells = eligible
     .filter((c) => c.action === "SELL" && c.score <= SUGGEST_SELL_AT)
     .sort((a, b) => a.score - b.score);
