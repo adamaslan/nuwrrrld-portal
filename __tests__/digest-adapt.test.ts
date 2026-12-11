@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adaptLiveSignals, DIGEST_SCHEMA_VERSION, signalsRunHeader } from "@/lib/digest";
+import { adaptLiveSignals, DIGEST_SCHEMA_VERSION, normaliseDigest, signalsRunHeader } from "@/lib/digest";
 
 const FRESH = new Date().toISOString();
 
@@ -296,5 +296,32 @@ describe("signalsRunHeader", () => {
       asOfDate: "2026-11-02",
     });
     expect(label).toBe("Signals last run: time unknown · for trading day 2026-11-02");
+  });
+});
+
+describe("signal freshness without a source timestamp", () => {
+  const sym = { AAPL: { ai_action: "BUY", signals: [] } };
+
+  it.each([
+    ["missing", {}],
+    ["unparsable", { updated: "garbage" }],
+  ])("marks signals stale when batch `updated` is %s", (_label, extra) => {
+    const d = adaptLiveSignals({ date: "2026-07-01", symbols: sym, ...extra });
+    expect(d.lastRunAt).toBeNull();
+    expect(d.signals[0].isStale).toBe(true);
+  });
+
+  it("still trusts the backend's data_quality_score over a missing timestamp", () => {
+    const d = adaptLiveSignals({ date: "2026-07-01", symbols: { AAPL: { data_quality_score: "fresh" } } });
+    expect(d.signals[0].isStale).toBe(false);
+  });
+
+  it("keeps a recent batch timestamp fresh", () => {
+    expect(adaptLiveSignals(payload(sym)).signals[0].isStale).toBe(false);
+  });
+
+  it("normaliseDigest marks a signal with no generated_at stale", () => {
+    const d = normaliseDigest({ signals: [{ ticker: "AAPL" }] }, []);
+    expect(d.signals[0].isStale).toBe(true);
   });
 });
