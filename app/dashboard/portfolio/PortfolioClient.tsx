@@ -453,10 +453,13 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
         )}
         {scoreStatus === "ok" && score && (
           <div className="port-health-result">
+            {score.score === null ? <p className="port-health-text"><strong>{score.gradeStatus === "provisional" ? "Provisional: no grade yet" : "Insufficient evidence to grade"}</strong></p> : (
             <div style={{ display: "flex", alignItems: "baseline", gap: "10px", marginBottom: "8px" }}>
               <span style={{ fontSize: "2rem", fontWeight: 900 }}>{score.score}</span>
               <span style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--cyan)" }}>Grade {score.grade}</span>
             </div>
+            )}
+            {scoreSource === "upstream" && <p className="port-health-source">Source: upstream portfolio service. Input coverage and bar dates are not verified here.</p>}
             {scoreSource === "local" && (
               <p className="port-health-source">
                 Rules-based watchlist score, not a risk score for your actual holdings. It does not see position weights or sector overlap.
@@ -516,7 +519,7 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
           <p className="port-suggestions-empty">
             {watchlist.length === 0
               ? "Add tickers to your watchlist to get suggestions."
-              : "No buy or sell signals for your watchlist right now."}
+              : "No eligible BUY or SELL signals available for this watchlist."}
           </p>
         )}
         {suggestionsStatus === "ok" && suggestions && suggestions.length > 0 && (
@@ -524,12 +527,12 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
             {suggestions.map(s => (
               <div key={s.id} className="port-watch-item" style={{ alignItems: "flex-start", flexDirection: "column", gap: "4px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", width: "100%" }}>
-                  <span className="port-watch-ticker">{s.ticker ?? s.title}</span>
+                  <span className="port-watch-ticker">{s.provenance === "upstream" ? `Unverified upstream item${s.ticker ? ` · ${s.ticker}` : ""}` : s.title}</span>
                   <span className={`port-sector-badge ${s.priority === "high" ? "port-sector-badge--sell" : s.priority === "low" ? "port-sector-badge--hold" : "port-sector-badge--buy"}`}>
-                    {s.priority}
+                    {s.provenance === "upstream" ? "unverified" : s.priority}
                   </span>
                 </div>
-                <p className="port-suggestion-rationale">{s.rationale}</p>
+                {s.provenance !== "upstream" && <p className="port-suggestion-rationale">{s.rationale}</p>}
                 {s.evidence ? (
                   <dl className="port-evidence" aria-label={`Signal evidence for ${s.ticker ?? s.title}`}>
                     <div><dt>Source</dt><dd>NWF short-horizon signal card{ s.evidence.source ? ` · ${s.evidence.source}` : " · producer not reported" }</dd></div>
@@ -539,7 +542,8 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
                     <div><dt>Drivers</dt><dd>{s.evidence.signals.length ? s.evidence.signals.join(" · ") : "Individual drivers not available"}</dd></div>
                     <div><dt>Card quality</dt><dd>{s.evidence.dataQualityPct}%{s.evidence.missingFields.length ? ` · missing ${s.evidence.missingFields.join(", ")}` : ""}{s.evidence.scoreVersion ? ` · ${s.evidence.scoreVersion}` : ""}</dd></div>
                   </dl>
-                ) : s.ticker ? <p className="port-suggestion-rationale">Source did not provide a bar date or signal drivers.</p> : null}
+                ) : s.provenance === "breadth" ? <p className="port-suggestion-rationale">Source: watchlist count. No market data was used.</p>
+                  : <p className="port-suggestion-rationale">{s.provenance === "upstream" ? "Source: upstream portfolio service." : "Source not reported."} No verified bar date or drivers; not shown as a current signal.</p>}
               </div>
             ))}
           </div>
