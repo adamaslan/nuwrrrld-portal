@@ -12,12 +12,30 @@ export interface HealthFactor {
   description: string;
 }
 
+export interface HealthDiagnostics {
+  requested: number;
+  covered: number;
+  freshFinal: number;
+  stale: number;
+  partial: number;
+  undated: number;
+  meanQualityPct: number;
+  buy: number;
+  hold: number;
+  sell: number;
+  highVolatility: number;
+  volatilityKnown: number;
+  oldestBar: string | null;
+  latestBar: string | null;
+}
+
 export interface PortfolioHealth {
   score: number;       // 0–100
   grade: HealthGrade;
   factors: HealthFactor[];
   summary: string;
   generatedAt: string; // ISO
+  diagnostics?: HealthDiagnostics;
 }
 
 export function isHealthFactor(value: unknown): value is HealthFactor {
@@ -50,12 +68,26 @@ export function isPortfolioHealth(value: unknown): value is PortfolioHealth {
   );
 }
 
+export interface OptimizerEvidence {
+  source: string | null;
+  barDate: string | null;
+  isFinal: boolean | null;
+  observedAt: string | null;
+  scoreVersion: string | null;
+  action: "BUY" | "HOLD" | "SELL";
+  score: number;
+  dataQualityPct: number;
+  signals: string[];
+  missingFields: string[];
+}
+
 export interface OptimizerSuggestion {
   id: string;
   title: string;
   rationale: string;
   /** Optional ticker this suggestion relates to */
   ticker?: string;
+  evidence?: OptimizerEvidence;
   priority: 'high' | 'medium' | 'low';
   /** Informational only — not personalised financial advice */
   disclaimer: string;
