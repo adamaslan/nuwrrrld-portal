@@ -217,3 +217,30 @@ describe("buildLocalSuggestions", () => {
     expect(buildLocalSuggestions(cards, 40).length).toBeLessThanOrEqual(6);
   });
 });
+
+it("separates signal confidence from the grade and reports observed risk context", () => {
+  const health = buildLocalHealth(["A", "B", "C", "D"], [
+    card({ ticker: "A", action: "BUY", score: 60, barDate: "2026-12-10", isFinal: true, dataQuality: 1 }),
+    card({ ticker: "B", action: "SELL", score: -60, barDate: "2026-11-10", isFinal: true, dataQuality: 0.5 }),
+    card({ ticker: "C", action: "HOLD", barDate: "2026-12-11", isFinal: false, dataQuality: 0.5 }),
+  ], new Date("2026-12-11T22:00:00Z"))!;
+  expect(health.diagnostics).toMatchObject({
+    requested: 4, covered: 3, freshFinal: 1, stale: 1, partial: 1, undated: 0,
+    meanQualityPct: 67, buy: 1, hold: 1, sell: 1,
+  });
+  expect(health.factors.find(f => f.name === "Directional risk")?.description).toContain("1 BUY");
+  expect(buildLocalHealth(["AAPL"], [card()])?.factors.find(f => f.name === "Directional risk")?.score).toBe(50);
+});
+
+it("cites the bar and scoring inputs without treating unavailable indicators as neutral evidence", () => {
+  const [idea] = buildLocalSuggestions([card({ ticker: "A", score: -60, action: "SELL",
+    source: "modal-eod", barDate: "2026-12-10", isFinal: true, scoreVersion: "fixture-v1",
+    tokens: { direction: "bearish", confluence: "strong", macd: "bearish_cross", rsi: "neutral", adx: "trending", vol: "high" },
+    missingFields: ["rsi"],
+  })], 8);
+  expect(idea.evidence).toMatchObject({ source: "modal-eod", barDate: "2026-12-10", isFinal: true,
+    action: "SELL", score: -60, scoreVersion: "fixture-v1", missingFields: ["RSI"],
+    signals: expect.arrayContaining(["Strong bearish confluence", "MACD: bearish cross"]),
+  });
+  expect(idea.evidence?.signals.join(" ")).not.toMatch(/RSI/);
+});
