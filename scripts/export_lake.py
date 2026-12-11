@@ -55,6 +55,45 @@ TARGETS: tuple[Target, ...] = (
 )
 
 
+# --- Full copy (one-off, manual) -------------------------------------------
+# Every public table, as bronze/full/<table>/<date>-<run>.parquet. Not part of the
+# daily run: the writer is create-only, so repeating it adds a new copy each time
+# (roughly tens of MB against the 5 GB Always Free quota). Run it by hand.
+#
+# Tables that hold user data stay out until Adam clears consent and pseudonymization
+# (the same T6 gate as user_ideas in infra/data-lake). A table is skipped when it has
+# a user_id or user_agent column, or is named below.
+USER_COLUMNS = frozenset({"user_id", "user_agent", "email", "clerk_user_id"})
+FULL_COPY_EXTRA_EXCLUDE = frozenset({
+    "council_messages",    # free text from user sessions (keyed by session_id)
+    "council_verdicts",    # per-session council output
+    "public_demo_usage",   # ip_hash of anonymous visitors
+})
+
+
+def is_excluded_from_full_copy(table: str, columns: list[str]) -> bool:
+    """True when the table may hold user data, so a full copy must skip it."""
+    if table in FULL_COPY_EXTRA_EXCLUDE:
+        return True
+    return any(c.lower() in USER_COLUMNS for c in columns)
+
+
+def full_copy_targets(columns_by_table: dict[str, list[str]]) -> tuple[list[Target], list[str]]:
+    """(targets to export, names skipped). Order is stable (sorted by table name)."""
+    targets: list[Target] = []
+    skipped: list[str] = []
+    for table in sorted(columns_by_table):
+        if not table.replace("_", "").isalnum() or table != table.lower():
+            skipped.append(table)  # odd name: never interpolate it into SQL
+            continue
+        if is_excluded_from_full_copy(table, columns_by_table[table]):
+            skipped.append(table)
+            continue
+        targets.append(Target(f"full/{table}", "bronze", f'SELECT * FROM public."{table}"', "",
+                              must_have_rows=False))
+    return targets, skipped
+
+
 def expected_day(now: dt.datetime | None = None) -> dt.date:
     """The last completed US trading day, approximated as yesterday in ET.
 
@@ -167,7 +206,7 @@ def manifest_line(obj: str, local: Path, rows: int, nbytes: int) -> str:
     return f"{local}\t{obj}\t{rows}\t{nbytes}"
 
 
-def export(day: dt.date | None, out_dir: Path, run_id: str) -> int:
+def export(day: dt.date | None, out_dir: Path, run_id: str, full_copy: bool = False) -> int:
     import psycopg
     import pyarrow as pa
     import pyarrow.parquet as pq
@@ -179,7 +218,20 @@ def export(day: dt.date | None, out_dir: Path, run_id: str) -> int:
 
     with psycopg.connect(url, autocommit=True) as conn:
         conn.execute("SET default_transaction_read_only = on")
-        for target in TARGETS:
+        targets: tuple[Target, ...] = TARGETS
+        if full_copy:
+            rows_cols = conn.execute(
+                "SELECT table_name, column_name FROM information_schema.columns "
+                "WHERE table_schema = 'public' AND table_name IN "
+                "(SELECT table_name FROM information_schema.tables "
+                " WHERE table_schema = 'public' AND table_type = 'BASE TABLE')").fetchall()
+            by_table: dict[str, list[str]] = {}
+            for t, c in rows_cols:
+                by_table.setdefault(t, []).append(c)
+            chosen, skipped = full_copy_targets(by_table)
+            targets = tuple(chosen)
+            print(f"full copy: {len(chosen)} tables, skipped (user data or odd name): {', '.join(skipped) or 'none'}")
+        for target in targets:
             sql = build_sql(target, day)
             with conn.cursor() as cur:
                 cur.execute(sql)
@@ -227,11 +279,15 @@ def export(day: dt.date | None, out_dir: Path, run_id: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--backfill", action="store_true", help="export all history (no day filter)")
+    ap.add_argument("--full-copy", action="store_true",
+                    help="one-off: every non-user table in full, under bronze/full/ (manual runs only)")
     ap.add_argument("--day", type=dt.date.fromisoformat, help="YYYY-MM-DD; default: yesterday ET")
     args = ap.parse_args(argv)
-    day = None if args.backfill else (args.day or expected_day())
+    if args.full_copy and (args.backfill or args.day):
+        ap.error("--full-copy cannot be combined with --backfill or --day")
+    day = None if (args.backfill or args.full_copy) else (args.day or expected_day())
     out = Path(os.environ.get("OUT_DIR", "out"))
-    return export(day, out, new_run_id())
+    return export(day, out, new_run_id(), full_copy=args.full_copy)
 
 
 if __name__ == "__main__":
