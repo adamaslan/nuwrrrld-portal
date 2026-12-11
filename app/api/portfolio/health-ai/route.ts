@@ -399,7 +399,30 @@ export async function POST(req: NextRequest) {
     // behavior, where recordUsage was only ever reached after a response
     // object came back).
     void releaseTokens(userId, promptTokens);
+    // The chain's error message already carries the failure class
+    // ("empty completions" vs "OpenRouter <status>: all models in chain
+    // failed", or an AbortError when MODEL_CHAIN_WALK_BUDGET_MS elapsed).
+    // Map it to a stable `reason` so the client can tell the user *why* the
+    // check failed: the previous bare "AI unavailable" reached production as
+    // "Health check unavailable — try again shortly" after a ~25s walk on
+    // 2026-12-08, with no hint that the cause was provider-side (free-tier
+    // models timing out / rate-limiting), not anything the user did.
+    const errMsg = err instanceof Error ? err.message : "";
+    const statusMatch = errMsg.match(/OpenRouter (\d+)/);
+    const lastStatus = statusMatch ? Number(statusMatch[1]) : null;
+    const reason =
+      (err instanceof Error && err.name === "AbortError") ? "timed_out"
+      : errMsg.includes("empty completions") ? "models_returned_empty"
+      : lastStatus === 429 ? "provider_rate_limited"
+      : lastStatus === 402 ? "provider_quota_exceeded"
+      : lastStatus === 401 || lastStatus === 403 ? "provider_rejected_key"
+      : lastStatus === 400 || lastStatus === 404 ? "models_unavailable"
+      : lastStatus !== null && lastStatus >= 500 ? "provider_error"
+      : "unknown";
     console.error("Health AI error", err);
-    return NextResponse.json({ error: "AI unavailable" }, { status: 503 });
+    return NextResponse.json(
+      { error: "AI unavailable", reason, ...(lastStatus !== null ? { lastStatus } : {}) },
+      { status: 503 },
+    );
   }
 }

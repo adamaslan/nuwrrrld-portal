@@ -17,10 +17,42 @@ interface SectorEntry {
  *  costs more than it tells anyone. */
 const WATCHLIST_WINDOW = 50;
 
+/** User-facing copy for a failed /api/portfolio/health-ai call, keyed on the
+ *  route's error code and (for 503s) the reason it derives from the model
+ *  chain's error. Added after the 2026-12-08 production failure where a
+ *  ~25s free-model chain walk surfaced only "try again shortly": each branch
+ *  names the actual cause and what the user can do about it. */
+function healthCheckErrorCopy(status: number, code: string, reason: string): string {
+  if (code === "daily_limit_reached") return "Today's AI usage limit is reached — it resets at midnight UTC.";
+  if (code === "rate_limit_exceeded") return "Too many checks in the last minute — wait a moment and try again.";
+  if (code === "AI not configured") return "The health check isn't configured on this deployment.";
+  if (code === "AI unavailable") {
+    switch (reason) {
+      case "provider_rate_limited": return "The AI provider is rate-limiting requests right now — try again in a few minutes.";
+      case "provider_quota_exceeded": return "The AI provider's free quota is exhausted — try again later.";
+      case "provider_rejected_key": return "The AI provider rejected this deployment's API key — this is a configuration issue, not something you did.";
+      case "models_returned_empty": return "The AI models answered with empty responses — try again shortly.";
+      case "models_unavailable": return "The configured AI models are unavailable right now — try again later.";
+      case "provider_error": return "The AI provider is having an outage — try again shortly.";
+      case "timed_out": return "No AI model answered in time — the free models are busy, try again shortly.";
+      default: return "No AI model answered — try again shortly.";
+    }
+  }
+  if (status === 429) return "Too many requests — wait a moment and try again.";
+  return "Health check unavailable — try again shortly.";
+}
+
 interface Props {
   initialWatchlist: WatchlistItem[];
   gainers: SectorEntry[];
   losers: SectorEntry[];
+  /** Freshness of the sector-rotation quotes, from gcp3 /industry-intel
+   *  (`quotes_as_of`, falling back to the payload date). Null when the
+   *  upstream response predates the field or the fetch failed — the line is
+   *  simply not rendered then. */
+  sectorQuotesAsOf?: string | null;
+  /** True when gcp3 marked the industry payload partial (some ETFs unpriced). */
+  sectorPartial?: boolean;
 }
 
 function SectorRow({ sector }: { sector: SectorEntry }) {
@@ -68,7 +100,7 @@ function SectorRow({ sector }: { sector: SectorEntry }) {
 }
 
 
-export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
+export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuotesAsOf = null, sectorPartial = false }: Props) {
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>(initialWatchlist);
   const [tickerInput, setTickerInput] = useState("");
   const [addError, setAddError] = useState("");
@@ -279,7 +311,18 @@ export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
       }
       if (!res.ok) {
         setHealthStatus("error");
-        setHealthError("Health check unavailable — try again shortly.");
+        // The API says *why* a check failed (error code +, since the 2026-12-08
+        // production failure that surfaced only "try again shortly", a reason
+        // on 503s). Map it to copy that names the cause so the user knows
+        // whether to retry, wait for the daily reset, or report a config issue.
+        let code = "";
+        let reason = "";
+        try {
+          const body = await res.json();
+          code = typeof body?.error === "string" ? body.error : "";
+          reason = typeof body?.reason === "string" ? body.reason : "";
+        } catch { /* non-JSON error body — fall through to generic copy */ }
+        setHealthError(healthCheckErrorCopy(res.status, code, reason));
         return;
       }
       const contentType = res.headers.get("content-type") ?? "";
@@ -380,7 +423,7 @@ export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
               {visibleWatchlist.map(item => (
                 <div key={item.ticker} className="port-watch-item">
                   <span className="port-watch-ticker">{item.ticker}</span>
-                  <span className="port-watch-date">{new Date(item.addedAt).toLocaleDateString()}</span>
+                  <span className="port-watch-date">added {new Date(item.addedAt).toLocaleDateString()}</span>
                   <button className="port-watch-remove" onClick={() => removeTicker(item.ticker)} aria-label={`Remove ${item.ticker} from watchlist`}>✕</button>
                 </div>
               ))}
@@ -456,7 +499,14 @@ export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
           <p className="port-health-error">Suggestions unavailable — try again shortly.</p>
         )}
         {suggestionsStatus === "ok" && suggestions && suggestions.length === 0 && (
-          <p className="port-suggestions-empty">No suggestions right now — check back after adding tickers.</p>
+          // The copy must not blame an empty watchlist when the watchlist has
+          // names: empty here means every name sat between the buy and sell
+          // thresholds (or the engine doesn't cover it yet).
+          <p className="port-suggestions-empty">
+            {watchlist.length === 0
+              ? "Add tickers to your watchlist to get suggestions."
+              : "No buy or sell signals for your watchlist right now."}
+          </p>
         )}
         {suggestionsStatus === "ok" && suggestions && suggestions.length > 0 && (
           <div className="port-watch-list">
@@ -520,6 +570,11 @@ export function PortfolioClient({ initialWatchlist, gainers, losers }: Props) {
       {allSectors.length > 0 && (
         <div className="port-panel" style={{ gridColumn: "1 / -1" }}>
           <p className="port-panel-title">Sector Rotation · Today</p>
+          {sectorQuotesAsOf && (
+            <p className="port-sector-asof" style={{ fontSize: ".72rem", color: "var(--muted)", margin: "-4px 0 8px" }}>
+              Quotes as of {sectorQuotesAsOf}{sectorPartial ? " · some industries unavailable" : ""}
+            </p>
+          )}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
             <div>
               <p style={{ fontSize: ".72rem", fontWeight: 700, color: "var(--green)", textTransform: "uppercase", marginBottom: "8px" }}>Top Gainers</p>
