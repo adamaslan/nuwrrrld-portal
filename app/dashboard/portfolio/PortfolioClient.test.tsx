@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PortfolioClient } from "./PortfolioClient";
+import { buildLocalHealth, type HealthCardInput } from "@/lib/portfolio-health-policy";
 import type { WatchlistItem } from "@/lib/portfolio";
 
 function makeWatchlist(tickers: string[]): WatchlistItem[] {
@@ -123,4 +124,23 @@ it("labels an upstream item and withholds an unsupported recommendation", async 
   expect(await screen.findByText(/Unverified upstream item/)).toBeInTheDocument();
   expect(screen.getByText(/No verified bar date or drivers/)).toBeInTheDocument();
   expect(screen.queryByText(/BUY now/)).not.toBeInTheDocument();
+});
+
+
+it("separates observed actions and card coverage from the withheld grade", async () => {
+  const tickers = ["A", "B", "C"];
+  const cards: HealthCardInput[] = [
+    { ticker: "A", universe: "stock", action: "BUY", score: 70, dataQuality: 1, barDate: "2026-12-14", isFinal: false },
+    { ticker: "B", universe: "stock", action: "SELL", score: -70, dataQuality: 1, barDate: "2026-12-14", isFinal: false },
+  ];
+  const health = buildLocalHealth(tickers, cards, new Date("2026-12-14T18:00:00Z"));
+  global.fetch = vi.fn(async (url) => url === "/api/portfolio/health"
+    ? Response.json(health, { headers: { "X-Portfolio-Health-Source": "local" } }) : Response.json([]));
+  render(<PortfolioClient initialWatchlist={makeWatchlist(tickers)} gainers={[]} losers={[]} />);
+  fireEvent.click(screen.getByRole("button", { name: /run health score/i }));
+  expect(await screen.findByText("Insufficient evidence to grade", { exact: true })).toBeInTheDocument();
+  expect(screen.getByText("Names with cards")).toBeInTheDocument();
+  expect(screen.getByText("2 of 3 names", { exact: true })).toBeInTheDocument();
+  expect(screen.getByText("1 BUY · 0 HOLD · 1 SELL across all cards, including partials", { exact: true })).toBeInTheDocument();
+  expect(screen.queryByText(/\d+\/100/)).not.toBeInTheDocument();
 });
