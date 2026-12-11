@@ -6,8 +6,8 @@ describe("NWF 2.0 withheld surfaces", () => {
     expect(NWF2_MESSAGE).toBe("See these features in NWF 2.0");
   });
 
-  it("withholds followed tickers and paper portfolios only", () => {
-    expect(nwf2Withheld("followed-tickers")).toBe(true);
+  it("exposes only followed tickers; paper portfolios remain withheld", () => {
+    expect(nwf2Withheld("followed-tickers")).toBe(false);
     expect(nwf2Withheld("paper-portfolios")).toBe(true);
   });
 });

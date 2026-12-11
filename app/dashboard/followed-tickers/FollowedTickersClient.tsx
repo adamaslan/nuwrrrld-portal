@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { FreshnessBadge } from "@/components/evidence/FreshnessBadge";
+import { freshnessOf } from "@/lib/shared/data-freshness";
 import { DEAD_BAND_PCT, HORIZONS } from "@/lib/eval-scoring";
 import {
   HORIZON_LABEL,
@@ -21,11 +22,35 @@ function subscribeNever(): () => void {
 }
 
 function readTodayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
 }
 
 /** Outcome data is graded on trading days; 4 calendar days covers a weekend plus one holiday. */
 const FRESHNESS_CADENCE_DAYS = 4;
+
+const monthFormat = new Intl.DateTimeFormat("en-US", {
+  month: "long", year: "numeric", timeZone: "UTC",
+});
+
+function CohortCoverage({ view, today }: { view: FollowedTickersViewVM; today: string | null }) {
+  const month = view.cohortMonth;
+  const cards = [...view.bulls, ...view.bears];
+  const dates = cards.flatMap(({ lastPriceOn }) => lastPriceOn == null ? [] : [lastPriceOn]);
+  const latest = dates.toSorted().at(-1) ?? null;
+  const { state, ageDays } = freshnessOf(latest, today, FRESHNESS_CADENCE_DAYS);
+  return (
+    <div className="ft-stale">
+      {month && today && month.slice(0, 7) < today.slice(0, 7) && (
+        <p>No {monthFormat.format(new Date(today))} cohort is published; showing the {monthFormat.format(new Date(month))} track record.</p>
+      )}
+      <p>{dates.length} of {cards.length} picks have a recorded close. {latest ? `Latest recorded close: ${latest}.` : "No close date is available."}
+        {state === "stale" && <span className="ft-stale-badge"> stale · {ageDays} days old</span>}
+      </p>
+    </div>
+  );
+}
 
 export function FollowedTickersClient({ initial }: Props) {
   const [view, setView] = useState<FollowedTickersViewVM>(initial);
@@ -126,6 +151,8 @@ export function FollowedTickersClient({ initial }: Props) {
           </button>
         </div>
       </div>
+
+      <CohortCoverage view={view} today={today} />
 
       {staleError && (
         <p className="ft-stale">⚠︎ Couldn&apos;t refresh — showing the last loaded data.</p>
