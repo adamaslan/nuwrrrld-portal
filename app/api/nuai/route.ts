@@ -4,7 +4,7 @@ import { hasEntitlement } from "@/lib/subscription";
 import { parseSubscriptionWithPendingBeta } from "@/lib/subscription-admin-server";
 import { isRefusedQuery, buildDigestLine, NU_AI_DISCLAIMER, NU_AI_DAILY_TOKEN_BUDGET } from "@/lib/nuai";
 import type { ChatRequest } from "@/lib/nuai";
-import { fetchWithModelFallbackChecked } from "@/lib/openrouter";
+import { fetchWithModelFallbackChecked, aiUnavailableBody } from "@/lib/openrouter";
 import { traceCouncilRun } from "@/lib/langsmith-council-trace";
 import { getUsedTokensToday, addTokenUsage } from "@/lib/nuai-db";
 import { getWatchlist } from "@/lib/watchlist-store";
@@ -278,7 +278,10 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     clearTimeout(timer);
+    // aiUnavailableBody adds reason/lastStatus so the client can say why the
+    // chain failed (provider outage, rate limit, quota) instead of the raw
+    // "HTTP 503" the 2026-12-08 outage surfaced as the chat answer.
     console.error("Nu AI error", err);
-    return NextResponse.json({ error: "AI unavailable" }, { status: 503 });
+    return NextResponse.json(aiUnavailableBody(err), { status: 503 });
   }
 }

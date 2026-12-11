@@ -83,19 +83,55 @@ describe("NuAIChat", () => {
     // wasn't backed by any distinguishing signal from the server (same
     // res.status === 429 check the generic error path already handles) and
     // left the user with no visible error and no way to retry. Removed; 429
-    // now falls through to the same `HTTP ${res.status}` error path as any
-    // other non-ok status. See e2e/frontend/nuai-fault-injection.spec.ts's
-    // "OpenRouter HTTP 429" test for the end-to-end version of this.
-    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 429 } as Response);
+    // now falls through to the same non-ok path as any other status, which
+    // names the cause (rate limit / daily budget) instead of a raw "HTTP 429".
+    // See e2e/frontend/nuai-fault-injection.spec.ts's "OpenRouter HTTP 429"
+    // test for the end-to-end version of this.
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 429, json: async () => ({}) } as Response);
     const user = userEvent.setup();
     render(<NuAIChat />);
 
     await user.type(screen.getByPlaceholderText("Ask Nu AI…"), "one more question");
     await user.click(screen.getByRole("button", { name: "↑" }));
 
-    expect(await screen.findByText("HTTP 429")).toBeInTheDocument();
+    expect(await screen.findByText("Too many requests — wait a moment and try again.")).toBeInTheDocument();
     expect(screen.getByPlaceholderText("Ask Nu AI…")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "↑" })).toBeEnabled();
+  });
+
+  it("says why on a reasoned 503 instead of showing a raw HTTP 503", async () => {
+    // The 2026-12-08 provider outage surfaced as a literal "HTTP 503" chat
+    // answer. The route now returns { error, reason, lastStatus }; the client
+    // must translate that into the cause.
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: "AI unavailable", reason: "provider_rate_limited", lastStatus: 429 }),
+    } as Response);
+    const user = userEvent.setup();
+    render(<NuAIChat />);
+
+    await user.type(screen.getByPlaceholderText("Ask Nu AI…"), "question");
+    await user.click(screen.getByRole("button", { name: "↑" }));
+
+    expect(await screen.findByText(/rate-limiting requests right now/)).toBeInTheDocument();
+    expect(screen.queryByText("HTTP 503")).not.toBeInTheDocument();
+  });
+
+  it("falls back to a friendly message on an unreasoned 503", async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 503,
+      json: async () => ({ error: "AI unavailable", reason: "unknown" }),
+    } as Response);
+    const user = userEvent.setup();
+    render(<NuAIChat />);
+
+    await user.type(screen.getByPlaceholderText("Ask Nu AI…"), "question");
+    await user.click(screen.getByRole("button", { name: "↑" }));
+
+    expect(await screen.findByText("Nu AI is unavailable — try again shortly.")).toBeInTheDocument();
+    expect(screen.queryByText("HTTP 503")).not.toBeInTheDocument();
   });
 
   it("shows an upgrade-required error on HTTP 403", async () => {

@@ -3,6 +3,7 @@ import { useState, useRef, useEffect } from "react";
 import { NU_AI_DISCLAIMER } from "@/lib/nuai";
 import type { ChatMessage } from "@/lib/nuai";
 import { consumeSSE } from "@/lib/shared/sse";
+import { aiErrorCopy } from "@/lib/ai-error-copy";
 import { MarkdownLite } from "@/components/MarkdownLite";
 import "./nuai.css";
 
@@ -51,7 +52,14 @@ export function NuAIChat() {
           ? "Nu AI requires a Pro subscription. Upgrade to continue."
           : `HTTP 403`);
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        // The 503 body carries error/reason/lastStatus — name the cause
+        // (provider outage, rate limit, quota) instead of the raw "HTTP 503"
+        // the 2026-12-08 outage surfaced as the chat answer.
+        const data = await res.json().catch(() => ({}));
+        const specific = aiErrorCopy({ status: res.status, code: data?.error, reason: data?.reason });
+        throw new Error(specific || "Nu AI is unavailable — try again shortly.");
+      }
 
       const contentType = res.headers.get("content-type") ?? "";
 

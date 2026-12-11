@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 import { localSignalChat, type SignalChatAnswer } from "@/lib/signal-chat-local";
+import { classifyChainFailure } from "@/lib/openrouter";
 
 const MAX_QUESTION_LENGTH = 500;
 
@@ -32,9 +33,14 @@ export async function POST(
   } catch (err) {
     // Terminal honest state: no upstream agent and nothing to ground a local
     // answer in. Never a speculated answer — see concept-graceful-degradation.
+    // The local path still calls the model chain (runSeat), so classify the
+    // failure and say why: during the 2026-12-08 provider outage this surface
+    // showed only "signal chat unavailable" while every other AI feature was
+    // down for the same reason.
     console.error(`[signals/chat] local path failed for ${ticker}:`, err);
+    const { reason, lastStatus } = classifyChainFailure(err);
     return NextResponse.json(
-      { error: "signal chat unavailable" },
+      { error: "signal chat unavailable", reason, ...(lastStatus !== null ? { lastStatus } : {}) },
       { status: 503, headers: { "X-Signal-Chat-Source": "local" } },
     );
   }

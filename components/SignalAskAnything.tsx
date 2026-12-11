@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { aiErrorCopy } from '@/lib/ai-error-copy';
 
 interface SignalAskAnythingProps {
   /** Ticker to ask about, e.g. "AAPL" */
@@ -37,7 +38,10 @@ export function SignalAskAnything({ ticker }: SignalAskAnythingProps) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(typeof data?.error === 'string' ? data.error : `Error ${res.status}`);
+        // The route's 503 carries reason/lastStatus — say why (provider outage,
+        // rate limit, quota) rather than the bare "signal chat unavailable".
+        const specific = aiErrorCopy({ status: res.status, code: data?.error, reason: data?.reason });
+        setError(specific || (typeof data?.error === 'string' ? data.error : `Error ${res.status}`));
         setStatus('error');
         return;
       }

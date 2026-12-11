@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hasEntitlement } from "@/lib/subscription";
 import { resolveTierWithPendingBeta } from "@/lib/subscription-admin-server";
 import type { SubscriptionStatus } from "@/lib/subscription";
-import { fetchWithModelFallbackChecked, MODEL_CHAIN_WALK_BUDGET_MS, readChunkWithIdleTimeout } from "@/lib/openrouter";
+import { fetchWithModelFallbackChecked, MODEL_CHAIN_WALK_BUDGET_MS, readChunkWithIdleTimeout, aiUnavailableBody } from "@/lib/openrouter";
 import { mapSignalsToHoldFold } from "@/lib/shared/holdfold-map";
 import type { HoldFoldVerdict } from "@/lib/shared/holdfold-map";
 import { buildBriefPrompt, type MarketOverview } from "@/lib/brief-prompt";
@@ -186,7 +186,10 @@ export async function POST(req: NextRequest) {
     });
   } catch (err) {
     clearTimeout(timer);
+    // aiUnavailableBody adds reason/lastStatus so the dashboard can say why
+    // the brief failed (provider outage, rate limit, quota) instead of a bare
+    // "try again shortly".
     console.error("Brief error", err);
-    return NextResponse.json({ error: "AI unavailable" }, { status: 503 });
+    return NextResponse.json(aiUnavailableBody(err), { status: 503 });
   }
 }
