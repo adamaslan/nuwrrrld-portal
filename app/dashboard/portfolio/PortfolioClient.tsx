@@ -464,18 +464,18 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
             {score.summary && <p className="port-health-text">{score.summary}</p>}
             {score.diagnostics && (
               <dl className="port-evidence" aria-label="Watchlist evidence">
-                <div><dt>Signal coverage</dt><dd>{score.diagnostics.covered} of {score.diagnostics.requested} names</dd></div>
-                <div><dt>Recent final bars</dt><dd>{score.diagnostics.freshFinal} of {score.diagnostics.covered} covered names (latest completed NYSE session)</dd></div>
+                <div><dt>Names with cards</dt><dd>{score.diagnostics.covered} of {score.diagnostics.requested} names</dd></div>
+                <div><dt>Latest final bars</dt><dd>{score.diagnostics.freshFinal} of {score.diagnostics.covered} covered names (latest completed NYSE session)</dd></div>
                 <div><dt>Data gaps</dt><dd>{score.diagnostics.stale} older than latest completed session · {score.diagnostics.partial} partial · {score.diagnostics.undated} without a valid date</dd></div>
                 <div><dt>Bar dates</dt><dd>{score.diagnostics.oldestBar ?? "Unknown"}{score.diagnostics.oldestBar !== score.diagnostics.latestBar ? ` to ${score.diagnostics.latestBar}` : ""}</dd></div>
                 <div><dt>Mean card quality</dt><dd>{score.diagnostics.meanQualityPct === null ? "Not measured" : `${score.diagnostics.meanQualityPct}% (input quality, not forecast confidence)`}</dd></div>
-                <div><dt>Signal counts</dt><dd>{score.diagnostics.buy} BUY · {score.diagnostics.hold} HOLD · {score.diagnostics.sell} SELL</dd></div>
+                <div><dt>Observed actions</dt><dd>{score.diagnostics.buy} BUY · {score.diagnostics.hold} HOLD · {score.diagnostics.sell} SELL across all cards, including partials</dd></div>
                 <div><dt>High volatility signal</dt><dd>{score.diagnostics.volatilityKnown ? `${score.diagnostics.highVolatility} of ${score.diagnostics.volatilityKnown} measured names` : "Not measured"}</dd></div>
               </dl>
             )}
-            {score.factors.length > 0 && (
+            {score.factors.some(f => f.name !== "Signal coverage") && (
               <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
-                {score.factors.map(f => (
+                {score.factors.filter(f => f.name !== "Signal coverage").map(f => (
                   <div key={f.name} style={{ display: "flex", justifyContent: "space-between", fontSize: ".82rem" }}>
                     <span>{f.name}<small className="port-factor-detail">{f.description}</small></span>
                     <span className={f.impact === "positive" ? "port-sector-change--up" : f.impact === "negative" ? "port-sector-change--down" : ""}>
