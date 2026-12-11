@@ -70,40 +70,41 @@ async function readCards(tickers: string[]): Promise<{ cards: HealthCardInput[] 
 }
 
 /**
- * Locally-computed health for a watchlist, or `null` when nothing can be
- * scored (no cards, or the read failed).
- *
- * Never throws. This is the fallback path — a throw here would defeat the
- * point, since the caller reaches it precisely because something else already
- * failed.
+ * Dashboard strict mode returns insufficient coverage on a successful empty
+ * read and throws on a failed read. Legacy AI callers retain their fallback.
  */
 export async function localPortfolioHealth(
   tickers: string[],
+  options: { now?: Date; strict?: boolean } = {},
 ): Promise<PortfolioHealth | null> {
   if (tickers.length === 0) return null;
   try {
     const { cards } = await readCards(tickers);
-    return buildLocalHealth(tickers, cards);
+    // Preserve the existing AI fallback contract for non-dashboard callers.
+    return !options.strict && !cards.length ? null : buildLocalHealth(tickers, cards, options.now);
   } catch (err) {
     console.error(
       `[portfolio-health] local_read_failed tickers=${tickers.length} err=${err instanceof Error ? err.message : String(err)}`,
     );
+    if (options.strict) throw err;
     return null;
   }
 }
 
-/** Locally-computed optimizer suggestions. Never throws; `[]` on any failure. */
+/** Locally-computed suggestions. Strict mode surfaces dependency failures. */
 export async function localPortfolioSuggestions(
   tickers: string[],
+  options: { now?: Date; strict?: boolean } = {},
 ): Promise<OptimizerSuggestion[]> {
   if (tickers.length === 0) return [];
   try {
     const { cards } = await readCards(tickers);
-    return buildLocalSuggestions(cards, tickers.length);
+    return buildLocalSuggestions(cards, tickers.length, options.now);
   } catch (err) {
     console.error(
       `[portfolio-suggestions] local_read_failed err=${err instanceof Error ? err.message : String(err)}`,
     );
+    if (options.strict) throw err;
     return [];
   }
 }
