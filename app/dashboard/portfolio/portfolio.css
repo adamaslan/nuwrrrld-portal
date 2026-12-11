@@ -24,24 +24,24 @@
 .port-page h1 { font-size: clamp(1.6rem, 4vw, 2.2rem); font-weight: 900; letter-spacing: -.04em; line-height: 1.1; margin: 0 0 6px; }
 .port-subtitle { color: var(--muted); font-size: .9rem; margin: 0; }
 
-.port-body { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
-@media (max-width: 780px) { .port-body { grid-template-columns: 1fr; } }
+.port-body { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+@media (max-width: 780px) { .port-body { grid-template-columns: minmax(0, 1fr); } }
 
 /* Panel */
-.port-panel { background: var(--surface, #ffffff); border: 1px solid var(--line); border-radius: 0; padding: 20px 22px; }
+.port-panel { min-width: 0; background: var(--surface, #ffffff); border: 1px solid var(--line); border-radius: 0; padding: 20px 22px; }
 .port-panel-title { font-size: .72rem; font-weight: 700; color: var(--cyan); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 14px; }
 
 /* Watchlist */
 .port-watch-add { display: flex; gap: 8px; margin-bottom: 14px; }
-.port-watch-input { flex: 1; background: #ffffff; border: 1px solid var(--line); border-radius: 0; padding: .45rem .75rem; color: var(--ink); font-size: .9rem; text-transform: uppercase; outline: none; }
+.port-watch-input { min-width: 0; flex: 1; background: #ffffff; border: 1px solid var(--line); border-radius: 0; padding: .45rem .75rem; color: var(--ink); font-size: .9rem; text-transform: uppercase; outline: none; }
 .port-watch-input::placeholder { text-transform: none; color: var(--dim); }
 .port-watch-input:focus { border-color: var(--cyan); }
-.port-watch-btn { background: var(--cyan); color: var(--bg); border: none; border-radius: 0; padding: .45rem .9rem; font-size: .85rem; font-weight: 700; cursor: pointer; }
+.port-watch-btn { flex-shrink: 0; background: var(--cyan); color: var(--bg); border: none; border-radius: 0; padding: .45rem .9rem; font-size: .85rem; font-weight: 700; cursor: pointer; }
 .port-watch-btn:disabled { opacity: .5; cursor: not-allowed; }
 .port-watch-btn:hover:not(:disabled) { opacity: .88; }
 .port-watch-list { display: flex; flex-direction: column; gap: 6px; }
 .port-watch-item { display: flex; align-items: center; justify-content: space-between; background: var(--surface-2, #f5f5f5); border: 1px solid var(--line); border-radius: 0; padding: .5rem .85rem; }
-.port-watch-ticker { font-size: .95rem; font-weight: 700; letter-spacing: .03em; }
+.port-watch-ticker { min-width: 0; overflow-wrap: anywhere; font-size: .95rem; font-weight: 700; letter-spacing: .03em; }
 .port-watch-date { font-size: .72rem; color: var(--dim); }
 .port-watch-remove { background: transparent; border: 1px solid var(--line); color: var(--dim); border-radius: 0; padding: .2rem .5rem; font-size: .75rem; cursor: pointer; }
 .port-watch-remove:hover { border-color: var(--red); color: var(--red); }
@@ -49,11 +49,16 @@
 .port-watch-error { font-size: .82rem; color: var(--red); margin-top: .5rem; }
 
 /* Sector rotation */
+/* The sector lists are children of the inline two-column grid. Allow each
+ * column and its row to shrink without imposing its intrinsic text width. */
+.port-panel div:has(> .port-sector-list) { min-width: 0; }
+.port-sector-row > div { min-width: 0; }
+.port-sector-row > div > div:first-child { flex-wrap: wrap; gap: .25rem; }
 .port-sector-list { display: flex; flex-direction: column; gap: 8px; }
 .port-sector-row { display: flex; align-items: center; justify-content: space-between; background: transparent; border: 1px solid var(--line); border-radius: 0; padding: .55rem .9rem; cursor: pointer; transition: background .15s; }
 .port-sector-row:hover { background: rgba(17, 17, 17, .05); }
 .port-sector-row--expanded { background: rgba(17, 17, 17, .06); border-color: rgba(17, 17, 17, .25); }
-.port-sector-name { font-size: .88rem; font-weight: 600; }
+.port-sector-name { overflow-wrap: anywhere; font-size: .88rem; font-weight: 600; }
 .port-sector-change { font-size: .85rem; font-weight: 700; }
 .port-sector-change--up { color: var(--green); }
 .port-sector-change--down { color: var(--red); }
@@ -70,7 +75,7 @@
 .port-health-btn:disabled { opacity: .5; cursor: not-allowed; }
 .port-health-result { background: transparent; border: 1px solid var(--line); border-radius: 0; padding: 1rem 1.1rem; margin-top: 12px; }
 .port-health-label { font-size: .7rem; font-weight: 700; color: var(--cyan); text-transform: uppercase; letter-spacing: .06em; margin-bottom: .5rem; }
-.port-health-text { font-size: .88rem; color: var(--ink); line-height: 1.65; white-space: pre-wrap; }
+.port-health-text { overflow-wrap: anywhere; font-size: .88rem; color: var(--ink); line-height: 1.65; white-space: pre-wrap; }
 .port-health-loading { font-size: .85rem; color: var(--muted); font-style: italic; }
 .port-health-error { font-size: .83rem; color: var(--red); margin-top: .5rem; }
 .port-health-source { font-size: .74rem; color: var(--muted); margin: 0 0 .5rem; letter-spacing: .01em; }
@@ -80,8 +85,9 @@
 .port-disclaimer { font-size: .72rem; color: var(--dim); text-align: center; margin-top: 24px; line-height: 1.6; }
 
 .port-evidence { width: 100%; margin: .45rem 0; padding: .55rem .65rem; border: 1px solid var(--border, #888); font-size: .82rem; overflow-wrap: anywhere; }
-.port-evidence > div { display: grid; grid-template-columns: minmax(6rem, .85fr) minmax(0, 2fr); gap: .55rem; margin: .18rem 0; }
+.port-evidence > div { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 2fr); gap: .55rem; margin: .18rem 0; }
 .port-evidence dt { font-weight: 700; }
 .port-evidence dd { margin: 0; }
+.port-health-result span:has(> .port-factor-detail) + span { flex-shrink: 0; white-space: nowrap; }
 .port-factor-detail { display: block; color: var(--muted); margin-right: .65rem; }
 .port-suggestion-rationale { font-size: .82rem; color: var(--muted); margin: 0; }
