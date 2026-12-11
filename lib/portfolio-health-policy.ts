@@ -194,7 +194,7 @@ function buildDirectionFactor(cards: HealthCardInput[]): HealthFactor {
     name: "Directional risk",
     score,
     impact: impactFor(score),
-    description: `${buys} BUY · ${cards.length - buys - sells} HOLD · ${sells} SELL across covered holdings.`,
+    description: `${buys} BUY · ${cards.length - buys - sells} HOLD · ${sells} SELL among eligible watchlist names.`,
   };
 }
 
