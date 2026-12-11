@@ -19,7 +19,7 @@ export interface HealthDiagnostics {
   stale: number;
   partial: number;
   undated: number;
-  meanQualityPct: number;
+  meanQualityPct: number | null;
   buy: number;
   hold: number;
   sell: number;
