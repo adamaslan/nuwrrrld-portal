@@ -97,7 +97,14 @@ export function adaptLiveSignals(raw: unknown): DigestPayload {
     throw new Error('Invalid /signals response: symbols must be a plain object');
   }
   const symbols = r.symbols as Record<string, unknown>;
-  const fallbackDate = String(r.updated ?? new Date().toISOString());
+  // `updated` is the only source-reported run time. When it is missing or
+  // unparsable, the request time stands in for display fields but must never
+  // be mistaken for data age: signals with no real timestamp are stale.
+  const batchRunAt =
+    typeof r.updated === 'string' && !Number.isNaN(Date.parse(r.updated))
+      ? r.updated
+      : null;
+  const fallbackDate = batchRunAt ?? new Date().toISOString();
 
   // Use Object.entries so the map key (authoritative ticker) is always available
   // even when the inner record omits the redundant `symbol` field.
@@ -137,10 +144,11 @@ export function adaptLiveSignals(raw: unknown): DigestPayload {
       // never trip computeIsStale(), even though ITS data was old — see
       // e2e/frontend/signal-timing.spec.ts's DIAGNOSE test of the same name.
       const rawUpdated = entry.updated;
-      const signalGeneratedAt =
+      const sourceGeneratedAt =
         typeof rawUpdated === 'string' && !Number.isNaN(Date.parse(rawUpdated))
           ? rawUpdated
-          : fallbackDate;
+          : batchRunAt;
+      const signalGeneratedAt = sourceGeneratedAt ?? fallbackDate;
       // Prefer the backend's authoritative data_quality_score when present — it
       // reflects the source industry_cache's true age, not just this signal's
       // own generatedAt timestamp. Fall back to the per-signal timestamp
@@ -148,7 +156,7 @@ export function adaptLiveSignals(raw: unknown): DigestPayload {
       // field yet).
       const isStale = dataQualityScore
         ? dataQualityScore !== 'fresh'
-        : computeIsStale(signalGeneratedAt);
+        : sourceGeneratedAt === null || computeIsStale(sourceGeneratedAt);
       return {
         id: ticker || `signal-${i}`,
         ticker,
@@ -174,11 +182,7 @@ export function adaptLiveSignals(raw: unknown): DigestPayload {
     });
 
   // `date` is the backend's effective trading day (market calendar), not a run
-  // time. `updated` is when the batch actually ran - validate before trusting it.
-  const batchRunAt =
-    typeof r.updated === 'string' && !Number.isNaN(Date.parse(r.updated))
-      ? r.updated
-      : null;
+  // time. `updated` (validated above as batchRunAt) is when the batch ran.
   return {
     schemaVersion: DIGEST_SCHEMA_VERSION,
     periodLabel: `Signals for ${String(r.date ?? '')}`,
@@ -239,7 +243,9 @@ export function normaliseDigest(raw: unknown, sources: string[]): DigestPayload 
   const rawSignals = Array.isArray(r.signals) ? r.signals : [];
   const signals: SignalPayload[] = rawSignals.map((s: unknown, i: number) => {
     const sig = (s ?? {}) as Record<string, unknown>;
-    const generatedAt = String(sig.generated_at ?? sig.generatedAt ?? fallbackDate);
+    const rawGeneratedAt = sig.generated_at ?? sig.generatedAt;
+    const hasSourceTime = typeof rawGeneratedAt === 'string' && !Number.isNaN(Date.parse(rawGeneratedAt));
+    const generatedAt = hasSourceTime ? (rawGeneratedAt as string) : fallbackDate;
     return {
       id: String(sig.id ?? `signal-${i}`),
       ticker: String(sig.ticker ?? ''),
@@ -250,7 +256,8 @@ export function normaliseDigest(raw: unknown, sources: string[]): DigestPayload 
       explanation: String(sig.explanation ?? sig.why ?? sig.reason ?? ''),
       indicators: Array.isArray(sig.indicators) ? sig.indicators.map(String) : [],
       generatedAt,
-      isStale: computeIsStale(generatedAt),
+      // No source timestamp means unknown age, not "just generated".
+      isStale: !hasSourceTime || computeIsStale(generatedAt),
       score: typeof sig.score === 'number' ? sig.score : undefined,
       reasons: Array.isArray(sig.reasons) ? sig.reasons.map(String) : undefined,
       signalCounts:
