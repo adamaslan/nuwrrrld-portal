@@ -148,11 +148,7 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
         setScoreStatus("error");
         // Distinct strings per cause. Three different faults all rendering
         // "Health score unavailable" is what defeated debugging last time.
-        setScoreError(
-          res.status === 503
-            ? "No signals computed for your watchlist yet — the nightly signal run will fill this in."
-            : "Health score unavailable — try again shortly.",
-        );
+        setScoreError("Health score unavailable: could not load signal data. Try again shortly.");
         return;
       }
       const data: unknown = await res.json();
@@ -469,10 +465,10 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
             {score.diagnostics && (
               <dl className="port-evidence" aria-label="Watchlist evidence">
                 <div><dt>Signal coverage</dt><dd>{score.diagnostics.covered} of {score.diagnostics.requested} names</dd></div>
-                <div><dt>Recent final bars</dt><dd>{score.diagnostics.freshFinal} of {score.diagnostics.covered} covered names (0–2 calendar days old)</dd></div>
-                <div><dt>Data gaps</dt><dd>{score.diagnostics.stale} older than 2 days · {score.diagnostics.partial} partial · {score.diagnostics.undated} without a valid date</dd></div>
+                <div><dt>Recent final bars</dt><dd>{score.diagnostics.freshFinal} of {score.diagnostics.covered} covered names (latest completed NYSE session)</dd></div>
+                <div><dt>Data gaps</dt><dd>{score.diagnostics.stale} older than latest completed session · {score.diagnostics.partial} partial · {score.diagnostics.undated} without a valid date</dd></div>
                 <div><dt>Bar dates</dt><dd>{score.diagnostics.oldestBar ?? "Unknown"}{score.diagnostics.oldestBar !== score.diagnostics.latestBar ? ` to ${score.diagnostics.latestBar}` : ""}</dd></div>
-                <div><dt>Mean card quality</dt><dd>{score.diagnostics.meanQualityPct}% (input quality, not forecast confidence)</dd></div>
+                <div><dt>Mean card quality</dt><dd>{score.diagnostics.meanQualityPct === null ? "Not measured" : `${score.diagnostics.meanQualityPct}% (input quality, not forecast confidence)`}</dd></div>
                 <div><dt>Signal counts</dt><dd>{score.diagnostics.buy} BUY · {score.diagnostics.hold} HOLD · {score.diagnostics.sell} SELL</dd></div>
                 <div><dt>High volatility signal</dt><dd>{score.diagnostics.volatilityKnown ? `${score.diagnostics.highVolatility} of ${score.diagnostics.volatilityKnown} measured names` : "Not measured"}</dd></div>
               </dl>
