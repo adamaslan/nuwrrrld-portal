@@ -75,7 +75,9 @@ def _portal_base() -> str:
     image=image,
     secrets=[_SECRET],
     timeout=900,
-    retries=modal.Retries(max_retries=1, initial_delay=120.0),
+    # initial_delay capped at 60s by the Modal SDK (modal.retries.Retries)
+    # as of modal==1.5.2; this was 120.0 and the SDK now rejects it outright.
+    retries=modal.Retries(max_retries=1, initial_delay=60.0),
 )
 def precompute_ai() -> dict:
     """Call POST /api/pipeline/precompute-ai once, and report what it produced."""
