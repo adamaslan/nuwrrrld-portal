@@ -647,6 +647,10 @@ describe("quick ask content budgets", () => {
     await runSeat("T1", [{ role: "user", content: "fixture" }], KEY, 1200, 0.4, "unknown/model", { answerOnly: true });
     expect(JSON.parse(String(spy.mock.calls[0][1]?.body)).reasoning).toBeUndefined();
   });
+  it("names a rejected API key instead of reporting a generic provider outage", async () => {
+    const spy = stubFetchSequence([() => errorResponse(401)]);
+    await expect(callCouncilSeat("T1", "fixture", KEY)).rejects.toMatchObject({ code: "council_provider_auth" });
+  });
   it("reports mixed empty and rate limited chains without claiming all were empty", async () => {
     stubFetchSequence([() => jsonCompletion(""), () => errorResponse(429)]);
     await expect(callCouncilSeat("T1", "fixture", KEY)).rejects.toMatchObject({ code: "council_no_content" });
