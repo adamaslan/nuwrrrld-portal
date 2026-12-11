@@ -1,0 +1,561 @@
+<title>NuWrrrld DB Write Census</title>
+<style>
+  /* Layout: header → Today/Future write-flow diagram (trigger→job→store→page, reads
+     included) → per-pipeline write cards → per-page read cards → write-volume chart →
+     full schema appendix → caveats footer. */
+  :root{
+    --bg:#f6f5f2; --panel:#ffffff; --panel-2:#eef0ec; --ink:#1b2320; --ink-dim:#5b655f;
+    --line:#d8ddd4; --accent:#1d6f5f; --accent-2:#0f3d42; --live:#1d6f5f; --broken:#b5472c;
+    --planned:#6b5b95; --idle:#9aa39a; --read:#2f6690; --mono-bg:#101513; --mono-ink:#dfe8e0;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark){
+    :root:not([data-theme="light"]){
+      --bg:#0e1210; --panel:#161c19; --panel-2:#1d2420; --ink:#e7ebe6; --ink-dim:#9aa39a;
+      --line:#2a332d; --accent:#4fd8ba; --accent-2:#2f9c85; --live:#4fd8ba; --broken:#ff8a65;
+      --planned:#b4a6e0; --idle:#5d665f; --read:#7fb8e8; --mono-bg:#0a0d0b; --mono-ink:#cfe8db;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"]{
+    --bg:#0e1210; --panel:#161c19; --panel-2:#1d2420; --ink:#e7ebe6; --ink-dim:#9aa39a;
+    --line:#2a332d; --accent:#4fd8ba; --accent-2:#2f9c85; --live:#4fd8ba; --broken:#ff8a65;
+    --planned:#b4a6e0; --idle:#5d665f; --read:#7fb8e8; --mono-bg:#0a0d0b; --mono-ink:#cfe8db;
+    color-scheme: dark;
+  }
+  *{box-sizing:border-box}
+  body{background:var(--bg); color:var(--ink); margin:0; font:15px/1.55 'IBM Plex Sans', system-ui, sans-serif;}
+  .wrap{max-width:1180px; margin:0 auto; padding:0 20px 80px;}
+  h1,h2,h3{font-family:'IBM Plex Sans', system-ui, sans-serif; font-weight:650; text-wrap:balance;}
+  .mono{font-family:'IBM Plex Mono', ui-monospace, monospace;}
+  code{font-family:'IBM Plex Mono', ui-monospace, monospace; background:var(--panel-2); padding:1px 6px; border-radius:4px; font-size:.86em;}
+  a{color:var(--accent-2);}
+  :root[data-theme="dark"] a, @media (prefers-color-scheme:dark){ a{color:var(--accent)} }
+
+  /* ---- header ---- */
+  header{padding:48px 0 28px; border-bottom:1px solid var(--line);}
+  .eyebrow{font-family:'IBM Plex Mono', monospace; font-size:12.5px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-dim); margin:0 0 14px;}
+  .eyebrow b{color:var(--accent-2);}
+  :root[data-theme="dark"] .eyebrow b, @media (prefers-color-scheme:dark){ .eyebrow b{color:var(--accent)} }
+  h1.title{font-size:clamp(28px,4.2vw,42px); line-height:1.08; margin:0 0 14px; max-width:880px;}
+  .lede{max-width:700px; color:var(--ink-dim); font-size:16px; margin:0 0 28px;}
+  .tiles{display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px;}
+  .tile{background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px;}
+  .tile .n{font-family:'IBM Plex Mono', monospace; font-size:24px; font-weight:600; font-variant-numeric:tabular-nums;}
+  .tile .l{font-size:12.5px; color:var(--ink-dim); margin-top:4px;}
+  .tile.live .n{color:var(--live)} .tile.broken .n{color:var(--broken)} .tile.planned .n{color:var(--planned)} .tile.read .n{color:var(--read)}
+
+  section{padding:40px 0; border-bottom:1px solid var(--line);}
+  section:last-of-type{border-bottom:none;}
+  .sec-head{display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px;}
+  .sec-head h2{font-size:22px; margin:0;}
+  .sec-sub{color:var(--ink-dim); font-size:13.5px; margin:0 0 20px; max-width:760px;}
+
+  /* ---- toggle ---- */
+  .toggle{display:inline-flex; border:1px solid var(--line); border-radius:999px; overflow:hidden; background:var(--panel);}
+  .toggle button{border:none; background:none; color:var(--ink-dim); font:600 12.5px/1 'IBM Plex Mono',monospace; padding:8px 16px; cursor:pointer; letter-spacing:.03em;}
+  .toggle button[aria-pressed="true"]{background:var(--accent); color:#06231d;}
+  :root[data-theme="dark"] .toggle button[aria-pressed="true"], @media (prefers-color-scheme:dark){ .toggle button[aria-pressed="true"]{color:#04140f;} }
+
+  /* ---- diagram ---- */
+  .diagram-box{overflow-x:auto; border:1px solid var(--line); border-radius:12px; background:var(--panel); padding:14px;}
+  svg#flow{min-width:1060px; width:100%; height:auto; display:block;}
+  .node-box{fill:var(--panel-2); stroke:var(--line); stroke-width:1.2; rx:7;}
+  .node-box.live{stroke:var(--live);}
+  .node-box.broken{stroke:var(--broken);}
+  .node-box.planned{stroke:var(--planned); stroke-dasharray:4 3;}
+  .node-box.idle{stroke:var(--idle); stroke-dasharray:2 3; opacity:.72;}
+  .node-box.external{stroke:var(--read); stroke-dasharray:3 2;}
+  .node-box:hover, .node-box:focus{filter:brightness(1.08); cursor:pointer;}
+  .node-title{font:650 11px 'IBM Plex Sans',sans-serif; fill:var(--ink);}
+  .node-sub{font:9.5px 'IBM Plex Mono',monospace; fill:var(--ink-dim);}
+  .col-label{font:650 10.5px 'IBM Plex Mono',monospace; fill:var(--ink-dim); letter-spacing:.08em; text-transform:uppercase;}
+  .edge{fill:none; stroke:var(--line); stroke-width:1.3;}
+  .edge.live{stroke:var(--live);}
+  .edge.broken{stroke:var(--broken); stroke-dasharray:5 4;}
+  .edge.planned{stroke:var(--planned); stroke-dasharray:2 3;}
+  .edge.read{stroke:var(--read); stroke-width:1.1; stroke-dasharray:1 3.5;}
+  .edge-label{font:9.5px 'IBM Plex Mono',monospace; fill:var(--ink-dim);}
+  .dim{opacity:.18; transition:opacity .15s;}
+
+  .detail{margin-top:16px; background:var(--panel-2); border:1px solid var(--line); border-radius:10px; padding:16px 18px; min-height:64px;}
+  .detail h4{margin:0 0 8px; font-size:14.5px;}
+  .detail .row{display:flex; gap:8px; margin:4px 0; font-size:13px;}
+  .detail .row .k{color:var(--ink-dim); min-width:88px; flex-shrink:0;}
+  .pill{display:inline-block; font:650 10.5px 'IBM Plex Mono',monospace; letter-spacing:.03em; padding:2px 8px; border-radius:999px; text-transform:uppercase;}
+  .pill.live{background:color-mix(in srgb, var(--live) 18%, transparent); color:var(--live);}
+  .pill.broken{background:color-mix(in srgb, var(--broken) 18%, transparent); color:var(--broken);}
+  .pill.planned{background:color-mix(in srgb, var(--planned) 18%, transparent); color:var(--planned);}
+  .pill.idle{background:color-mix(in srgb, var(--idle) 25%, transparent); color:var(--ink-dim);}
+  .pill.external{background:color-mix(in srgb, var(--read) 18%, transparent); color:var(--read);}
+  .legend{display:flex; gap:16px; flex-wrap:wrap; margin-top:12px; font-size:12px; color:var(--ink-dim);}
+  .legend span{display:inline-flex; align-items:center; gap:6px;}
+  .legend i{width:16px; height:2px; display:inline-block;}
+
+  /* ---- cards (writers + pages share this shape) ---- */
+  .repo-card{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:20px 22px; margin-bottom:18px;}
+  .repo-card h3{margin:0 0 4px; font-size:17px; display:flex; align-items:center; gap:10px;}
+  .repo-card .repo-sub{color:var(--ink-dim); font-size:12.5px; margin:0 0 14px;}
+  table.jobs{width:100%; border-collapse:collapse; font-size:12.8px;}
+  table.jobs th{text-align:left; font:650 10.5px 'IBM Plex Mono',monospace; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-dim); border-bottom:1px solid var(--line); padding:6px 8px;}
+  table.jobs td{border-bottom:1px solid var(--line); padding:8px 8px; vertical-align:top;}
+  table.jobs tr:last-child td{border-bottom:none;}
+  .wrap-tbl{overflow-x:auto;}
+  .status-dot{display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:6px;}
+  .status-dot.live{background:var(--live);} .status-dot.broken{background:var(--broken);} .status-dot.planned{background:var(--planned);} .status-dot.external{background:var(--read);}
+
+  /* ---- chart ---- */
+  .chart-box{background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; height:420px;}
+  .chart-note{font-size:12px; color:var(--ink-dim); margin-top:10px;}
+
+  /* ---- schema appendix ---- */
+  .schema-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:14px;}
+  .schema-group{background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px;}
+  .schema-group h4{margin:0 0 10px; font-size:13px; color:var(--accent-2);}
+  :root[data-theme="dark"] .schema-group h4, @media (prefers-color-scheme:dark){ .schema-group h4{color:var(--accent)} }
+  .schema-group ul{margin:0; padding:0; list-style:none; font-size:12.5px;}
+  .schema-group li{padding:3px 0; border-bottom:1px dashed var(--line); font-family:'IBM Plex Mono',monospace; display:flex; justify-content:space-between; gap:8px;}
+  .schema-group li:last-child{border-bottom:none;}
+  .schema-group li .pk{color:var(--ink-dim); font-size:11px;}
+
+  footer{padding:32px 0 10px; color:var(--ink-dim); font-size:12.5px;}
+  footer .cav{background:var(--panel-2); border-radius:10px; padding:14px 16px; margin-bottom:14px;}
+  footer .cav h4{margin:0 0 6px; font-size:12.5px; color:var(--ink);}
+  footer ul{margin:6px 0 0 18px; padding:0;}
+  .example-tag{font:650 9.5px 'IBM Plex Mono',monospace; color:var(--broken); border:1px solid var(--broken); border-radius:4px; padding:1px 5px; margin-left:6px; text-transform:uppercase;}
+</style>
+
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;650&family=IBM+Plex+Mono:wght@400;500;650&display=swap">
+
+<div class="wrap">
+
+<header>
+  <p class="eyebrow">Read from code · <b>nuwrrrld-portal, gcp3, mcp-finance1, homebase, deploy/aws-modal-news</b> · 2026-10-10</p>
+  <h1 class="title">Every write, every read: how data moves through NuWrrrld, end to end</h1>
+  <p class="lede">A census of every scheduled job that writes to a database, traced to the exact file and table — plus every page behind every nav link, traced to where it actually gets what it shows. One pipeline is fully designed and writes zero rows today; one live cron is failing upstream; several nav pages skip the portal's own database entirely and call gcp3's Cloud Run backend directly.</p>
+  <div class="tiles">
+    <div class="tile live"><div class="n">~3,100</div><div class="l">Neon rows/weekday — live write pipelines</div></div>
+    <div class="tile broken"><div class="n">0</div><div class="l">rows from precompute-ai — OpenRouter calls 404ing</div></div>
+    <div class="tile planned"><div class="n">0</div><div class="l">rows from the 4th pipeline (nwf4) — scaffold only</div></div>
+    <div class="tile read"><div class="n">17</div><div class="l">nav pages traced to their data source</div></div>
+    <div class="tile read"><div class="n">6</div><div class="l">of those pages read gcp3 directly, bypassing Neon</div></div>
+  </div>
+</header>
+
+<section id="diagram-sec">
+  <div class="sec-head">
+    <h2>Trigger → job → store → page</h2>
+    <div class="toggle" role="group" aria-label="Diagram mode">
+      <button id="btn-today" aria-pressed="true">Today</button>
+      <button id="btn-future" aria-pressed="false">+ Planned (nwf4)</button>
+    </div>
+  </div>
+  <p class="sec-sub">The left three columns are the write census: cron/scheduler → pipeline job → store. The new right-hand column is every link in the app's two nav bars (the signed-out landing nav and the signed-in dashboard nav), connected back to whichever store — or external service — actually answers that page. Click or focus any box for files, schedule, and exact tables. Dotted blue edges are reads; everything else is the write path from before.</p>
+  <div class="diagram-box">
+    <svg id="flow" viewBox="0 0 960 660" role="img" aria-label="Pipeline write and page read flow diagram"></svg>
+  </div>
+  <div class="detail" id="detail-panel">
+    <h4>Select a node</h4>
+    <p style="margin:0;color:var(--ink-dim);font-size:13px;">Click any trigger, job, store, or page box above to see its files, schedule, and data flow.</p>
+  </div>
+  <div class="legend">
+    <span><i style="background:var(--live)"></i> live, writing</span>
+    <span><i style="background:var(--broken);border-top:2px dashed var(--broken);height:0"></i> live, zero rows (broken upstream)</span>
+    <span><i style="background:var(--planned);border-top:2px dashed var(--planned);height:0"></i> designed, not deployed</span>
+    <span><i style="background:var(--idle);border-top:2px dashed var(--idle);height:0"></i> never deployed</span>
+    <span><i style="background:var(--read);border-top:1px dotted var(--read);height:0"></i> read, by a nav page</span>
+  </div>
+</section>
+
+<section id="pipelines-sec">
+  <div class="sec-head"><h2>Every writer, by repo</h2></div>
+  <p class="sec-sub">File paths are relative to each repo's own root. "Rows/run" is the write fan-out of one invocation, not a daily total — multiply by the run count in "Trigger" for a daily figure.</p>
+
+  <div class="repo-card">
+    <h3><span class="status-dot live"></span>nuwrrrld-portal — Neon/Postgres (+ a Firestore mirror for paper trading)</h3>
+    <p class="repo-sub">Every scheduled writer goes GitHub Actions cron → a Node script or a bare <code>curl</code> → a bearer-protected <code>/api/pipeline/*</code> route → a <code>lib/*-db.ts</code> helper.</p>
+    <div class="wrap-tbl"><table class="jobs">
+      <tr><th>Job</th><th>Schedule</th><th>Route / script</th><th>Writer lib → tables</th><th>Rows/run</th></tr>
+      <tr><td><span class="status-dot live"></span><code>hydrate-universe.yml</code></td><td class="mono">30 22 * * 1-5<br><span style="color:var(--ink-dim)">(weekdays, after close+settle)</span></td><td class="mono">scripts/hydrate-local.mjs →<br>POST /api/pipeline/hydrate-universe</td><td class="mono">lib/ticker-cards-db.ts →<br><code>ticker_universe</code>, <code>ticker_cards</code> (horizons t1+t2)</td><td>~930–1,033 + ~1,860–2,066</td></tr>
+      <tr><td><span class="status-dot broken"></span><code>precompute-ai.yml</code></td><td class="mono">10 0 * * * <br>(daily)</td><td class="mono">POST /api/pipeline/precompute-ai</td><td class="mono">lib/precomputed-ai-db.ts →<br><code>precomputed_ai</code> (PK kind+subject)</td><td>≤10 (ceiling 25) — <b style="color:var(--broken)">observed at 0</b>: every free-tier model in <code>FREE_MODEL_CHAIN</code> is 404ing from OpenRouter per the status doc</td></tr>
+      <tr><td><span class="status-dot live"></span><code>paper-portfolios.yml</code></td><td class="mono">4 slots × weekdays<br>preopen/midday/preclose/settle</td><td class="mono">POST /api/pipeline/paper-portfolios?slot=X</td><td class="mono">lib/paper-db.ts, paper-engine.ts →<br><code>paper_accounts</code>, <code>paper_positions</code>, <code>paper_orders</code>, <code>paper_nav</code>, <code>paper_runs</code>, <code>paper_watchlists</code><br>+ lib/paper-firestore-mirror.ts → Firestore <code>paper/{account}/…</code></td><td>8 accounts × (nav+run guaranteed, orders/positions variable) ≈ 16–90/slot</td></tr>
+      <tr><td><span class="status-dot live"></span><code>track-followed-tickers.yml</code></td><td class="mono">30 20/19 * * 1-5<br>(weekday close, EST/EDT pair)</td><td class="mono">POST /api/pipeline/followed-tickers</td><td class="mono">lib/followed-tickers-db.ts →<br><code>followed_ticker_observations</code>, <code>followed_ticker_scores</code></td><td>1 obs/cohort ticker (cohort is tens of tickers)</td></tr>
+      <tr><td><span class="status-dot live"></span><code>judge-followed-tickers.yml</code></td><td class="mono">0 16 * * 6<br>(Saturdays)</td><td class="mono">POST /api/pipeline/followed-tickers-judge</td><td class="mono"><code>followed_ticker_scores</code> (judge_score, judge_detail)</td><td>1/cohort ticker, weekly</td></tr>
+      <tr><td><span class="status-dot live"></span><code>select-followed-tickers.yml</code></td><td class="mono">0 14 1 * *<br>(1st of month)</td><td class="mono">POST /api/pipeline/followed-tickers-select</td><td class="mono"><code>followed_ticker_picks</code> (ON CONFLICT DO NOTHING)</td><td>~10–30, monthly</td></tr>
+      <tr><td><span class="status-dot live"></span><code>compile-grounding-pack.yml</code></td><td class="mono">23 6 * * 1<br>(Mondays)</td><td class="mono">scripts/compile_grounding_pack.mjs</td><td class="mono"><code>corpus_chunks</code>, <code>grounding_pack</code></td><td>dozens–hundreds, weekly (3 source files in <code>corpus/</code>)</td></tr>
+      <tr><td><span class="status-dot planned"></span><code>afternoon-pipeline.yml</code></td><td class="mono">15:15 ET weekdays<br>(as designed)</td><td class="mono">POST to 4 <code>/api/pipeline/*</code> routes</td><td class="mono">signals-refresh, council-run, theses-score, council-validate-distribution — <b>none of these route directories exist</b> (confirmed by listing <code>app/api/pipeline/</code>)</td><td>0 — every call 404s</td></tr>
+      <tr><td><span class="status-dot idle"></span><code>backup-to-sqlite.yml</code></td><td class="mono">0 3 * * *<br>(daily)</td><td class="mono">scripts/backup-to-sqlite.mjs</td><td class="mono">reads Neon, writes a <b>new local SQLite file</b> as a CI artifact</td><td>not a live-app DB write — excluded from totals</td></tr>
+    </table></div>
+  </div>
+
+  <div class="repo-card">
+    <h3><span class="status-dot live"></span>gcp3 — Firestore</h3>
+    <p class="repo-sub">Cloud Scheduler jobs hit OIDC-gated Cloud Run routes in <code>backend/main.py</code>; every writer funnels through <code>backend/firestore.py</code>'s <code>set_cache()</code> / <code>write_agent_document()</code> / <code>write_checkpoint()</code>, one Firestore doc per cache key. The <b>same Cloud Run service</b> is what nuwrrrld-portal's pages call to read — see the diagram's <code>gcp3api</code> node.</p>
+    <div class="wrap-tbl"><table class="jobs">
+      <tr><th>Scheduler job</th><th>Time (ET)</th><th>Route</th><th>Collection(s)</th></tr>
+      <tr><td><span class="status-dot live"></span><code>compute-returns</code></td><td>6:00 AM Mon–Fri</td><td class="mono">POST /admin/compute-returns</td><td class="mono"><code>gcp3_cache</code> (aggregate docs)</td></tr>
+      <tr><td><span class="status-dot live"></span><code>gcp3-premarket-warmup</code></td><td>8:30 AM Mon–Fri</td><td class="mono">POST /refresh/premarket</td><td class="mono"><code>gcp3_cache</code></td></tr>
+      <tr><td><span class="status-dot live"></span><code>gcp3-fetch</code></td><td>9:30 AM Mon–Fri</td><td class="mono">POST /refresh/fetch</td><td class="mono"><code>gcp3_cache</code> (~one doc per tracked ETF/industry)</td></tr>
+      <tr><td><span class="status-dot broken"></span><code>gcp3-ai-summary-refresh</code></td><td>9:35 AM Mon–Fri</td><td class="mono">POST /refresh/all</td><td class="mono"><code>gcp3_cache</code> — flagged in the repo's own ops doc as now-redundant with fetch+bake</td></tr>
+      <tr><td><span class="status-dot live"></span><code>gcp3-bake</code></td><td>9:45 AM Mon–Fri</td><td class="mono">POST /refresh/bake</td><td class="mono"><code>gcp3_cache</code>, <code>summaries</code> (AI synthesis via Gemini)</td></tr>
+      <tr><td><span class="status-dot live"></span><code>gcp3-midday-intraday-refresh</code></td><td>12:00 PM Mon–Fri</td><td class="mono">POST /refresh/intraday</td><td class="mono"><code>gcp3_cache</code></td></tr>
+      <tr><td><span class="status-dot live"></span><code>gcp3-eod-intraday-refresh</code></td><td>4:15 PM Mon–Fri</td><td class="mono">POST /refresh/intraday?skip_gemini=true</td><td class="mono"><code>gcp3_cache</code></td></tr>
+      <tr><td><span class="status-dot idle"></span><code>gcp3-nightly-cache-purge</code></td><td>2:00 AM daily</td><td class="mono">POST /admin/purge-cache</td><td class="mono">deletes expired <code>gcp3_cache</code> docs — not a write</td></tr>
+    </table></div>
+    <p class="chart-note">Plus GH Action <code>tracker-feed.yml</code> (quotes-only 17:00 UTC, full seed+returns+quotes 23:00 UTC, weekdays) writing <code>etf_history</code> and <code>industry_cache</code> — found directly in <code>.github/workflows/tracker-feed.yml</code>, outside the Cloud Scheduler table above. Reads from the same backend go through <code>GET /signals</code>, <code>/market-overview</code>, <code>/industry-intel</code> — see "How each page gets its data" below.</p>
+  </div>
+
+  <div class="repo-card">
+    <h3><span class="status-dot live"></span>mcp-finance1 — Firestore</h3>
+    <p class="repo-sub"><code>automation/functions/daily_analysis/main.py</code>, a Pub/Sub-triggered Cloud Function. <code>automation/deploy.sh</code> provisions the Cloud Scheduler job that publishes to it.</p>
+    <div class="wrap-tbl"><table class="jobs">
+      <tr><th>Job</th><th>Schedule</th><th>Writes</th><th>Rows/run</th></tr>
+      <tr><td><span class="status-dot live"></span><code>daily_analysis</code> (Pub/Sub)</td><td class="mono">30 16 * * 1-5<br>(weekday close)</td><td class="mono"><code>analysis/{symbol}</code> (batch.set, 1/symbol) + <code>summaries/{date}</code></td><td>15 symbols (<code>DEFAULT_WATCHLIST</code>: AAPL, MSFT, GOOGL, AMZN, NVDA, MU, AMD, TSLA, META, SPY, QQQ, IWM, XLF, XLK, DIA) + 1 summary = <b>16/day</b></td></tr>
+    </table></div>
+    <p class="chart-note">Separately, <code>technical_analysis_mcp/cache/firestore_cache.py</code> writes a tool-result cache and <code>industry_tracker/firebase_cache.py</code> writes per-industry docs — both on-demand (MCP tool calls, CLI runs), no scheduler wiring found for either. Nothing in nuwrrrld-portal's nav reads from this repo — it serves Claude/MCP tool calls, not the web app.</p>
+  </div>
+
+  <div class="repo-card">
+    <h3><span class="status-dot planned"></span>4th pipeline — "nwf4" / AWS-Modal (<code>deploy/aws-modal-news/</code>, untracked)</h3>
+    <p class="repo-sub">The design doc (<code>docs/fin-api-and-4th-aws-modal-pipeline.md</code>) specifies 7 jobs writing Neon news tables and 6 DynamoDB tables. The actual file in the repo today, <code>deploy/aws-modal-news/modal_app.py</code>, contains exactly one function: <code>smoke()</code> — a read-only <code>SELECT 1</code> against Neon and <code>GetItem</code> reads against the 6 DynamoDB tables. No <code>schedule=</code> is set; it runs only via <code>modal run</code> by hand.</p>
+    <div class="wrap-tbl"><table class="jobs">
+      <tr><th>Designed job</th><th>Designed schedule</th><th>Would write</th><th>Status</th></tr>
+      <tr><td class="mono">news_ingest</td><td class="mono">every 2 min, 07:00–20:00 Mon–Fri</td><td class="mono">Neon <code>news_articles</code>, <code>news_article_symbols</code> · DynamoDB <code>nwf_news_cursor</code>, <code>nwf_seen</code></td><td><span class="pill planned">designed, not built</span></td></tr>
+      <tr><td class="mono">news_score_articles</td><td class="mono">spawned by ingest</td><td class="mono">Neon <code>news_article_scores</code> · DynamoDB <code>nwf_llm_cache</code></td><td><span class="pill planned">designed, not built</span></td></tr>
+      <tr><td class="mono">news_corroborate</td><td class="mono">every 30 min, market hours</td><td class="mono"><code>news_articles.corroborated</code> (UPDATE)</td><td><span class="pill planned">designed, not built</span></td></tr>
+      <tr><td class="mono">news_aggregate</td><td class="mono">16:05 ET + 09:20 ET preview</td><td class="mono"><code>news_ticker_scores</code></td><td><span class="pill planned">designed, not built</span></td></tr>
+      <tr><td class="mono">news_label_outcomes</td><td class="mono">19:00 ET trading days</td><td class="mono"><code>news_score_outcomes</code></td><td><span class="pill planned">designed, not built</span></td></tr>
+      <tr><td class="mono">news_accuracy_eval</td><td class="mono">Saturday 10:00 ET</td><td class="mono"><code>news_accuracy</code>, <code>confluence_news_weights</code></td><td><span class="pill planned">designed, not built</span></td></tr>
+      <tr><td class="mono">alpaca_live_poller</td><td class="mono">every minute, 09:30–16:00 ET</td><td class="mono">DynamoDB <code>nwf_live_prices</code> → portal <code>live_prices</code></td><td><span class="pill planned">designed, not built</span></td></tr>
+    </table></div>
+    <p class="chart-note">Per <code>docs/nwf4-pipeline-status.html</code> (2026-10-07/08): of 39 planned features, 13 are "verified live" (connectivity checks only — the smoke test), 2 "provisioned, unused", 22 "designed, not built", 2 deferred. <b>Production write volume from this pipeline today is 0.</b> No nav page reads from it yet either.</p>
+  </div>
+
+</section>
+
+<section id="pages-sec">
+  <div class="sec-head"><h2>How each page gets its data</h2></div>
+  <p class="sec-sub">Every link in the app's two nav bars, in order. "Public nav" is <code>app/page.tsx</code>'s header for signed-out visitors; "App nav" is <code>app/dashboard/page.tsx</code>'s header, shown after Clerk sign-in. Three distinct data paths show up: a direct server-side Neon query, a cross-service HTTP call straight to gcp3's Cloud Run backend (bypassing the portal's own database entirely), and Clerk's <code>publicMetadata</code> for anything about the signed-in user's plan.</p>
+
+  <div class="repo-card">
+    <h3><span class="status-dot external"></span>Public nav — <code>app/page.tsx</code> (signed-out)</h3>
+    <p class="repo-sub">Nav bar: <code>Signals · Portfolio · Nu AI · Sign in · Start free</code>. Footer: <code>Privacy · Terms</code>. A signed-in visitor hitting <code>/</code> is redirected to <code>/dashboard</code> before any of this runs.</p>
+    <div class="wrap-tbl"><table class="jobs">
+      <tr><th>Nav link</th><th>Page file</th><th>Data source</th><th>Notes</th></tr>
+      <tr><td>Home ( <code>/</code> )</td><td class="mono">app/page.tsx</td><td class="mono">gcp3 <code>GET {MCP_URL}/signals</code> (revalidate 3600s) · portal <code>GET /api/council/sample</code> (revalidate 21600s) · Neon <code>backtest_hit_rates</code> via <code>lib/track-record.ts</code> <code>getAggregateTrackRecord()</code></td><td>3 sources fetched in parallel with <code>Promise.allSettled</code> + a 5s timeout race, so one slow source never blocks the page</td></tr>
+      <tr><td>Signals ( <code>/signals</code> )</td><td class="mono">app/signals/page.tsx</td><td class="mono">gcp3 <code>GET {MCP_URL}/signals</code> — direct, no portal DB involved</td><td>marketing page; CTAs point to <code>/pricing</code></td></tr>
+      <tr><td>Portfolio ( <code>/portfolio-intelligence</code> )</td><td class="mono">app/portfolio-intelligence/page.tsx</td><td class="mono">gcp3 <code>GET {MCP_URL}/industry-intel</code> — direct, no portal DB</td><td>marketing page</td></tr>
+      <tr><td>Nu AI ( <code>/ai-assistant</code> )</td><td class="mono">app/ai-assistant/page.tsx + components/landing/PublicCouncilDemo.tsx</td><td class="mono">client-side <code>POST /api/council/public</code> → Neon <code>public_demo_usage</code> (per-IP quota, hashed) + <code>public_demo_cache</code> (answer cache) via <code>lib/public-demo.ts</code>, plus OpenRouter</td><td>the only public-nav page that touches Neon directly</td></tr>
+      <tr><td>Sign in / Start free</td><td class="mono">app/sign-in, app/sign-up</td><td class="mono">Clerk hosted UI</td><td>no app database involved</td></tr>
+      <tr><td>Privacy / Terms</td><td class="mono">app/privacy-policy, app/terms-of-service</td><td class="mono">static content</td><td>no fetch</td></tr>
+    </table></div>
+  </div>
+
+  <div class="repo-card">
+    <h3><span class="status-dot live"></span>App nav — <code>app/dashboard/page.tsx</code> (signed-in)</h3>
+    <p class="repo-sub">Every page below also calls <code>hasEntitlement()</code>/<code>resolveTier()</code> (<code>lib/subscription.ts</code>, <code>lib/subscription-admin.ts</code>), which reads the signed-in user's Clerk <code>publicMetadata</code> — written by the Stripe webhook, not queried from Neon on every page load.</p>
+    <div class="wrap-tbl"><table class="jobs">
+      <tr><th>Nav link</th><th>Page file</th><th>Data source</th><th>Notes</th></tr>
+      <tr><td>Dashboard ( <code>/dashboard</code> )</td><td class="mono">app/dashboard/page.tsx</td><td class="mono">gcp3 <code>GET {MCP_URL}/market-overview</code> (revalidate 900s) + <code>GET {MCP_URL}/signals</code> (revalidate 900s)</td><td>the cockpit's tiles are both gcp3 reads, not Neon</td></tr>
+      <tr><td>Signals ( <code>/dashboard/signals</code> )</td><td class="mono">app/dashboard/signals/page.tsx</td><td class="mono"><code>lib/digest-cache.ts</code> <code>getOrFetchDigest()</code> → Neon <code>signal_digest_cache</code> read-through cache, falls through to gcp3 <code>{MCP_URL}/signals</code> on a miss and writes the result back</td><td>same cache <code>GET /api/signals/digest</code> serves</td></tr>
+      <tr><td>Hold/Fold ( <code>/dashboard/holdfold</code> )</td><td class="mono">app/dashboard/holdfold/page.tsx</td><td class="mono">gcp3 <code>GET {MCP_URL}/signals</code> — direct, its own fetch</td><td>does <b>not</b> call the portal's own <code>/api/holdfold</code> route (which has a separate <code>holdfold_cache</code> table) — two independent paths to the same underlying data</td></tr>
+      <tr><td>Nu AI ( <code>/dashboard/nuai</code> )</td><td class="mono">app/dashboard/nuai/page.tsx + NuAIChat.tsx</td><td class="mono">client-side <code>POST /api/nuai</code> → Neon <code>nuai_usage</code> (daily token-budget check + increment) via <code>lib/nuai-db.ts</code>, plus OpenRouter</td><td></td></tr>
+      <tr><td>Portfolio ( <code>/dashboard/portfolio</code> )</td><td class="mono">app/dashboard/portfolio/page.tsx</td><td class="mono">Neon <code>watchlist_items</code> via <code>lib/watchlist-store.ts</code> <code>getWatchlist()</code> + gcp3 <code>GET {MCP_URL}/industry-intel</code></td><td>one Neon read, one gcp3 read, merged server-side</td></tr>
+      <tr><td>Followed ( <code>/dashboard/followed-tickers</code> )</td><td class="mono">app/dashboard/followed-tickers/page.tsx</td><td class="mono">Neon <code>followed_ticker_picks</code>/<code>_observations</code>/<code>_scores</code> via <code>lib/followed-tickers-db.ts</code> <code>getViewData()</code></td><td>the one page reading the benchmark tables that <code>track/judge/select-followed-tickers.yml</code> write</td></tr>
+      <tr><td>Share ( <code>/dashboard/share</code> )</td><td class="mono">app/dashboard/share/page.tsx + SharePanel.tsx</td><td class="mono">client-side <code>GET /api/referral</code> → Clerk <code>publicMetadata</code> (referral code + credits) — <b>no Neon table</b>, despite earlier inventory tooling tagging this route "neon"</td><td>correction: direct code read found no <code>sql</code>/Neon import in <code>app/api/referral/route.ts</code></td></tr>
+      <tr><td>Billing / Upgrade</td><td class="mono">app/dashboard/billing/page.tsx, app/dashboard/upgrade/page.tsx</td><td class="mono">Clerk <code>publicMetadata</code> (<code>stripe_customer_id</code>, plan tier) via <code>lib/subscription.ts</code></td><td>live Stripe state is fetched at webhook time, not re-queried per page view</td></tr>
+      <tr><td>Founders ( <code>/dashboard/beta</code> )</td><td class="mono">app/dashboard/beta/page.tsx</td><td class="mono">Clerk <code>primaryEmail()</code> via <code>lib/nulogdash.ts</code> · form posts to <code>POST /api/feedback</code> (Neon write, covered in the write census)</td><td></td></tr>
+      <tr><td>nulogdash ( <code>/dashboard/nulogdash</code>, admin-only )</td><td class="mono">app/dashboard/nulogdash/page.tsx</td><td class="mono">local file <code>.nulogdash/latest.json</code> via <code>lib/nulogdash.ts</code> <code>getLatestRun()</code> — <b>not a live Neon/Firestore query</b></td><td>this is the admin console that <i>triggers</i> the pipeline runs in the write census above — it reads the result file the sweep script leaves behind, not a live table</td></tr>
+      <tr><td>Pricing ( <code>/pricing</code> )</td><td class="mono">app/pricing/page.tsx</td><td class="mono">Clerk <code>publicMetadata</code> (current tier) + static Stripe price IDs; checkout goes through <code>POST /api/stripe/checkout</code></td><td>linked from several upgrade banners across the app nav, not a primary nav item</td></tr>
+    </table></div>
+  </div>
+</section>
+
+<section id="chart-sec">
+  <div class="sec-head"><h2>Approximate writes on a live weekday</h2></div>
+  <p class="sec-sub">Guaranteed-minimum counts where the code enforces a fixed fan-out (hydrate-universe, mcp-finance1); midpoint-of-range estimates elsewhere, marked <span class="example-tag">Est.</span>. precompute-ai's bar is its ceiling, not its observed 0.</p>
+  <div class="chart-box"><canvas id="writesChart"></canvas></div>
+  <p class="chart-note">Neon totals assume the standard weekday (hydrate-universe + paper-portfolios ×4 slots + track-followed-tickers). Weekly-only jobs (judge-followed-tickers, compile-grounding-pack) and the monthly select-followed-tickers are excluded from this daily view — see the tables above for their own cadence.</p>
+</section>
+
+<section id="schema-sec">
+  <div class="sec-head"><h2>Every table and collection, by store</h2></div>
+  <p class="sec-sub">Neon: 36 tables in <code>lib/db/schema.sql</code> (mirrored type-for-type in <code>schema.sql.sqlite</code> for the nightly backup only — not a second live database). Grouped by what actually writes to each group.</p>
+  <div class="schema-grid" id="schema-neon"></div>
+
+  <h3 style="margin:28px 0 10px; font-size:16px;">Firestore collections</h3>
+  <div class="schema-grid" id="schema-firestore"></div>
+
+  <h3 style="margin:28px 0 10px; font-size:16px;">DynamoDB tables (nwf4 — designed, free-tier provisioned caps)</h3>
+  <div class="schema-grid" id="schema-dynamo"></div>
+</section>
+
+<footer>
+  <div class="cav">
+    <h4>What this page could not fully reconcile</h4>
+    <ul>
+      <li>Active-ticker-universe size for <code>hydrate-universe</code> is cited differently by two primary docs on the same system: <code>docs/nwf-app-atlas-and-100-pain-points.md</code> says ~933; <code>docs/fin-api-and-4th-aws-modal-pipeline.md</code> (2026-10-07) says 1,033. A separate research pass returned 4,300, which did not match either file on direct read — treated as unverified and not used here.</li>
+      <li><code>paper-portfolios.yml</code>'s route still imports <code>assertNotProductionDb</code>/<code>ProductionDbWriteError</code> from <code>lib/pipeline-db-guard.ts</code> — this page counts it as live based on the cron being enabled, but did not independently confirm the guard allows production writes today.</li>
+      <li><code>live_prices</code> is written continuously by an external worker (<code>homebase/modal_finnhub_ws.py</code>) outside every repo this page read — its actual tick rate is not counted anywhere above.</li>
+      <li><code>gcp3</code> per-job document counts ("tens of docs", "~one per tracked ETF") are read from route names and code structure, not from a live row count — no Firestore console or MCP query backs these numbers.</li>
+      <li><code>homebase/locrun.py</code> and <code>refresh-signals.py</code> write Firestore on every run but no cron, GitHub Actions, or Cloud Scheduler entry triggering either was found in any of the four repos read — excluded from every total above as manual-only.</li>
+      <li><code>docs/nulogdash-inventory.json</code> tags the <code>/api/referral</code> routes with a <code>neon</code> dependency; a direct read of <code>app/api/referral/route.ts</code> found only Clerk calls, no <code>sql</code> import. The inventory tool's tag is treated as stale here, since it's a generated classification and the source file is primary.</li>
+      <li>The exact row volume behind each gcp3-read page (how many docs <code>GET /signals</code>, <code>/market-overview</code>, and <code>/industry-intel</code> actually return) was not measured — these are described as data paths, not counted as writes, since the portal never persists them.</li>
+    </ul>
+  </div>
+  <p>Built for nuwrrrld-portal · sources: <code>.github/workflows/*.yml</code>, <code>app/api/pipeline/*/route.ts</code>, <code>app/page.tsx</code>, <code>app/dashboard/page.tsx</code> and its 11 sub-pages, <code>lib/db/schema.sql</code>, <code>deploy/*/modal_app.py</code>, <code>gcp3/backend/*.py</code>, <code>gcp3/docs/wiki-gcp3/scheduler-jobs-config.md</code>, <code>mcp-finance1/automation/functions/daily_analysis/main.py</code>, <code>docs/fin-api-and-4th-aws-modal-pipeline.md</code>, <code>docs/nwf4-pipeline-status.html</code>, <code>docs/nwf-app-atlas-and-100-pain-points.md</code>. Read 2026-10-10.</p>
+</footer>
+
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+(function(){
+  "use strict";
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ============================== FLOW DIAGRAM ============================== */
+  var NODES = {
+    // column 0: triggers
+    gha:   {x:14, y:70,  w:160, h:54, col:0, status:'live',    title:'GitHub Actions cron', sub:'nuwrrrld-portal · 7 live jobs', detail:{what:'7 scheduled workflows in .github/workflows/*.yml, each curl/node → a bearer-protected /api/pipeline/* route.', files:'.github/workflows/hydrate-universe.yml, paper-portfolios.yml, precompute-ai.yml, track-followed-tickers.yml, judge-followed-tickers.yml, select-followed-tickers.yml, compile-grounding-pack.yml', schedule:'daily to monthly, see pipeline cards', tables:'Neon: ticker_cards, ticker_universe, precomputed_ai, paper_*, followed_ticker_*, corpus_chunks, grounding_pack'}},
+    sched: {x:14, y:150, w:160, h:54, col:0, status:'live',    title:'Cloud Scheduler', sub:'gcp3 · 7 jobs/weekday + purge', detail:{what:'OIDC-gated Cloud Scheduler jobs hitting Cloud Run routes in backend/main.py.', files:'gcp3/backend/main.py, backend/firestore.py', schedule:'6 jobs 6:00 AM–4:15 PM ET weekdays + nightly purge 2:00 AM daily', tables:'Firestore: gcp3_cache, summaries'}},
+    pubsub:{x:14, y:230, w:160, h:54, col:0, status:'live',    title:'Scheduler + Pub/Sub', sub:'mcp-finance1 · 1 job/weekday', detail:{what:'Cloud Scheduler publishes to Pub/Sub; a Cloud Function subscribes and runs the analysis batch.', files:'mcp-finance1/automation/deploy.sh (job def), automation/functions/daily_analysis/main.py', schedule:'30 16 * * 1-5 (weekday close)', tables:'Firestore: analysis/{symbol} ×15, summaries/{date}'}},
+    modal: {x:14, y:310, w:160, h:54, col:0, status:'idle',    title:'Modal (cron)', sub:'universe-hydration — never deployed', detail:{what:'deploy/universe-hydration/modal_app.py has a baked-in schedule.Cron("5 0 * * *") but modal app list shows it was never deployed — confirmed in docs/nwf4-pipeline-status.html.', files:'nuwrrrld-portal/deploy/universe-hydration/modal_app.py', schedule:'designed: 00:05 UTC daily — not running', tables:'would duplicate hydrate-universe.yml’s writes to ticker_cards if ever deployed alongside it'}},
+    manual:{x:14, y:390, w:160, h:54, col:0, status:'idle',    title:'Manual CLI only', sub:'homebase locrun.py / refresh-signals.py', detail:{what:'No cron, GitHub Actions, or Cloud Scheduler entry triggers either script in any of the four repos read — run by hand.', files:'homebase/locrun.py, homebase/refresh-signals.py', schedule:'none found — on demand', tables:'Firestore (project ttb-lang1): analysis/{symbol}, summaries/{date}, scans/{date}, gcp3_cache/{date}, nwf_digest/{date}'}},
+
+    // column 1: jobs
+    hydrate:{x:188, y:40,  w:175, h:48, col:1, status:'live', title:'hydrate-universe', sub:'1×/weekday, 22:30 UTC', detail:{what:'Computes indicators for the whole active universe from Alpaca bars, then PUTs rows to the portal.', files:'scripts/hydrate-local.mjs → app/api/pipeline/hydrate-universe/route.ts → lib/ticker-cards-db.ts', schedule:'30 22 * * 1-5', tables:'Neon ticker_universe (~930–1,033 upserts), ticker_cards (~1,860–2,066 upserts, 2 horizons)'}},
+    precompute:{x:188, y:96, w:175, h:48, col:1, status:'broken', title:'precompute-ai', sub:'1×/day, 00:10 UTC — 0 rows', detail:{what:'Narrates up to 10 watchlist/ranked subjects via OpenRouter free models, then upserts precomputed_ai.', files:'app/api/pipeline/precompute-ai/route.ts → lib/precomputed-ai-db.ts', schedule:'10 0 * * *', tables:'precomputed_ai — currently 0 rows: every model in FREE_MODEL_CHAIN returns 404 from OpenRouter per the status doc'}},
+    paper:{x:188, y:152, w:175, h:48, col:1, status:'live', title:'paper-portfolios', sub:'4×/weekday (4 slots)', detail:{what:'Runs the paper-trading engine for 8 accounts at each of 4 market-session slots, then mirrors to Firestore.', files:'app/api/pipeline/paper-portfolios/route.ts → lib/paper-db.ts, paper-engine.ts, paper-firestore-mirror.ts', schedule:'preopen/midday/preclose/settle, weekdays', tables:'Neon paper_accounts, paper_positions, paper_orders, paper_nav, paper_runs, paper_watchlists + Firestore paper/{account}/…'}},
+    followed:{x:188, y:208, w:175, h:48, col:1, status:'live', title:'followed-tickers (3 jobs)', sub:'daily / weekly / monthly', detail:{what:'Tracks a frozen monthly cohort: daily observation, weekly LLM judge, monthly re-selection.', files:'app/api/pipeline/followed-tickers/route.ts, followed-tickers-judge/route.ts, followed-tickers-select/route.ts → lib/followed-tickers-db.ts', schedule:'track: 1×/weekday · judge: Sat · select: 1st of month', tables:'followed_ticker_observations, followed_ticker_scores, followed_ticker_picks'}},
+    grounding:{x:188, y:264, w:175, h:48, col:1, status:'live', title:'compile-grounding-pack', sub:'1×/week, Mon 06:23 UTC', detail:{what:'Chunks 3 corpus markdown files, extracts rule tuples via one batched LLM call per chunk.', files:'scripts/compile_grounding_pack.mjs, grounding-chunker.mjs', schedule:'23 6 * * 1', tables:'corpus_chunks, grounding_pack — dozens to hundreds of rows, weekly'}},
+    gcp3jobs:{x:188, y:320, w:175, h:48, col:1, status:'live', title:'gcp3 refresh chain', sub:'6 writers + 1 purge/weekday', detail:{what:'premarket-warmup → fetch → bake → midday-intraday → eod-intraday, plus a redundant ai-summary-refresh flagged for removal in the repo’s own ops doc.', files:'gcp3/backend/main.py (routes), backend/firestore.py (set_cache, write_checkpoint)', schedule:'6:00 AM–4:15 PM ET, weekdays', tables:'Firestore gcp3_cache (~one doc per tracked ETF/industry per refresh), summaries'}},
+    trackerfeed:{x:188, y:376, w:175, h:48, col:1, status:'live', title:'tracker-feed.yml', sub:'2×/weekday (quotes / full)', detail:{what:'GitHub Action, separate from Cloud Scheduler — quotes-only pass plus a full seed+returns+quotes pass.', files:'gcp3/.github/workflows/tracker-feed.yml', schedule:'17:00 UTC quotes-only, 23:00 UTC full, weekdays', tables:'Firestore etf_history, industry_cache'}},
+    dailyan:{x:188, y:432, w:175, h:48, col:1, status:'live', title:'daily_analysis', sub:'1×/weekday, 16:30 UTC', detail:{what:'Pub/Sub-triggered Cloud Function scores 15 watchlist symbols with hand-rolled TA (RSI, etc).', files:'mcp-finance1/automation/functions/daily_analysis/main.py', schedule:'30 16 * * 1-5', tables:'Firestore analysis/{symbol} ×15, summaries/{date} ×1'}},
+    nwf4job:{x:188, y:488, w:175, h:48, col:1, status:'planned', title:'nwf4 news pipeline', sub:'7 designed jobs — 0 built', detail:{what:'News ingest, 3-scorer ensemble, aggregation, labeling, weekly accuracy eval, live-price poller — all specified in the design doc, none implemented beyond a smoke test.', files:'deploy/aws-modal-news/modal_app.py (158 lines, one function: smoke())', schedule:'designed: 2-min ingest, 1-min poller, daily label, weekly eval', tables:'would write Neon news_articles/news_article_scores/news_ticker_scores/news_score_outcomes/news_accuracy/confluence_news_weights + DynamoDB nwf_*'}},
+
+    // column 2: stores (+ 3 external, non-DB sources the page column reads from)
+    neon:{x:377, y:40,  w:180, h:118, col:2, status:'live', title:'Neon / Postgres', sub:'36 tables — system of record', detail:{what:'The relational store for every table that needs a SQL join, a window function, or a transaction. Read directly, server-side, by 5 of the app-nav pages.', files:'lib/db/schema.sql (also mirrored, type-for-type, in schema.sql.sqlite for the nightly backup file only)', schedule:'written by 7 live GitHub Actions + on-demand API routes; read by dashboard/signals, nuai, portfolio, followed-tickers, and the public ai-assistant demo', tables:'ticker_cards, ticker_universe, precomputed_ai, paper_*, followed_ticker_*, corpus_chunks, grounding_pack, signal_digest_cache, nuai_usage, watchlist_items, public_demo_*, pipeline_run_log, and 20+ user-action tables'}},
+    firepaper:{x:377, y:168, w:180, h:62, col:2, status:'live', title:'Firestore — paper mirror', sub:'paper/{account}/…', detail:{what:'Best-effort mirror of the Neon paper-trading state, written by the same paper-portfolios run. No nav page reads this mirror directly today.', files:'lib/paper-firestore-mirror.ts', schedule:'same 4×/weekday as paper-portfolios.yml', tables:'paper/{account} doc + positions/orders/nav/runs/watchlist subcollections'}},
+    firegcp3:{x:377, y:240, w:180, h:78, col:2, status:'live', title:'Firestore — gcp3', sub:'gcp3_cache + 3 more', detail:{what:'One doc per cache key — the project’s only datastore (SQLite is a local dev fallback, not production). Pages never query this directly; they call the Cloud Run API below, which reads it server-side.', files:'gcp3/backend/firestore.py, etf_store.py, industry.py', schedule:'6–7×/weekday from Cloud Scheduler + 2×/weekday from tracker-feed.yml', tables:'gcp3_cache, summaries, etf_history, industry_cache'}},
+    gcp3api:{x:377, y:326, w:180, h:48, col:2, status:'external', title:'gcp3 Cloud Run API', sub:'/signals + 2 more reads', detail:{what:'The read surface of the same Cloud Run service the scheduler writes into. 6 of the 11 app-nav/public-nav pages call it directly over HTTP, so the portal’s own Neon database is skipped entirely for that content.', files:'gcp3/backend/main.py (GET routes) — called from nuwrrrld-portal app/page.tsx, app/signals, app/portfolio-intelligence, app/dashboard, app/dashboard/signals, app/dashboard/holdfold, app/dashboard/portfolio', schedule:'on every page request, revalidated every 900–3600s via Next.js fetch caching', tables:'reads Firestore gcp3_cache under the hood — see the firegcp3 node'}},
+    firemcp:{x:377, y:388, w:180, h:56, col:2, status:'live', title:'Firestore — mcp-finance1', sub:'analysis/{symbol}, summaries/{date}', detail:{what:'Written once a day by the daily_analysis Cloud Function for a fixed 15-symbol watchlist. Not read by any nuwrrrld-portal nav page — this repo serves Claude/MCP tool calls, not the web app.', files:'mcp-finance1/automation/functions/daily_analysis/main.py', schedule:'30 16 * * 1-5', tables:'analysis/{symbol} ×15, summaries/{date} ×1'}},
+    clerk:{x:377, y:458, w:180, h:48, col:2, status:'external', title:'Clerk', sub:'publicMetadata: plan, referral', detail:{what:'Not a database this page’s write census covers, but the actual source for every entitlement check and for billing/upgrade/share/founders/pricing. Written by the Stripe webhook and by the referral/admin routes, read by hasEntitlement()/resolveTier().', files:'lib/subscription.ts, lib/subscription-admin.ts, app/api/webhooks/clerk/route.ts, app/api/webhooks/stripe/route.ts', schedule:'read on every dashboard page load; written on sign-up, plan change, and referral redemption', tables:'Clerk publicMetadata — not Neon, despite docs/nulogdash-inventory.json tagging /api/referral as a "neon" dependency'}},
+    file:{x:377, y:518, w:180, h:44, col:2, status:'external', title:'.nulogdash/latest.json', sub:'local file, not a DB', detail:{what:'The admin console’s own sweep run writes this file; the nulogdash page reads it back. It is the one "data source" in this whole diagram that is neither Neon, Firestore, DynamoDB, nor Clerk.', files:'lib/nulogdash.ts getLatestRun()', schedule:'written by an admin-triggered sweep, read on every /dashboard/nulogdash page load', tables:'none — a JSON file on disk'}},
+    dynamo:{x:377, y:574, w:180, h:56, col:2, status:'planned', title:'DynamoDB — nwf4', sub:'6 tables, free-tier caps — designed only', detail:{what:'Small, fast, TTL’d shared state for the planned news pipeline: rate budget, dedupe set, LLM cache, live prices, job locks.', files:'docs/fin-api-and-4th-aws-modal-pipeline.md §5.2', schedule:'designed only — 0 writes today', tables:'nwf_rate_budget, nwf_seen, nwf_news_cursor, nwf_llm_cache, nwf_live_prices, nwf_job_locks'}},
+
+    // column 3: pages (every nav link, public then app)
+    p_home:{x:582, y:36, w:340, h:28, col:3, status:'external', title:'Home  /', sub:'app/page.tsx', detail:{what:'Signed-out landing page. Redirects signed-in visitors straight to /dashboard before fetching anything.', files:'app/page.tsx', schedule:'every page view, 3 sources in parallel, 5s timeout race', tables:'gcp3 /signals, portal /api/council/sample, Neon backtest_hit_rates'}},
+    p_signals_pub:{x:582, y:70, w:340, h:28, col:3, status:'external', title:'Signals  /signals', sub:'app/signals/page.tsx', detail:{what:'Marketing page showing a live signals sample.', files:'app/signals/page.tsx', schedule:'every page view', tables:'gcp3 GET /signals — direct, no portal DB'}},
+    p_portfolio_pub:{x:582, y:104, w:340, h:28, col:3, status:'external', title:'Portfolio  /portfolio-intelligence', sub:'app/portfolio-intelligence/page.tsx', detail:{what:'Marketing page showing a live industry-intel sample.', files:'app/portfolio-intelligence/page.tsx', schedule:'every page view', tables:'gcp3 GET /industry-intel — direct, no portal DB'}},
+    p_nuai_pub:{x:582, y:138, w:340, h:28, col:3, status:'live', title:'Nu AI  /ai-assistant', sub:'app/ai-assistant + PublicCouncilDemo.tsx', detail:{what:'Static page plus a client-side demo chat, rate-limited per IP.', files:'app/ai-assistant/page.tsx, components/landing/PublicCouncilDemo.tsx', schedule:'on every demo question asked', tables:'Neon public_demo_usage (quota), public_demo_cache (answers) via lib/public-demo.ts'}},
+    p_auth:{x:582, y:172, w:340, h:28, col:3, status:'external', title:'Sign in / Start free', sub:'app/sign-in, app/sign-up', detail:{what:'Clerk-hosted authentication UI.', files:'app/sign-in, app/sign-up', schedule:'on every auth attempt', tables:'none — Clerk only'}},
+    p_legal:{x:582, y:206, w:340, h:28, col:3, status:'idle', title:'Privacy / Terms', sub:'app/privacy-policy, app/terms-of-service', detail:{what:'Static legal pages.', files:'app/privacy-policy/page.tsx, app/terms-of-service/page.tsx', schedule:'—', tables:'none — static content'}},
+
+    p_dash:{x:582, y:244, w:340, h:28, col:3, status:'external', title:'Dashboard  /dashboard', sub:'app/dashboard/page.tsx', detail:{what:'Signed-in cockpit. Both headline tiles are gcp3 reads, not Neon.', files:'app/dashboard/page.tsx', schedule:'every page view, 900s revalidate', tables:'gcp3 GET /market-overview + GET /signals'}},
+    p_signals_app:{x:582, y:278, w:340, h:28, col:3, status:'live', title:'Signals  /dashboard/signals', sub:'app/dashboard/signals/page.tsx', detail:{what:'Read-through cache: Neon first, gcp3 on a miss, writes back.', files:'app/dashboard/signals/page.tsx, lib/digest-cache.ts getOrFetchDigest()', schedule:'every page view', tables:'Neon signal_digest_cache; falls back to gcp3 GET /signals'}},
+    p_holdfold_app:{x:582, y:312, w:340, h:28, col:3, status:'external', title:'Hold/Fold  /dashboard/holdfold', sub:'app/dashboard/holdfold/page.tsx', detail:{what:'Its own direct gcp3 fetch — does not call the portal’s own /api/holdfold route or its holdfold_cache table.', files:'app/dashboard/holdfold/page.tsx', schedule:'every page view', tables:'gcp3 GET /signals — direct'}},
+    p_nuai_app:{x:582, y:346, w:340, h:28, col:3, status:'live', title:'Nu AI  /dashboard/nuai', sub:'app/dashboard/nuai/page.tsx, NuAIChat.tsx', detail:{what:'Client-side chat with a daily token budget.', files:'app/dashboard/nuai/page.tsx, components NuAIChat.tsx', schedule:'on every message sent', tables:'Neon nuai_usage via lib/nuai-db.ts, POST /api/nuai'}},
+    p_portfolio_app:{x:582, y:380, w:340, h:28, col:3, status:'live', title:'Portfolio  /dashboard/portfolio', sub:'app/dashboard/portfolio/page.tsx', detail:{what:'One Neon read (the user’s own watchlist) merged with one gcp3 read (industry context).', files:'app/dashboard/portfolio/page.tsx, lib/watchlist-store.ts', schedule:'every page view', tables:'Neon watchlist_items + gcp3 GET /industry-intel'}},
+    p_followed_app:{x:582, y:414, w:340, h:28, col:3, status:'live', title:'Followed  /dashboard/followed-tickers', sub:'app/dashboard/followed-tickers/page.tsx', detail:{what:'The one page that reads the benchmark cohort the followed-ticker pipelines write.', files:'app/dashboard/followed-tickers/page.tsx, lib/followed-tickers-db.ts getViewData()', schedule:'every page view', tables:'Neon followed_ticker_picks, _observations, _scores'}},
+    p_share_app:{x:582, y:448, w:340, h:28, col:3, status:'external', title:'Share  /dashboard/share', sub:'app/dashboard/share/page.tsx, SharePanel.tsx', detail:{what:'Referral code and credit balance come from Clerk, not Neon — corrects an earlier inventory tag of "neon" on this route.', files:'app/dashboard/share/page.tsx, components SharePanel.tsx, app/api/referral/route.ts', schedule:'every page view', tables:'Clerk publicMetadata'}},
+    p_billing_app:{x:582, y:482, w:340, h:28, col:3, status:'external', title:'Billing / Upgrade', sub:'app/dashboard/billing, app/dashboard/upgrade', detail:{what:'Plan and Stripe customer id, both read from Clerk metadata the webhook already wrote.', files:'app/dashboard/billing/page.tsx, app/dashboard/upgrade/page.tsx, lib/subscription.ts', schedule:'every page view', tables:'Clerk publicMetadata'}},
+    p_founders_app:{x:582, y:516, w:340, h:28, col:3, status:'external', title:'Founders  /dashboard/beta', sub:'app/dashboard/beta/page.tsx', detail:{what:'Shows the signed-in user’s own email; its feedback form is a write already covered in the pipeline census.', files:'app/dashboard/beta/page.tsx', schedule:'every page view', tables:'Clerk primaryEmail(); POST /api/feedback writes Neon'}},
+    p_nulogdash_app:{x:582, y:550, w:340, h:28, col:3, status:'idle', title:'nulogdash  /dashboard/nulogdash (admin)', sub:'app/dashboard/nulogdash/page.tsx', detail:{what:'Reads a local JSON file left behind by the admin’s own sweep script — not a live table query.', files:'app/dashboard/nulogdash/page.tsx, lib/nulogdash.ts getLatestRun()', schedule:'every page view (admin-gated)', tables:'.nulogdash/latest.json — a file, not a database'}},
+    p_pricing:{x:582, y:584, w:340, h:28, col:3, status:'external', title:'Pricing  /pricing', sub:'app/pricing/page.tsx', detail:{what:'Shown the current plan from Clerk metadata; checkout starts a new Stripe session.', files:'app/pricing/page.tsx', schedule:'every page view', tables:'Clerk publicMetadata; POST /api/stripe/checkout'}}
+  };
+
+  var EDGES = {
+    today: [
+      ['gha','hydrate','live'],['gha','precompute','broken'],['gha','paper','live'],['gha','followed','live'],['gha','grounding','live'],
+      ['sched','gcp3jobs','live'],['sched','firegcp3','live'],
+      ['pubsub','dailyan','live'],
+      ['modal','hydrate','planned'],
+      ['hydrate','neon','live'],['precompute','neon','broken'],['paper','neon','live'],['paper','firepaper','live'],
+      ['followed','neon','live'],['grounding','neon','live'],
+      ['gcp3jobs','firegcp3','live'],['trackerfeed','firegcp3','live'],['sched','trackerfeed','idle'],
+      ['dailyan','firemcp','live'],
+      ['manual','firegcp3','idle'],
+      ['firegcp3','gcp3api','live']
+    ],
+    future: [
+      ['nwf4job','neon','planned'],['nwf4job','dynamo','planned']
+    ],
+    reads: [
+      ['neon','p_home','read'],['gcp3api','p_home','read'],
+      ['gcp3api','p_signals_pub','read'],
+      ['gcp3api','p_portfolio_pub','read'],
+      ['neon','p_nuai_pub','read'],
+      ['clerk','p_auth','read'],
+      ['gcp3api','p_dash','read'],['clerk','p_dash','read'],
+      ['neon','p_signals_app','read'],['gcp3api','p_signals_app','read'],
+      ['gcp3api','p_holdfold_app','read'],
+      ['neon','p_nuai_app','read'],
+      ['neon','p_portfolio_app','read'],['gcp3api','p_portfolio_app','read'],
+      ['neon','p_followed_app','read'],
+      ['clerk','p_share_app','read'],
+      ['clerk','p_billing_app','read'],
+      ['clerk','p_founders_app','read'],
+      ['file','p_nulogdash_app','read'],
+      ['clerk','p_pricing','read']
+    ]
+  };
+
+  var svg = document.getElementById('flow');
+  var NS = 'http://www.w3.org/2000/svg';
+  function el(tag, attrs){ var e = document.createElementNS(NS, tag); for (var k in attrs) e.setAttribute(k, attrs[k]); return e; }
+
+  function pathBetween(a, b){
+    var x1 = a.x + a.w, y1 = a.y + a.h/2, x2 = b.x, y2 = b.y + b.h/2;
+    var mx = (x1 + x2) / 2;
+    return 'M '+x1+' '+y1+' C '+mx+' '+y1+', '+mx+' '+y2+', '+x2+' '+y2;
+  }
+
+  function renderDiagram(mode){
+    svg.innerHTML = '';
+
+    var labels = ['TRIGGER','PIPELINE JOB','STORE','PAGE (nav link)'];
+    var colX = [14, 188, 377, 582];
+    labels.forEach(function(t, i){
+      var lab = el('text', {x:colX[i], y:20, class:'col-label'}); lab.textContent = t; svg.appendChild(lab);
+    });
+
+    var keys = Object.keys(NODES).filter(function(k){
+      if (mode !== 'future' && (k === 'nwf4job' || k === 'dynamo')) return false;
+      return true;
+    });
+
+    // edges first (under nodes): write edges (today/future) + always-on read edges
+    var edgeList = EDGES.today.slice().concat(EDGES.reads);
+    if (mode === 'future') edgeList = edgeList.concat(EDGES.future);
+    edgeList.forEach(function(e){
+      var a = NODES[e[0]], b = NODES[e[1]];
+      if (!a || !b) return;
+      var cls = e[2] === 'live' ? 'live' : e[2] === 'broken' ? 'broken' : e[2] === 'planned' ? 'planned' : e[2] === 'read' ? 'read' : '';
+      var p = el('path', {d: pathBetween(a,b), class: 'edge ' + cls, 'data-from': e[0], 'data-to': e[1]});
+      svg.appendChild(p);
+    });
+
+    keys.forEach(function(k){
+      var n = NODES[k];
+      var g = el('g', {tabindex:'0', role:'button', 'aria-label': n.title, 'data-key': k});
+      var rect = el('rect', {x:n.x, y:n.y, width:n.w, height:n.h, class:'node-box ' + n.status, rx:7});
+      g.appendChild(rect);
+      var t1 = el('text', {x:n.x+10, y:n.y+(n.h>40?22:18), class:'node-title'}); t1.textContent = n.title; g.appendChild(t1);
+      var t2 = el('text', {x:n.x+10, y:n.y+(n.h>40?38:26), class:'node-sub'}); t2.textContent = n.sub; g.appendChild(t2);
+      g.addEventListener('click', function(){ selectNode(k); });
+      g.addEventListener('keydown', function(ev){ if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); selectNode(k); } });
+      svg.appendChild(g);
+    });
+  }
+
+  function selectNode(k){
+    var n = NODES[k];
+    var all = svg.querySelectorAll('g[data-key], path');
+    all.forEach(function(node){
+      var isThis = node.getAttribute && node.getAttribute('data-key') === k;
+      var isEdge = node.tagName === 'path' && (node.getAttribute('data-from') === k || node.getAttribute('data-to') === k);
+      if (isThis || isEdge) node.classList.remove('dim'); else node.classList.add('dim');
+    });
+    var d = n.detail;
+    var panel = document.getElementById('detail-panel');
+    panel.innerHTML = '<h4>' + n.title + ' <span class="pill ' + n.status + '">' + n.status + '</span></h4>' +
+      '<div class="row"><span class="k">What</span><span>' + d.what + '</span></div>' +
+      '<div class="row"><span class="k">Files</span><span class="mono">' + d.files + '</span></div>' +
+      '<div class="row"><span class="k">Schedule</span><span class="mono">' + d.schedule + '</span></div>' +
+      '<div class="row"><span class="k">Tables / sources</span><span class="mono">' + d.tables + '</span></div>';
+  }
+
+  document.getElementById('btn-today').addEventListener('click', function(){
+    this.setAttribute('aria-pressed','true');
+    document.getElementById('btn-future').setAttribute('aria-pressed','false');
+    renderDiagram('today');
+  });
+  document.getElementById('btn-future').addEventListener('click', function(){
+    this.setAttribute('aria-pressed','true');
+    document.getElementById('btn-today').setAttribute('aria-pressed','false');
+    renderDiagram('future');
+  });
+  renderDiagram('today');
+
+  /* ============================== BAR CHART ============================== */
+  var root = getComputedStyle(document.documentElement);
+  function tok(name){ return root.getPropertyValue(name).trim(); }
+  var ctx = document.getElementById('writesChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: ['hydrate-universe\n(Neon)', 'paper-portfolios\n(Neon, ×4 slots)', 'track-followed-tickers\n(Neon)', 'precompute-ai\n(Neon, ceiling — observed 0)', 'gcp3 refresh chain\n(Firestore, Est.)', 'tracker-feed.yml\n(Firestore, Est.)', 'mcp-finance1\n(Firestore)'],
+      datasets: [{
+        label: 'Approx. rows/docs written on a weekday',
+        data: [2950, 70, 40, 10, 250, 60, 16],
+        backgroundColor: [tok('--live'), tok('--live'), tok('--live'), tok('--broken'), tok('--live'), tok('--live'), tok('--live')],
+        borderRadius: 4,
+        borderSkipped: false
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true, maintainAspectRatio: false,
+      layout: { padding: { left: 4 } },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: tok('--panel-2'), titleColor: tok('--ink'), bodyColor: tok('--ink'), borderColor: tok('--line'), borderWidth: 1,
+          callbacks: { label: function(c){ return c.parsed.x.toLocaleString() + ' rows/docs'; } }
+        }
+      },
+      scales: {
+        x: { ticks: { color: tok('--ink-dim') }, grid: { color: tok('--line') } },
+        y: { ticks: { color: tok('--ink'), font: { family: 'IBM Plex Mono' } }, grid: { display:false } }
+      }
+    }
+  });
+
+  /* ============================== SCHEMA APPENDIX ============================== */
+  var neonGroups = {
+    'Universe & cards (live writer: hydrate-universe)': [['ticker_universe','ticker PK'],['ticker_cards','ticker+horizon PK']],
+    'AI precompute (live writer: precompute-ai, currently 0 rows)': [['precomputed_ai','kind+subject PK']],
+    'Paper trading (live writer: paper-portfolios, ×4 slots/weekday)': [['paper_accounts','account PK'],['paper_runs','account+trade_date+slot PK'],['paper_positions','account+ticker PK'],['paper_orders','uuid PK'],['paper_nav','account+trade_date+slot PK'],['paper_watchlists','—']],
+    'Followed-ticker benchmark (live: daily/weekly/monthly — read by /dashboard/followed-tickers)': [['followed_ticker_picks','cohort+ticker PK'],['followed_ticker_observations','pick_id+date PK'],['followed_ticker_scores','pick_id+horizon PK']],
+    'Grounding corpus (live writer: weekly compile)': [['corpus_chunks','chunk_id PK'],['grounding_pack','state_key+chunk_id UNIQUE'],['grounding_misses','id PK']],
+    'Pipeline observability': [['pipeline_run_log','uuid PK']],
+    'Signal & digest caches (read by /dashboard/signals, portfolio pages)': [['signal_digest_cache','id PK'],['user_digest_cache','user_id PK'],['signal_cache','ticker PK'],['live_prices','ticker PK — external WS worker'],['pending_signals','id PK'],['backtest_hit_rates','ticker+bucket PK — read by Home']],
+    'AI Council (on-demand)': [['council_sessions','uuid PK'],['council_messages','uuid PK'],['council_verdicts','uuid PK'],['council_usage','user_id+date PK']],
+    'Public demo (read+write by /ai-assistant)': [['public_demo_usage','ip-hash+date'],['public_demo_cache','question hash']],
+    'User account & compliance (on-demand)': [['watchlist_items','user_id+ticker PK — read by /dashboard/portfolio'],['consent_records','—'],['legal_consent_events','—'],['disclaimer_acks','—'],['privacy_requests','—'],['user_attribution','user_id PK'],['nuai_usage','user_id+date PK — read/written by /dashboard/nuai'],['holdfold_cache','id PK — unused by /dashboard/holdfold'],['analyze_cache','—']]
+  };
+  var fireGroups = {
+    'gcp3 — live, 6–7×/weekday + 2×/weekday (tracker-feed); read via Cloud Run API by 6 nav pages': [['gcp3_cache','keyed by cache key'],['summaries','date-keyed'],['etf_history','symbol-keyed, years/ subcollection'],['industry_cache','industry-keyed']],
+    'mcp-finance1 — live, 1×/weekday; no nav page reads this': [['analysis','symbol-keyed, 15 docs/run'],['summaries','date-keyed, 1 doc/run']],
+    'mcp-finance1 — on-demand (no scheduler found)': [['mcp_tool_cache (per-tool)','tool-call cache misses'],['industry firebase_cache','CLI/on-demand only']],
+    'nuwrrrld-portal mirror — live, ×4 slots/weekday; unread by any nav page today': [['paper/{account}','doc per account'],['paper/{account}/positions','subcollection'],['paper/{account}/orders','subcollection'],['paper/{account}/nav','subcollection'],['paper/{account}/runs','subcollection']],
+    'homebase — manual CLI only, no cron found': [['analysis/{symbol}','locrun.py'],['summaries/{date}','locrun.py'],['scans/{date}','locrun.py'],['nwf_digest/{date}','locrun.py, refresh-signals.py']]
+  };
+  var dynamoGroups = {
+    'nwf4 — designed only, 0 writes today': [['nwf_rate_budget','4/4 RCU/WCU'],['nwf_seen','3/3'],['nwf_news_cursor','1/1'],['nwf_llm_cache','3/3'],['nwf_live_prices','5/5'],['nwf_job_locks','2/2']]
+  };
+
+  function buildSchema(targetId, groups){
+    var target = document.getElementById(targetId);
+    Object.keys(groups).forEach(function(name){
+      var box = document.createElement('div'); box.className = 'schema-group';
+      var h = document.createElement('h4'); h.textContent = name; box.appendChild(h);
+      var ul = document.createElement('ul');
+      groups[name].forEach(function(row){
+        var li = document.createElement('li');
+        var span1 = document.createElement('span'); span1.textContent = row[0];
+        var span2 = document.createElement('span'); span2.className = 'pk'; span2.textContent = row[1];
+        li.appendChild(span1); li.appendChild(span2);
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+      target.appendChild(box);
+    });
+  }
+  buildSchema('schema-neon', neonGroups);
+  buildSchema('schema-firestore', fireGroups);
+  buildSchema('schema-dynamo', dynamoGroups);
+
+})();
+</script>

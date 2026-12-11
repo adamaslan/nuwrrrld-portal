@@ -1,0 +1,289 @@
+<title>Pipeline Four Test Run</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a test report. Verdict header, a left-to-right stage strip (click a stage for evidence),
+   a pass/fail chart per layer, the raw smoke JSON, the live Alpaca news sample, then findings. */
+:root {
+  --bg: #f2f4f6; --surface: #ffffff; --surface-2: #e8ecf0; --fg: #172029; --muted: #55626f; --line: #d4dbe2;
+  --accent: #14697f;
+  --pass: #1f7a45; --pass-bg: #e0f1e6;
+  --warn: #8f6a12; --warn-bg: #f6ecd0;
+  --fail: #a33d2c; --fail-bg: #f7e3de;
+  --idle: #6a7580; --idle-bg: #e8ecf0;
+  --display: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --body: "IBM Plex Sans", system-ui, -apple-system, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #10161d; --surface: #161e27; --surface-2: #1d2733; --fg: #e6ebef; --muted: #8e9aa7; --line: #263240;
+    --accent: #5fb8c9; --pass: #5fae77; --pass-bg: #15271d; --warn: #c9a24a; --warn-bg: #261f0e;
+    --fail: #d98273; --fail-bg: #2b1814; --idle: #7d8894; --idle-bg: #1d2733; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #10161d; --surface: #161e27; --surface-2: #1d2733; --fg: #e6ebef; --muted: #8e9aa7; --line: #263240;
+  --accent: #5fb8c9; --pass: #5fae77; --pass-bg: #15271d; --warn: #c9a24a; --warn-bg: #261f0e;
+  --fail: #d98273; --fail-bg: #2b1814; --idle: #7d8894; --idle-bg: #1d2733; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; margin: 0; }
+main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 64px; display: flex; flex-direction: column; gap: 40px; }
+h1, h2, h3 { font-family: var(--display); margin: 0; font-weight: 600; text-wrap: balance; }
+h1 { font-size: clamp(24px, 4.4vw, 34px); line-height: 1.15; letter-spacing: -0.01em; }
+h2 { font-size: 14px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+h3 { font-size: 15px; }
+p { margin: 0; max-width: 70ch; }
+code { font-family: var(--mono); font-size: 0.9em; background: var(--surface-2); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+a { color: var(--accent); }
+section, header { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.meta { font-family: var(--mono); font-size: 11.5px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+.sub { color: var(--muted); font-size: 13.5px; }
+header { border-bottom: 1px solid var(--line); padding-bottom: 26px; }
+.verdicts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.verdict { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.verdict .big { font-family: var(--display); font-size: 22px; font-weight: 600; }
+.verdict.pass .big { color: var(--pass); } .verdict.warn .big { color: var(--warn); } .verdict.fail .big { color: var(--fail); }
+.verdict span.l { font-size: 12.5px; color: var(--muted); }
+.pill { font-family: var(--mono); font-size: 11px; padding: 3px 9px; border-radius: 99px; white-space: nowrap; display: inline-block; font-weight: 500; }
+.pill.pass { background: var(--pass-bg); color: var(--pass); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.fail { background: var(--fail-bg); color: var(--fail); }
+.pill.idle { background: var(--idle-bg); color: var(--idle); }
+.strip-wrap { overflow-x: auto; }
+.strip { display: grid; grid-template-columns: repeat(6, minmax(150px, 1fr)); gap: 0; min-width: 920px; }
+.stage { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 6px; padding: 14px 14px 16px; border: 1px solid var(--line); background: var(--surface); margin-left: -1px; position: relative; }
+.stage:first-child { border-radius: 8px 0 0 8px; margin-left: 0; } .stage:last-child { border-radius: 0 8px 8px 0; }
+.stage:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 2; }
+.stage[aria-pressed="true"] { background: var(--surface-2); }
+.stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--idle); }
+.stage.pass::after { background: var(--pass); } .stage.warn::after { background: var(--warn); } .stage.fail::after { background: var(--fail); }
+.stage .n { font-family: var(--mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.stage .t { font-family: var(--display); font-size: 14px; font-weight: 600; color: var(--fg); }
+.detail { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: flex; flex-direction: column; gap: 8px; }
+.detail ul { margin: 0; padding-left: 1.1em; display: grid; gap: 4px; font-size: 13.5px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.chart-box { position: relative; height: 240px; }
+.chart-fallback { display: none; font-family: var(--mono); font-size: 12.5px; color: var(--muted); white-space: pre-wrap; }
+pre.json { margin: 0; font-family: var(--mono); font-size: 12.5px; background: var(--surface-2); border-radius: 8px; padding: 12px 14px; overflow-x: auto; line-height: 1.5; }
+.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-size: 13px; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--mono); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: var(--surface-2); }
+tr:last-child td { border-bottom: none; }
+td.m { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
+.finding { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+.findings { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+footer { border-top: 1px solid var(--line); padding-top: 18px; font-size: 12.5px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
+@media (prefers-reduced-motion: no-preference) { .stage { transition: background 0.15s; } }
+</style>
+
+<main>
+  <header>
+    <span class="meta">nuwrrrld-portal · deploy/aws-modal-news · run 2026-10-08, 16:02–16:10 EDT</span>
+    <h1>Pipeline Four: the plumbing works, the pipeline is not built</h1>
+    <p>Every connection the 4th pipeline depends on answered correctly today, from inside Modal and from the laptop. Alpaca news returns real articles and pages cleanly. None of the seven jobs that would turn those articles into scores exist yet, so an end-to-end run was not possible and was not faked.</p>
+    <div class="verdicts">
+      <div class="verdict pass"><span class="big">PASS</span><span class="l">Reachability: Alpaca, 6 DynamoDB tables, Neon, all from one Modal container (smoke OK, 8.1 s wall)</span></div>
+      <div class="verdict pass"><span class="big">PASS</span><span class="l">Alpaca news fetch: 50 articles in 210 ms, page 2 returned 50 more with 0 overlap</span></div>
+      <div class="verdict fail"><span class="big">0 of 7</span><span class="l">Pipeline jobs implemented; 0 of 7 <code>news_*</code> Neon tables exist; <code>ticker_cards</code> has none of the 4 new columns</span></div>
+    </div>
+  </header>
+
+  <section>
+    <div class="section-head">
+      <h2>Stage strip</h2>
+      <p class="sub">The pipeline in the order data would flow. Select a stage for what was run and what it showed.</p>
+    </div>
+    <div class="strip-wrap"><div class="strip" id="strip" role="group" aria-label="Pipeline stages"></div></div>
+    <div class="detail" id="detail" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Checks by layer</h2>
+      <p class="sub">Each bar counts individual checks run or required, by outcome. "Not built" means there was nothing to run.</p>
+    </div>
+    <div class="card">
+      <div class="chart-box"><canvas id="layerChart" role="img" aria-label="Checks by layer and outcome"></canvas></div>
+      <pre class="chart-fallback" id="chartFallback"></pre>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Smoke result, as returned</h2>
+      <p class="sub">Output of <code>modal run deploy/aws-modal-news/modal_app.py</code>. The function returns booleans only, so no secret values appear.</p>
+    </div>
+    <div class="two">
+      <pre class="json">{
+  "alpaca_ok": true,
+  "alpaca_is_open": false,
+  "dynamodb_tables": {
+    "nwf_rate_budget": "reachable",
+    "nwf_seen": "reachable",
+    "nwf_news_cursor": "reachable",
+    "nwf_llm_cache": "reachable",
+    "nwf_live_prices": "reachable",
+    "nwf_job_locks": "reachable"
+  },
+  "dynamodb_ok": true,
+  "neon_ok": true
+}
+smoke OK</pre>
+      <div class="card" style="display:flex;flex-direction:column;gap:8px">
+        <h3>Cross-checks from outside Modal</h3>
+        <div class="sub">AWS CLI with the admin profile, Modal CLI, read-only.</div>
+        <ul style="margin:0;padding-left:1.1em;display:grid;gap:5px;font-size:13.5px">
+          <li>All 6 DynamoDB tables <code>ACTIVE</code>, 0 items each, capacity 4/4, 3/3, 1/1, 3/3, 5/5, 2/2.</li>
+          <li>Modal secrets <code>nuwrrrld-db</code>, <code>-market</code>, <code>-aws</code> last used by this run.</li>
+          <li>Volumes <code>nwf4-raw</code> and <code>nwf4-models</code> exist. Not inspected for contents.</li>
+          <li>App <code>nwf4</code> is ephemeral (state <code>stopped</code> after the run). Nothing is deployed on a schedule.</li>
+          <li><code>alpaca_is_open: false</code> is correct: the run started after the 16:00 ET close.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Live Alpaca news sample</h2>
+      <p class="sub">First 8 of 50 articles from <code>/v1beta1/news</code> for AAPL, NVDA, MSFT, TSLA, newest first, read 2026-10-08. Headlines are third-party content, shown only to prove the feed is live.</p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Created (UTC)</th><th>ID</th><th>Source</th><th>Tickers (first 4)</th><th>Headline</th></tr></thead>
+        <tbody id="news"></tbody>
+      </table>
+    </div>
+    <div class="verdicts">
+      <div class="verdict"><span class="big">210 ms</span><span class="l">one request, limit=50, 4 symbols</span></div>
+      <div class="verdict"><span class="big">50 + 50</span><span class="l">pages 1 and 2, <code>next_page_token</code> worked, 0 shared IDs</span></div>
+      <div class="verdict"><span class="big">32 / 50</span><span class="l">articles had a <code>summary</code>; 0 had <code>content</code> (not requested)</span></div>
+      <div class="verdict"><span class="big">1 source</span><span class="l">all 50 articles are from one vendor, spanning 12 h (07:31 to 19:23 UTC)</span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Findings</h2>
+      <p class="sub">What this run turned up that you may want to act on.</p>
+    </div>
+    <div class="findings">
+      <div class="finding"><span class="pill fail">Doc bug</span><h3>The documented smoke command prints nothing</h3>
+        <p>The docstring says <code>modal run …/modal_app.py::smoke</code>. That runs the function but throws away its return value, so the run looks silent. Running the file without <code>::smoke</code> invokes <code>main()</code>, which prints the JSON and asserts. The docstring's command should drop <code>::smoke</code>.</p></div>
+      <div class="finding"><span class="pill warn">Design input</span><h3>News bodies are not in the default response</h3>
+        <p>All 50 articles had empty <code>content</code>. If the FinBERT and lexicon scorers need full text, the ingest job must request it explicitly. Summaries exist on about two in three articles, so scoring on headline plus summary needs a fallback for the rest.</p></div>
+      <div class="finding"><span class="pill warn">Design input</span><h3>Corroboration may matter more than planned</h3>
+        <p>For these four mega-cap tickers every article came from a single source. The design's Finnhub cross-check is the only second opinion, so its coverage for less-covered tickers deserves a test before the aggregator relies on it.</p></div>
+      <div class="finding"><span class="pill pass">Consistent</span><h3>Rate limit matches the budget design</h3>
+        <p>The response advertised a 200 requests-a-minute limit, which agrees with the 190-a-minute shared budget cap in the market-data rule. 199 remained after the call.</p></div>
+      <div class="finding"><span class="pill idle">Limit of this test</span><h3>"Reachable" means read access only</h3>
+        <p>The smoke check does <code>GetItem</code> on a missing key per table and <code>SELECT 1</code> on Neon. It does not test writes, so the <code>nwf_seen</code> dedupe, cursor updates and any Neon inserts are untested here. The earlier round-trip write test is recorded in the design doc, not repeated.</p></div>
+      <div class="finding"><span class="pill idle">Not run</span><h3>Items skipped on purpose</h3>
+        <p>No writes to DynamoDB or Neon, no <code>modal deploy</code>, no migration on <code>ticker_cards</code> (a live 2,016-row table, which needs the confirmation gate). No FinBERT or LLM calls, since the scorers are not written.</p></div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Sources: this session's <code>modal run</code>, Modal and AWS CLIs, one read-only Python probe against the Alpaca data API and Neon (<code>to_regclass</code> and an information_schema lookup). Design reference: <code>docs/fin-api-and-4th-aws-modal-pipeline.md</code>.</span>
+    <span>No keys, tokens, connection strings or account identifiers are included on this page.</span>
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var LABEL = { pass: "Pass", warn: "Partial", fail: "Not built", idle: "Not run" };
+
+  var STAGES = [
+    { id: "src", n: "Source", t: "Alpaca news", s: "pass",
+      body: "Fetched live news for four tickers over the data API and paged through it.",
+      items: ["HTTP 200 in 210 ms for 50 articles; second page also 50, no duplicate IDs.", "Advertised limit 200 a minute, 199 left after the call.", "Bodies not in the default response; summaries on 32 of 50."] },
+    { id: "ing", n: "Job 1", t: "news_ingest", s: "fail",
+      body: "The poller that would write articles into storage every two minutes in market hours.",
+      items: ["No function with this name exists in the nwf4 app.", "The app has only smoke() and has never been deployed on a schedule."] },
+    { id: "sto", n: "Storage", t: "DynamoDB + Volumes", s: "pass",
+      body: "Six scoped tables and two Modal Volumes the jobs will write to.",
+      items: ["6 of 6 tables ACTIVE and readable from the Modal container with the scoped credentials.", "Both Volumes exist; contents not inspected. Writes not tested in this run."] },
+    { id: "sco", n: "Jobs 2-3", t: "Scoring", s: "fail",
+      body: "Lexicon, FinBERT and a capped LLM scorer, plus Finnhub corroboration.",
+      items: ["Not written. The image has no transformers dependency yet.", "Nothing to run, so no score was produced."] },
+    { id: "neo", n: "Neon", t: "news_* schema", s: "warn",
+      body: "Database reachable; the news tables and the new card columns are absent.",
+      items: ["SELECT 1 succeeded from Modal.", "7 of 7 news_* tables: to_regclass returns null.", "ticker_cards has 2,016 rows and none of confluence_technical, news_score, news_vote, news_weight_version."] },
+    { id: "con", n: "Product", t: "Confluence weight", s: "idle",
+      body: "The news term in the card score, hardcoded at weight 0 by design until live accuracy is proven.",
+      items: ["Depends on every stage to its left. Not testable today."] }
+  ];
+
+  var strip = document.getElementById("strip"), detail = document.getElementById("detail");
+  function show(id) {
+    STAGES.forEach(function (s, i) { strip.children[i].setAttribute("aria-pressed", s.id === id ? "true" : "false"); });
+    var s = STAGES.filter(function (x) { return x.id === id; })[0];
+    detail.innerHTML = '<span class="pill ' + s.s + '">' + LABEL[s.s] + '</span><h3>' + s.t + '</h3><p>' + s.body + '</p><ul>' +
+      s.items.map(function (i) { return "<li>" + i + "</li>"; }).join("") + "</ul>";
+  }
+  STAGES.forEach(function (s) {
+    var b = document.createElement("button");
+    b.className = "stage " + s.s; b.type = "button"; b.setAttribute("aria-pressed", "false");
+    b.innerHTML = '<span class="n">' + s.n + '</span><span class="t">' + s.t + '</span><span class="pill ' + s.s + '" style="align-self:flex-start">' + LABEL[s.s] + "</span>";
+    b.addEventListener("click", function () { show(s.id); });
+    strip.appendChild(b);
+  });
+  show("ing");
+
+  var NEWS = [
+    ["2026-10-08 19:23", 62259206, "benzinga", "AAPL", "Apple Could Be the ‘Toll Collector’ of Consumer AI. Dan Ives Sees $75 More Per Share"],
+    ["2026-10-08 19:10", 62258814, "benzinga", "AAPL COIN HOOD MSFT", "Solana Tops NYSE Trade Count: Can Robinhood, Coinbase, Hyperliquid Keep Up?"],
+    ["2026-10-08 19:04", 62258644, "benzinga", "ACN AMZN BAH CRWD", "Anthropic Launches Cyber Mission To Equip Defenders With AI Tools, Research, And Resources…"],
+    ["2026-10-08 18:41", 62258043, "benzinga", "ADBE AMD AVGO CTSH", "Microsoft's Visa Freeze Could Trigger an AI 'Brain Drain'"],
+    ["2026-10-08 18:18", 62257221, "benzinga", "AMD AVGO MSFT NVDA", "OpenAI Revenue $20B Below Previous Reports, ORCL, NVDA Tumble"],
+    ["2026-10-08 17:44", 62255961, "benzinga", "AAPL", "Apple Names New M&A Chief in Latest Shake-Up Under CEO John Ternus"],
+    ["2026-10-08 17:37", 62255776, "benzinga", "AAPL AMD AMZN BTCUSD", "Stock Reaction To Samsung And TSMC Earnings Is An Early Indicator Of A Market Character Shift…"],
+    ["2026-10-08 17:37", 62255747, "benzinga", "AAPL TTD", "Apple fixed The Trade Desk’s Safari ad problem, but broader ad tech restrictions could be next"]
+  ];
+  var tb = document.getElementById("news");
+  NEWS.forEach(function (r) {
+    var tr = document.createElement("tr");
+    [r[0], r[1], r[2], r[3], r[4]].forEach(function (v, i) {
+      var td = document.createElement("td"); if (i < 4) td.className = "m"; td.textContent = v; tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+
+  // Checks by layer: counts of individual checks, by outcome.
+  var LAYERS = ["Reachability", "Alpaca news", "DynamoDB", "Neon", "Modal jobs"];
+  var DATA = {
+    pass: [3, 4, 6, 1, 0],
+    fail: [0, 0, 0, 8, 7],
+    idle: [0, 0, 0, 0, 0]
+  };
+  function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function fallback() {
+    var el = document.getElementById("chartFallback");
+    el.textContent = LAYERS.map(function (l, i) { return l + ": " + DATA.pass[i] + " passed, " + DATA.fail[i] + " not built"; }).join("\n");
+    el.style.display = "block";
+  }
+  if (window.Chart) {
+    try {
+      new Chart(document.getElementById("layerChart").getContext("2d"), {
+        type: "bar",
+        data: { labels: LAYERS, datasets: [
+          { label: "Passed", data: DATA.pass, backgroundColor: cssVar("--pass"), borderRadius: 3 },
+          { label: "Not built", data: DATA.fail, backgroundColor: cssVar("--fail"), borderRadius: 3 }
+        ] },
+        options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, layout: { padding: { left: 4 } },
+          scales: {
+            x: { stacked: true, ticks: { color: cssVar("--muted"), precision: 0, font: { family: "IBM Plex Mono", size: 11 } }, grid: { color: cssVar("--line") } },
+            y: { stacked: true, ticks: { color: cssVar("--fg"), font: { family: "IBM Plex Sans", size: 12 } }, grid: { display: false } }
+          },
+          plugins: { legend: { position: "bottom", labels: { color: cssVar("--muted"), boxWidth: 10, boxHeight: 10, font: { family: "IBM Plex Mono", size: 11 } } } }
+        }
+      });
+    } catch (e) { fallback(); }
+  } else { fallback(); }
+})();
+</script>

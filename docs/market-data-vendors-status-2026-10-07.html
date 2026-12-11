@@ -1,0 +1,152 @@
+<title>Market Data Vendor Status</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap">
+<style>
+/* Layout: one verdict strip, three vendor columns, then a host-by-host wiring matrix and an action list. */
+:root {
+  --bg: #f3f4f1;
+  --surface: #ffffff;
+  --fg: #1b2420;
+  --muted: #5d6a63;
+  --line: #d8dcd5;
+  --accent: #1f6b52;
+  --ok: #1f7a4d;
+  --warn: #a8660a;
+  --bad: #b3302a;
+  --ok-bg: #e0f1e7;
+  --warn-bg: #f8ebd2;
+  --bad-bg: #f6dedb;
+  --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101613; --surface: #18201c; --fg: #e5ebe7; --muted: #94a39a; --line: #2c3832;
+    --accent: #5fc79f; --ok: #62cf93; --warn: #e5a94a; --bad: #f07d73;
+    --ok-bg: #1a3326; --warn-bg: #3a2c12; --bad-bg: #3d1e1b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101613; --surface: #18201c; --fg: #e5ebe7; --muted: #94a39a; --line: #2c3832;
+  --accent: #5fc79f; --ok: #62cf93; --warn: #e5a94a; --bad: #f07d73;
+  --ok-bg: #1a3326; --warn-bg: #3a2c12; --bad-bg: #3d1e1b; color-scheme: dark;
+}
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+main { max-width: 1040px; margin: 0 auto; padding: 32px 16px 56px; display: flex; flex-direction: column; gap: 36px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.1; }
+h2 { font-size: 22px; }
+h3 { font-size: 18px; }
+p { margin: 0; max-width: 68ch; }
+.meta { font-family: var(--mono); font-size: 12px; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; }
+header { display: flex; flex-direction: column; gap: 12px; }
+.lede { font-size: 17px; color: var(--fg); }
+.verdict { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 16px 18px; display: grid; gap: 10px; }
+.verdict li { margin-left: 1.1em; }
+.verdict ul { margin: 0; padding: 0; display: grid; gap: 6px; }
+.vendors { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+.vendor { background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--line); border-radius: 6px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.vendor.bad { border-top-color: var(--bad); }
+.vendor.warn { border-top-color: var(--warn); }
+.vendor.ok { border-top-color: var(--ok); }
+.vendor ul { margin: 0; padding-left: 1.1em; display: grid; gap: 6px; font-size: 14px; }
+.pill { display: inline-block; font-family: var(--mono); font-size: 11.5px; padding: 2px 8px; border-radius: 99px; letter-spacing: 0.03em; white-space: nowrap; }
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+.role { font-size: 13px; color: var(--muted); }
+code { font-family: var(--mono); font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius: 3px; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 760px; font-size: 14px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--mono); font-size: 11.5px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 500; }
+section { display: flex; flex-direction: column; gap: 14px; }
+ol.actions { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; max-width: 72ch; }
+.src { font-size: 13px; color: var(--muted); }
+</style>
+
+<main>
+  <header>
+    <span class="meta">NuWrrrld data plane · checked 2026-10-07</span>
+    <h1>yfinance, Alpaca and Finnhub: where each one stands</h1>
+    <p class="lede">The vendor rule says Alpaca is the backup when yfinance fails. As of today that backup exists in the portal only. Every Python host still has no Alpaca code path, and Finnhub is failing on two separate inputs.</p>
+  </header>
+
+  <div class="verdict">
+    <span class="meta">Short version</span>
+    <ul>
+      <li><strong>yfinance</strong> is rate-limited from the laptop and has no safety net on four of five hosts.</li>
+      <li><strong>Alpaca</strong> works and is verified, but is wired into the portal's hydration and paper-trading jobs and nowhere else.</li>
+      <li><strong>Finnhub</strong> returns 403 for sentiment on every symbol, and its live-price worker is not deployed.</li>
+    </ul>
+  </div>
+
+  <div class="vendors">
+    <article class="vendor bad">
+      <div><span class="pill bad">Degraded</span></div>
+      <h3>yfinance</h3>
+      <p class="role">Primary for daily bars and quotes on every Python host.</p>
+      <ul>
+        <li>On 2026-09-26 a batch from the laptop returned closes for <strong>78 of 176</strong> tickers, then raised <code>YFRateLimitError</code> on retry.</li>
+        <li>Dotted share classes (<code>BRK.B</code>, <code>BF.B</code>) make Yahoo report a live mega-cap as delisted. The vendor-boundary fix is in; duplicate rows for <code>BRK.B</code> and <code>BRK-B</code> remain.</li>
+        <li>Yahoo blocks datacenter IPs, so Cloud Run and GitHub Actions are exposed to the same failure.</li>
+      </ul>
+    </article>
+
+    <article class="vendor ok">
+      <div><span class="pill ok">Working</span> <span class="pill warn">Barely wired</span></div>
+      <h3>Alpaca</h3>
+      <p class="role">Designated backup for yfinance. Paper account only.</p>
+      <ul>
+        <li>Paper account is <code>ACTIVE</code>. IEX latest trades and SIP daily bars both returned HTTP 200 on 2026-09-26. Prices matched yfinance closes to within cents.</li>
+        <li>The live endpoint returns 401 for this key, which is correct. Order code must only use the paper host.</li>
+        <li>Used today by <code>hydrate-universe.yml</code> (primary source for daily bars) and by a price-push step in the paper-portfolio workflow (since PR #188).</li>
+        <li>An Alpaca price is a last IEX trade, not the closing auction. <code>live_prices</code> has no source or feed column, so the origin of a price is not recorded.</li>
+      </ul>
+    </article>
+
+    <article class="vendor bad">
+      <div><span class="pill bad">Failing</span></div>
+      <h3>Finnhub</h3>
+      <p class="role">Primary in gcp3 and mcp-finance1. Also the sentiment source and the live tick feed.</p>
+      <ul>
+        <li>Sentiment returns <strong>403 on every symbol</strong>. A local scan still printed <code>Done. 929 signals</code> with no sentiment input, so the failure reads as success.</li>
+        <li>The gcp3 refresh call returns 401.</li>
+        <li>The WebSocket worker that fills <code>live_prices</code> is not deployed, and the table held 0 rows on 2026-09-26. It runs as a single always-on container, a single point of failure once deployed.</li>
+      </ul>
+    </article>
+  </div>
+
+  <section>
+    <h2>Does the yfinance → Alpaca fallback exist on each host?</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Host</th><th>Current chain</th><th>Alpaca code</th><th>Alpaca keys there</th></tr></thead>
+        <tbody>
+          <tr><td>Portal paper trading (GitHub Actions)</td><td>Price push step, then <code>live_prices</code> → Alpaca → <code>daily_bars</code></td><td><span class="pill ok">Present</span></td><td>GitHub secrets: yes. Deployed app: not confirmed, so the chain fell through to <code>daily_bars</code></td></tr>
+          <tr><td>Portal hydration</td><td>Alpaca is primary</td><td><span class="pill ok">Present</span></td><td>Yes</td></tr>
+          <tr><td>signals-app (GitHub Actions)</td><td>yfinance with retries only</td><td><span class="pill bad">None found</span></td><td>No</td></tr>
+          <tr><td>gcp3 (Cloud Run, tracker feed)</td><td>Finnhub → yfinance, plus about 11 direct <code>yf.</code> callers</td><td><span class="pill bad">None found</span></td><td>No</td></tr>
+          <tr><td>mcp-finance1 (Cloud Run)</td><td>Finnhub → Alpha Vantage → yfinance</td><td><span class="pill bad">None found</span></td><td>No</td></tr>
+          <tr><td>homebase (local and Modal)</td><td>yfinance, Finnhub enrichment; Modal apps undeployed</td><td><span class="pill bad">No <code>alpaca_bars.py</code></span></td><td>No</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="src">Code column checked today by searching each repo for the string "alpaca" and for the planned helper file. Keys column comes from the 2026-09-26 paper-trading report and the atlas, not re-verified today.</p>
+  </section>
+
+  <section>
+    <h2>What to do, in order</h2>
+    <ol class="actions">
+      <li><strong>Confirm Alpaca keys reach the deployed portal.</strong> The atlas records them in <code>.env.local</code> but not the deployed environment, which is why prices fell through to <code>daily_bars</code>.</li>
+      <li><strong>Add the fallback in gcp3 and mcp-finance1</strong> immediately after yfinance, since both are Cloud Run services where Yahoo blocks the IP. Push the Alpaca secrets to Secret Manager first.</li>
+      <li><strong>Add it to signals-app and homebase</strong> with a small shared-signature <code>fetch_daily_bars</code> helper, recording <code>source</code> and <code>feed</code> on every row.</li>
+      <li><strong>Make Finnhub failures loud.</strong> A scan with no sentiment input should say so in its summary instead of printing success. Then check whether the 403 is an expired key or a plan limit.</li>
+      <li><strong>Decide on the Finnhub WebSocket worker.</strong> Deploy it or drop it; the Alpaca price push already covers about 176 paper-watchlist names.</li>
+    </ol>
+  </section>
+
+  <p class="src">Sources: docs/nwf-app-atlas-and-100-pain-points.md (P09, P12, P14, P19, P20, P25, P61, P64), docs/ai-paper-trading-report-2026-09-26.md (sections 4b and 7), docs/wiki-portal/entity-live-price-tier.md. Vendor behavior was not re-tested live for this report.</p>
+</main>
