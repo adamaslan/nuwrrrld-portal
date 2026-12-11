@@ -251,6 +251,16 @@ const GITHUB_WORKFLOWS: CatalogEntry[] = [
     ],
   },
   {
+    id: "export-lake.yml",
+    label: "Export to lake",
+    source: ".github/workflows/export-lake.yml",
+    trigger: "Cron 23:07 UTC, Mon–Fri · manual (backfill and smoke inputs)",
+    manual: true,
+    subFeatures: [
+      { label: "export", detail: "Exports the prior day to the data lake with keyless GCP auth; runs from main only. Smoke mode writes one tmp/ object and exports nothing." },
+    ],
+  },
+  {
     id: "modal-run.yml",
     label: "Run a Modal job now",
     source: ".github/workflows/modal-run.yml",
