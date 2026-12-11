@@ -130,7 +130,8 @@ function buildHealthPrompt(tickers: string[], health: PortfolioHealth | null): s
   ];
   if (health) {
     lines.push(
-      `Portfolio health score: ${health.score}/100 (Grade ${health.grade})`,
+      health.score === null ? "Portfolio health grade: not available; do not invent a grade." :
+        `Portfolio health score: ${health.score}/100 (Grade ${health.grade})`,
       `Health summary: ${health.summary}`,
     );
     if (health.factors.length > 0) {
@@ -147,7 +148,7 @@ function buildHealthPrompt(tickers: string[], health: PortfolioHealth | null): s
   lines.push(
     "",
     "Using ONLY the exact data above, provide a portfolio health check.",
-    "Deliver: 1) Overall assessment (A–F grade with explanation) 2) Biggest risk factor 3) One specific, grounded rebalancing suggestion based on the actual tickers and factors shown.",
+    "Deliver: 1) Overall assessment (explain the supplied grade only if available) 2) Biggest risk factor 3) One specific, grounded rebalancing suggestion based on the actual tickers and factors shown.",
     "Be concise (~180 words). Cite specific numbers. This is informational only, not personalised financial advice.",
   );
   return lines.join("\n");

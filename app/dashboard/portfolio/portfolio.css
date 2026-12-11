@@ -78,3 +78,10 @@
 .port-health-regen:hover { border-color: var(--cyan); color: var(--cyan); }
 
 .port-disclaimer { font-size: .72rem; color: var(--dim); text-align: center; margin-top: 24px; line-height: 1.6; }
+
+.port-evidence { width: 100%; margin: .45rem 0; padding: .55rem .65rem; border: 1px solid var(--border, #888); font-size: .82rem; overflow-wrap: anywhere; }
+.port-evidence > div { display: grid; grid-template-columns: minmax(6rem, .85fr) minmax(0, 2fr); gap: .55rem; margin: .18rem 0; }
+.port-evidence dt { font-weight: 700; }
+.port-evidence dd { margin: 0; }
+.port-factor-detail { display: block; color: var(--muted); margin-right: .65rem; }
+.port-suggestion-rationale { font-size: .82rem; color: var(--muted); margin: 0; }

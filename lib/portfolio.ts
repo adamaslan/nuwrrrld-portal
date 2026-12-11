@@ -12,12 +12,31 @@ export interface HealthFactor {
   description: string;
 }
 
+export interface HealthDiagnostics {
+  requested: number;
+  covered: number;
+  freshFinal: number;
+  stale: number;
+  partial: number;
+  undated: number;
+  meanQualityPct: number | null;
+  buy: number;
+  hold: number;
+  sell: number;
+  highVolatility: number;
+  volatilityKnown: number;
+  oldestBar: string | null;
+  latestBar: string | null;
+}
+
 export interface PortfolioHealth {
-  score: number;       // 0–100
-  grade: HealthGrade;
+  score: number | null; // 0–100; null when the evidence cannot support a grade
+  grade: HealthGrade | null;
+  gradeStatus?: 'graded' | 'provisional' | 'insufficient';
   factors: HealthFactor[];
   summary: string;
   generatedAt: string; // ISO
+  diagnostics?: HealthDiagnostics;
 }
 
 export function isHealthFactor(value: unknown): value is HealthFactor {
@@ -42,12 +61,25 @@ export function isPortfolioHealth(value: unknown): value is PortfolioHealth {
   if (!value || typeof value !== 'object') return false;
   const h = value as Record<string, unknown>;
   return (
-    typeof h.score === 'number' &&
-    typeof h.grade === 'string' &&
+    ((typeof h.score === 'number' && Number.isFinite(h.score) && h.score >= 0 && h.score <= 100 && typeof h.grade === 'string') ||
+      (h.score === null && h.grade === null && (h.gradeStatus === 'provisional' || h.gradeStatus === 'insufficient'))) &&
     Array.isArray(h.factors) && h.factors.every(isHealthFactor) &&
     typeof h.summary === 'string' &&
     typeof h.generatedAt === 'string'
   );
+}
+
+export interface OptimizerEvidence {
+  source: string | null;
+  barDate: string | null;
+  isFinal: boolean | null;
+  observedAt: string | null;
+  scoreVersion: string | null;
+  action: "BUY" | "HOLD" | "SELL";
+  score: number;
+  dataQualityPct: number;
+  signals: string[];
+  missingFields: string[];
 }
 
 export interface OptimizerSuggestion {
@@ -56,6 +88,8 @@ export interface OptimizerSuggestion {
   rationale: string;
   /** Optional ticker this suggestion relates to */
   ticker?: string;
+  provenance?: 'local' | 'upstream' | 'breadth';
+  evidence?: OptimizerEvidence;
   priority: 'high' | 'medium' | 'low';
   /** Informational only — not personalised financial advice */
   disclaimer: string;

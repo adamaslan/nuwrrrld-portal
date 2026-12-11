@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   buildLocalHealth,
   buildLocalSuggestions,
+  latestPortfolioSession,
   type HealthCardInput,
 } from "@/lib/portfolio-health-policy";
 
@@ -14,172 +15,49 @@ const card = (over: Partial<HealthCardInput> = {}): HealthCardInput => ({
   ...over,
 });
 
+const NOW = new Date("2026-12-11T14:00:00Z");
+const recent = { barDate: "2026-12-10", isFinal: true };
+const current = (ticker: string, over: Partial<HealthCardInput> = {}) => card({ ticker, ...recent, ...over });
+
 describe("buildLocalHealth", () => {
-  it("returns null when nothing can be scored", () => {
-    expect(buildLocalHealth([], [])).toBeNull();
-    // The case the whole fallback exists for: a watchlist with tickers but no
-    // computed cards has no score, and must not be handed a fabricated one.
-    expect(buildLocalHealth(["AAPL", "MSFT"], [])).toBeNull();
+  it("has no score with no cards; partial-only or invalid dates are explicitly insufficient", () => {
+    expect(buildLocalHealth([], [], NOW)).toBeNull();
+    expect(buildLocalHealth(["A"], [], NOW)).toMatchObject({ score: null, grade: null, gradeStatus: "insufficient",
+      diagnostics: { requested: 1, covered: 0, freshFinal: 0, meanQualityPct: null } });
+    const partialOnly = buildLocalHealth(["A"], [current("A", { isFinal: false })], NOW);
+    expect(partialOnly).toMatchObject({ score: null, gradeStatus: "insufficient" });
+    const h = buildLocalHealth(["A", "B", "C"], [current("A", { isFinal: false }),
+      current("B", { barDate: "2027-02-01" }), current("C", { barDate: "2026-11-31" })], NOW)!;
+    expect(h).toMatchObject({ score: null, grade: null, gradeStatus: "insufficient", diagnostics: { partial: 1, undated: 2 } });
+    expect(h.factors.some(f => f.name === "Directional risk")).toBe(false);
   });
 
-  it("produces a valid PortfolioHealth with a 0-100 score", () => {
-    const health = buildLocalHealth(["AAPL"], [card()]);
-    expect(health).not.toBeNull();
-    expect(health!.score).toBeGreaterThanOrEqual(0);
-    expect(health!.score).toBeLessThanOrEqual(100);
-    expect(health!.grade).toMatch(/^[A-F]$/);
-    expect(Date.parse(health!.generatedAt)).not.toBeNaN();
+  it("uses identical eligibility for signal and direction, so stale and future outliers cannot change the grade", () => {
+    const watchlist = ["A", "B", "C", "D", "E"];
+    const core = [current("A", { score: 40, action: "BUY" }), current("B"), current("C")];
+    const h = buildLocalHealth(watchlist, core, NOW)!;
+    const contaminated = buildLocalHealth(watchlist, [...core,
+      current("D", { score: -99, action: "SELL", barDate: "2026-10-01" }),
+      current("E", { score: 99, action: "BUY", barDate: "2027-02-01" }),
+    ], NOW)!;
+    expect(h).toMatchObject({ score: 58, gradeStatus: "graded" });
+    expect(contaminated).toMatchObject({ score: h.score, grade: h.grade, gradeStatus: "graded" });
+    expect(contaminated.factors.filter(f => f.name !== "Signal coverage")).toEqual(h.factors.filter(f => f.name !== "Signal coverage"));
+    expect(contaminated.diagnostics).toMatchObject({ covered: 5, stale: 1, undated: 1 });
   });
 
-  it("scores a strong, broad, all-BUY book above a weak, narrow, all-SELL one", () => {
-    const strong = buildLocalHealth(
-      Array.from({ length: 12 }, (_, i) => `T${i}`),
-      Array.from({ length: 12 }, (_, i) =>
-        card({ ticker: `T${i}`, score: 70, action: "BUY", universe: i < 4 ? "etf" : "stock" }),
-      ),
-    );
-    const weak = buildLocalHealth(
-      ["A", "B"],
-      [card({ ticker: "A", score: -70, action: "SELL" }), card({ ticker: "B", score: -70, action: "SELL" })],
-    );
-    expect(strong!.score).toBeGreaterThan(weak!.score);
-    expect(weak!.score).toBeLessThan(50);
+  it("withholds the headline grade when most signals are stale or lack sufficient quality", () => {
+    const h = buildLocalHealth(["A", "B", "C", "D"], [current("A", { score: 80, action: "BUY" }),
+      current("B", { barDate: "2026-11-10" }), current("C", { barDate: "2026-11-10" }),
+      current("D", { dataQuality: 0.4 })], NOW)!;
+    expect(h).toMatchObject({ score: null, grade: null, gradeStatus: "provisional", diagnostics: { covered: 4, stale: 2 } });
+    expect(h.summary).toContain("1 of 4 watchlist names have an eligible signal");
   });
 
-  it("weights low-quality cards down without dropping them", () => {
-    const tickers = ["GOOD", "BAD"];
-    const trusted = buildLocalHealth(tickers, [
-      card({ ticker: "GOOD", score: 80, dataQuality: 1 }),
-      card({ ticker: "BAD", score: -80, dataQuality: 1 }),
-    ])!;
-    const discounted = buildLocalHealth(tickers, [
-      card({ ticker: "GOOD", score: 80, dataQuality: 1 }),
-      card({ ticker: "BAD", score: -80, dataQuality: 0.1 }),
-    ])!;
-    // The bad card still counts (coverage is unchanged) but pulls less.
-    expect(discounted.score).toBeGreaterThan(trusted.score);
-    expect(discounted.factors.find(f => f.name === "Signal coverage")!.score).toBe(100);
-  });
-
-  it("reports partial coverage without letting it depress the score", () => {
-    const cards = [card({ ticker: "AAPL", score: 60, action: "BUY" })];
-    const full = buildLocalHealth(["AAPL"], cards)!;
-    const partial = buildLocalHealth(["AAPL", "MSFT", "NVDA", "TSLA"], cards)!;
-    const coverage = partial.factors.find(f => f.name === "Signal coverage")!;
-
-    expect(coverage.score).toBe(25);
-    expect(coverage.impact).toBe("neutral");
-    expect(partial.summary).toContain("3 tickers have no computed signal");
-    // Coverage is informational only — the two differ solely via breadth,
-    // never because uncovered names were scored as though they were bad.
-    expect(partial.score).toBeGreaterThanOrEqual(full.score);
-  });
-
-  it("keeps every factor inside 0-100", () => {
-    const health = buildLocalHealth(
-      Array.from({ length: 50 }, (_, i) => `T${i}`),
-      Array.from({ length: 50 }, (_, i) => card({ ticker: `T${i}`, score: 100, action: "BUY" })),
-    )!;
-    for (const f of health.factors) {
-      expect(f.score, f.name).toBeGreaterThanOrEqual(0);
-      expect(f.score, f.name).toBeLessThanOrEqual(100);
-    }
-  });
-
-  describe("freshness (docs/portfolio-health-todo.md §0)", () => {
-    const now = new Date("2026-09-14T00:00:00Z");
-
-    it("scores a fresh, dated book above an otherwise-identical stale one", () => {
-      const fresh = buildLocalHealth(
-        ["AAPL"],
-        [card({ ticker: "AAPL", score: 40, barDate: "2026-09-13" })],
-        now,
-      )!;
-      const stale = buildLocalHealth(
-        ["AAPL"],
-        [card({ ticker: "AAPL", score: 40, barDate: "2026-08-19" })],
-        now,
-      )!;
-      expect(stale.score).toBeLessThan(fresh.score);
-      const staleFreshnessFactor = stale.factors.find(f => f.name === "Signal freshness")!;
-      const freshFreshnessFactor = fresh.factors.find(f => f.name === "Signal freshness")!;
-      expect(staleFreshnessFactor.score).toBeLessThan(freshFreshnessFactor.score);
-    });
-
-    it("never drops a stale card — coverage is unaffected by staleness", () => {
-      const health = buildLocalHealth(
-        ["AAPL", "MSFT"],
-        [
-          card({ ticker: "AAPL", barDate: "2026-09-13" }),
-          card({ ticker: "MSFT", barDate: "2026-06-01" }), // ~3 months stale
-        ],
-        now,
-      )!;
-      expect(health.factors.find(f => f.name === "Signal coverage")!.score).toBe(100);
-    });
-
-    it("floors rather than zeroes an extremely stale card's weight", () => {
-      const health = buildLocalHealth(
-        ["AAPL"],
-        [card({ ticker: "AAPL", score: 80, barDate: "2020-01-01" })],
-        now,
-      )!;
-      // Still produces a real, non-degenerate score — the card contributes a
-      // small but nonzero weight, it is never treated as absent.
-      expect(health.score).toBeGreaterThan(0);
-      expect(health.factors.find(f => f.name === "Signal freshness")!.score).toBeGreaterThanOrEqual(0);
-    });
-
-    it("reports 'unavailable' freshness, not a false positive, when no card has a bar date", () => {
-      const health = buildLocalHealth(["AAPL"], [card({ ticker: "AAPL" })], now)!;
-      const freshness = health.factors.find(f => f.name === "Signal freshness")!;
-      expect(freshness.description).toContain("unavailable");
-    });
-
-    it("excludes freshness from the weighted score (not scored as 100) when no card has a bar date", () => {
-      // Undated freshness still renders as `score: 100` in the *displayed*
-      // factor (the previous test), but must not feed the headline score —
-      // that would credit the portfolio for freshness data it doesn't have.
-      const cards = [card({ ticker: "AAPL", score: 40 }), card({ ticker: "MSFT", score: -20, action: "SELL" })];
-      const health = buildLocalHealth(["AAPL", "MSFT"], cards, now)!;
-      const signal = health.factors.find(f => f.name === "Signal strength")!;
-      const direction = health.factors.find(f => f.name === "Directional risk")!;
-      const diversification = health.factors.find(f => f.name === "Diversification")!;
-      const freshness = health.factors.find(f => f.name === "Signal freshness")!;
-
-      // The displayed freshness factor is still the neutral 100 the previous
-      // test asserts on — confirming this test's premise hasn't drifted.
-      expect(freshness.score).toBe(100);
-
-      // Renormalized: the three available factors' weights (0.36/0.24/0.20)
-      // divided by (1 - 0.20) restore their pre-freshness 0.45/0.30/0.25
-      // balance, per WEIGHTS's own doc comment.
-      const expected = Math.round(
-        (signal.score * 0.36 + direction.score * 0.24 + diversification.score * 0.2) / 0.8,
-      );
-      expect(health.score).toBe(expected);
-
-      // The bug this guards: naively weighting freshness.score (100) in at
-      // 0.20 would produce a different, inflated number.
-      const inflated = Math.round(
-        signal.score * 0.36 + direction.score * 0.24 + diversification.score * 0.2 + 100 * 0.2,
-      );
-      expect(health.score).not.toBe(inflated);
-    });
-
-    it("summarizes the bar-date distribution instead of a single latest date", () => {
-      const health = buildLocalHealth(
-        ["A", "B", "C"],
-        [
-          card({ ticker: "A", barDate: "2026-09-13" }),
-          card({ ticker: "B", barDate: "2026-08-19" }),
-          card({ ticker: "C", barDate: "2026-08-19" }),
-        ],
-        now,
-      )!;
-      expect(health.summary).toContain("2 from 2026-08-19");
-      expect(health.summary).toContain("1 from 2026-09-13");
-    });
+  it("evaluates a quiet watchlist as directionally neutral and measures breadth from the requested set", () => {
+    const h = buildLocalHealth(["A", "B", "C", "D", "E"], [current("A"), current("B"), current("C")], NOW)!;
+    expect(h.factors.find(f => f.name === "Directional risk")?.score).toBe(50);
+    expect(h.factors.find(f => f.name === "Watchlist breadth")?.score).toBe(50);
   });
 });
 
@@ -193,10 +71,10 @@ describe("buildLocalSuggestions", () => {
     const out = buildLocalSuggestions(
       [
         card({ ticker: "OK", score: 5 }),
-        card({ ticker: "BAD", score: -50, action: "SELL" }),
-        card({ ticker: "WORSE", score: -90, action: "SELL" }),
+        current("BAD", { score: -50, action: "SELL" }),
+        current("WORSE", { score: -90, action: "SELL" }),
       ],
-      3,
+      3, NOW,
     );
     expect(out[0].ticker).toBe("WORSE");
     expect(out[0].priority).toBe("high");
@@ -212,8 +90,68 @@ describe("buildLocalSuggestions", () => {
 
   it("caps the list", () => {
     const cards = Array.from({ length: 40 }, (_, i) =>
-      card({ ticker: `S${i}`, score: -60, action: "SELL" }),
+      current(`S${i}`, { score: -60, action: "SELL" }),
     );
-    expect(buildLocalSuggestions(cards, 40).length).toBeLessThanOrEqual(6);
+    expect(buildLocalSuggestions(cards, 40, NOW)).toHaveLength(3);
   });
+});
+
+it("separates signal confidence from the grade and reports observed risk context", () => {
+  const health = buildLocalHealth(["A", "B", "C", "D"], [
+    card({ ticker: "A", action: "BUY", score: 60, barDate: "2026-12-10", isFinal: true, dataQuality: 1 }),
+    card({ ticker: "B", action: "SELL", score: -60, barDate: "2026-11-10", isFinal: true, dataQuality: 0.5 }),
+    card({ ticker: "C", action: "HOLD", barDate: "2026-12-11", isFinal: false, dataQuality: 0.5 }),
+  ], new Date("2026-12-11T14:00:00Z"))!;
+  expect(health.diagnostics).toMatchObject({
+    requested: 4, covered: 3, freshFinal: 1, stale: 1, partial: 1, undated: 0,
+    meanQualityPct: 67, buy: 1, hold: 1, sell: 1,
+  });
+  expect(health.factors.find(f => f.name === "Directional risk")?.description).toContain("1 BUY");
+
+});
+
+it("cites the bar and scoring inputs without treating unavailable indicators as neutral evidence", () => {
+  const [idea] = buildLocalSuggestions([card({ ticker: "A", score: -60, action: "SELL",
+    source: "modal-eod", barDate: "2026-12-10", isFinal: true, scoreVersion: "fixture-v1",
+    tokens: { direction: "bearish", confluence: "strong", macd: "bearish_cross", rsi: "neutral", adx: "trending", vol: "high" },
+    missingFields: ["rsi"],
+  })], 8, NOW);
+  expect(idea.evidence).toMatchObject({ source: "modal-eod", barDate: "2026-12-10", isFinal: true,
+    action: "SELL", score: -60, scoreVersion: "fixture-v1", missingFields: ["RSI"],
+    signals: expect.arrayContaining(["Strong bearish confluence", "MACD: bearish cross"]),
+  });
+  expect(idea.evidence?.signals.join(" ")).not.toMatch(/RSI/);
+});
+
+
+it("ranks only eligible finished bars and does not turn a snapshot into a trend", () => {
+  const ideas = buildLocalSuggestions([
+    current("NOW", { score: 40, action: "BUY" }),
+    current("STALE", { score: -99, action: "SELL", barDate: "2026-10-01" }),
+    current("FUTURE", { score: 99, action: "BUY", barDate: "2027-02-01" }),
+    current("INVALID", { score: 99, action: "BUY", barDate: "2026-11-31" }),
+    current("PARTIAL", { score: 99, action: "BUY", isFinal: false }),
+    current("LOW", { score: 99, action: "BUY", dataQuality: 0.2 }),
+  ], 6, NOW);
+  expect(ideas.map(i => i.title)).toEqual(["NOW: BUY signal as of 2026-12-10"]);
+});
+
+const fridayBuys = ["A", "B", "C"].map(ticker => current(ticker, { barDate: "2026-12-11", score: 70, action: "BUY" }));
+it("keeps Friday final bars eligible through Monday open and expires them at Monday close in both views", () => {
+  const names = fridayBuys.map(c => c.ticker);
+  const beforeClose = new Date("2026-12-14T20:59:59Z");
+  const atClose = new Date("2026-12-14T21:00:00Z");
+  expect(buildLocalHealth(names, fridayBuys, beforeClose)?.gradeStatus).toBe("graded");
+  expect(buildLocalSuggestions(fridayBuys, names.length, beforeClose).filter(s => s.ticker)).toHaveLength(3);
+  expect(buildLocalHealth(names, fridayBuys, atClose)?.gradeStatus).toBe("insufficient");
+  expect(buildLocalSuggestions(fridayBuys, names.length, atClose).filter(s => s.ticker)).toHaveLength(0);
+});
+
+it.each([
+  ["2026-04-06T13:30:00Z", "2026-04-02"], // Good Friday + weekend + Monday open (EDT)
+  ["2026-12-28T20:59:59Z", "2026-12-24"], // Christmas + weekend + Monday (EST)
+  ["2026-11-27T17:59:59Z", "2026-11-25"], // Thanksgiving + before Friday early close
+  ["2026-11-27T18:00:00Z", "2026-11-27"], // Friday early close 1 PM EST
+])("selects the actual completed session at %s", (time, expected) => {
+  expect(latestPortfolioSession(new Date(time))).toBe(expected);
 });

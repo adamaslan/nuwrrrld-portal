@@ -148,11 +148,7 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
         setScoreStatus("error");
         // Distinct strings per cause. Three different faults all rendering
         // "Health score unavailable" is what defeated debugging last time.
-        setScoreError(
-          res.status === 503
-            ? "No signals computed for your watchlist yet — the nightly signal run will fill this in."
-            : "Health score unavailable — try again shortly.",
-        );
+        setScoreError("Health score unavailable: could not load signal data. Try again shortly.");
         return;
       }
       const data: unknown = await res.json();
@@ -453,23 +449,37 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
         )}
         {scoreStatus === "ok" && score && (
           <div className="port-health-result">
+            {score.score === null ? <p className="port-health-text"><strong>{score.gradeStatus === "provisional" ? "Provisional: no grade yet" : "Insufficient evidence to grade"}</strong></p> : (
             <div style={{ display: "flex", alignItems: "baseline", gap: "10px", marginBottom: "8px" }}>
               <span style={{ fontSize: "2rem", fontWeight: 900 }}>{score.score}</span>
               <span style={{ fontSize: "1.1rem", fontWeight: 700, color: "var(--cyan)" }}>Grade {score.grade}</span>
             </div>
+            )}
+            {scoreSource === "upstream" && <p className="port-health-source">Source: upstream portfolio service. Input coverage and bar dates are not verified here.</p>}
             {scoreSource === "local" && (
               <p className="port-health-source">
-                Computed by the portal signal engine from your watchlist&rsquo;s latest cards.
+                Rules-based watchlist score, not a risk score for your actual holdings. It does not see position weights or sector overlap.
               </p>
             )}
             {score.summary && <p className="port-health-text">{score.summary}</p>}
+            {score.diagnostics && (
+              <dl className="port-evidence" aria-label="Watchlist evidence">
+                <div><dt>Signal coverage</dt><dd>{score.diagnostics.covered} of {score.diagnostics.requested} names</dd></div>
+                <div><dt>Recent final bars</dt><dd>{score.diagnostics.freshFinal} of {score.diagnostics.covered} covered names (latest completed NYSE session)</dd></div>
+                <div><dt>Data gaps</dt><dd>{score.diagnostics.stale} older than latest completed session · {score.diagnostics.partial} partial · {score.diagnostics.undated} without a valid date</dd></div>
+                <div><dt>Bar dates</dt><dd>{score.diagnostics.oldestBar ?? "Unknown"}{score.diagnostics.oldestBar !== score.diagnostics.latestBar ? ` to ${score.diagnostics.latestBar}` : ""}</dd></div>
+                <div><dt>Mean card quality</dt><dd>{score.diagnostics.meanQualityPct === null ? "Not measured" : `${score.diagnostics.meanQualityPct}% (input quality, not forecast confidence)`}</dd></div>
+                <div><dt>Signal counts</dt><dd>{score.diagnostics.buy} BUY · {score.diagnostics.hold} HOLD · {score.diagnostics.sell} SELL</dd></div>
+                <div><dt>High volatility signal</dt><dd>{score.diagnostics.volatilityKnown ? `${score.diagnostics.highVolatility} of ${score.diagnostics.volatilityKnown} measured names` : "Not measured"}</dd></div>
+              </dl>
+            )}
             {score.factors.length > 0 && (
               <div style={{ marginTop: "10px", display: "flex", flexDirection: "column", gap: "6px" }}>
                 {score.factors.map(f => (
                   <div key={f.name} style={{ display: "flex", justifyContent: "space-between", fontSize: ".82rem" }}>
-                    <span>{f.name}</span>
+                    <span>{f.name}<small className="port-factor-detail">{f.description}</small></span>
                     <span className={f.impact === "positive" ? "port-sector-change--up" : f.impact === "negative" ? "port-sector-change--down" : ""}>
-                      {f.score}/100
+                      {f.name === "Signal freshness" && score.diagnostics && score.diagnostics.undated === score.diagnostics.covered ? "Not measured" : `${f.score}/100`}
                     </span>
                   </div>
                 ))}
@@ -505,7 +515,7 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
           <p className="port-suggestions-empty">
             {watchlist.length === 0
               ? "Add tickers to your watchlist to get suggestions."
-              : "No buy or sell signals for your watchlist right now."}
+              : "No eligible BUY or SELL signals available for this watchlist."}
           </p>
         )}
         {suggestionsStatus === "ok" && suggestions && suggestions.length > 0 && (
@@ -513,12 +523,23 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
             {suggestions.map(s => (
               <div key={s.id} className="port-watch-item" style={{ alignItems: "flex-start", flexDirection: "column", gap: "4px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", width: "100%" }}>
-                  <span className="port-watch-ticker">{s.ticker ?? s.title}</span>
+                  <span className="port-watch-ticker">{s.provenance === "upstream" ? `Unverified upstream item${s.ticker ? ` · ${s.ticker}` : ""}` : s.title}</span>
                   <span className={`port-sector-badge ${s.priority === "high" ? "port-sector-badge--sell" : s.priority === "low" ? "port-sector-badge--hold" : "port-sector-badge--buy"}`}>
-                    {s.priority}
+                    {s.provenance === "upstream" ? "unverified" : s.priority}
                   </span>
                 </div>
-                <p style={{ fontSize: ".82rem", color: "var(--muted)", margin: 0 }}>{s.rationale}</p>
+                {s.provenance !== "upstream" && <p className="port-suggestion-rationale">{s.rationale}</p>}
+                {s.evidence ? (
+                  <dl className="port-evidence" aria-label={`Signal evidence for ${s.ticker ?? s.title}`}>
+                    <div><dt>Source</dt><dd>NWF short-horizon signal card{ s.evidence.source ? ` · ${s.evidence.source}` : " · producer not reported" }</dd></div>
+                    <div><dt>Market data</dt><dd>{s.evidence.barDate ?? "Date not reported"}{s.evidence.isFinal === false ? " · intraday / partial" : s.evidence.isFinal === true ? " · final bar" : ""}</dd></div>
+                    {s.evidence.observedAt && <div><dt>Observed</dt><dd><time dateTime={s.evidence.observedAt}>{s.evidence.observedAt.replace("T", " ").replace(/(?:\.\d+)?Z$/, " UTC")}</time></dd></div>}
+                    <div><dt>Signal</dt><dd>{s.evidence.action} · {s.evidence.score} on the −100 to +100 scale</dd></div>
+                    <div><dt>Drivers</dt><dd>{s.evidence.signals.length ? s.evidence.signals.join(" · ") : "Individual drivers not available"}</dd></div>
+                    <div><dt>Card quality</dt><dd>{s.evidence.dataQualityPct}%{s.evidence.missingFields.length ? ` · missing ${s.evidence.missingFields.join(", ")}` : ""}{s.evidence.scoreVersion ? ` · ${s.evidence.scoreVersion}` : ""}</dd></div>
+                  </dl>
+                ) : s.provenance === "breadth" ? <p className="port-suggestion-rationale">Source: watchlist count. No market data was used.</p>
+                  : <p className="port-suggestion-rationale">{s.provenance === "upstream" ? "Source: upstream portfolio service." : "Source not reported."} No verified bar date or drivers; not shown as a current signal.</p>}
               </div>
             ))}
           </div>
