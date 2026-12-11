@@ -3,14 +3,15 @@ import { NextResponse } from "next/server";
 import { PORTFOLIO_DISCLAIMER, type OptimizerSuggestion } from "@/lib/portfolio";
 import { getWatchlist } from "@/lib/watchlist-store";
 import { localPortfolioSuggestions } from "@/lib/portfolio-health-local";
+import { latestPortfolioSession } from "@/lib/portfolio-health-policy";
 
 // Same fault as the health route beside it: `{MCP_BACKEND_URL}/api/portfolio/
 // suggestions` is not registered on gcp3, so this always 404'd and the
 // `catch → []` rendered "No suggestions right now — check back after adding
 // tickers" no matter how many tickers were on the watchlist. That message is
 // indistinguishable from a genuinely quiet day, which is why it read as
-// working. Upstream is still preferred; an empty or failed upstream now falls
-// back to suggestions derived from `ticker_cards`.
+// working. Only eligible `ticker_cards` can supply a verified suggestion.
+
 const MCP_URL = process.env.MCP_BACKEND_URL;
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_CACHE_SIZE = 500;
@@ -108,12 +109,18 @@ export async function GET() {
     return NextResponse.json({ error: "watchlist_unavailable" }, { status: 503 });
   }
   const tickers = watchlist.map((w) => w.ticker);
-  const cacheKey = `${userId}:${[...tickers].sort().join(",")}`;
+  const now = new Date();
+  const cacheKey = `${userId}:${latestPortfolioSession(now)}:${[...tickers].sort().join(",")}`;
 
   const cached = cache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return NextResponse.json(cached.suggestions);
 
-  const local = await localPortfolioSuggestions(tickers);
+  let local;
+  try {
+    local = await localPortfolioSuggestions(tickers, { now, strict: true });
+  } catch {
+    return NextResponse.json({ error: "signal_cards_unavailable" }, { status: 503 });
+  }
   const hasVerifiedSignal = local.some(item => item.provenance === "local" && item.evidence);
   const token = hasVerifiedSignal ? null : await getToken().catch(() => null);
   const upstream = token && tickers.length ? await fetchUpstreamSuggestions(token) : null;
@@ -123,7 +130,9 @@ export async function GET() {
   // information about *this* watchlist.
   const suggestions = hasVerifiedSignal || !upstream?.length ? local : [...local, ...upstream];
 
-  pruneCache();
-  cache.set(cacheKey, { suggestions, expiresAt: Date.now() + CACHE_TTL_MS });
+  if (hasVerifiedSignal) {
+    pruneCache();
+    cache.set(cacheKey, { suggestions, expiresAt: Date.now() + CACHE_TTL_MS });
+  }
   return NextResponse.json(suggestions);
 }
