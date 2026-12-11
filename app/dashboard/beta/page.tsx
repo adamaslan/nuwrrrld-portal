@@ -55,7 +55,6 @@ export default async function BetaPage({
         <h2>What we&apos;re fixing this week</h2>
         <p className="beta-meta">Updated every Monday. Reply to share your top blocker.</p>
         <ul className="beta-list">
-          <li>Improving Schwab connection reliability on reconnect</li>
           <li>Faster signal digest load time</li>
           <li>Better error messages when brokerage data is unavailable</li>
         </ul>
