@@ -135,8 +135,14 @@ export async function GET() {
   const cached = cache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return respond(cached.health, cached.source);
 
-  const upstream = await fetchUpstreamHealth(tickers);
-  const health = upstream ?? (await localPortfolioHealth(tickers));
+  const local = await localPortfolioHealth(tickers);
+  const upstream = local ? null : await fetchUpstreamHealth(tickers);
+  // Upstream does not provide the evidence needed to reproduce the grade.
+  const health: PortfolioHealth | null = local ?? (upstream ? {
+    score: null, grade: null, gradeStatus: "insufficient", factors: [],
+    summary: "The upstream service returned a score without verifiable input coverage or bar dates.",
+    generatedAt: upstream.generatedAt,
+  } : null);
   const source: HealthSource = upstream ? "upstream" : "local";
 
   // The terminal honest state: upstream is down AND not one watchlist ticker
