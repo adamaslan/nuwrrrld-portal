@@ -52,7 +52,7 @@ describe("PortfolioClient", () => {
       <PortfolioClient initialWatchlist={makeWatchlist(["MU", "NUE", "SPY"])} gainers={[]} losers={[]} />,
     );
     await waitFor(() =>
-      expect(screen.getByText("No buy or sell signals for your watchlist right now.")).toBeInTheDocument(),
+      expect(screen.getByText("No eligible BUY or SELL signals available for this watchlist.")).toBeInTheDocument(),
     );
     expect(screen.queryByText(/check back after adding tickers/i)).not.toBeInTheDocument();
   });
@@ -114,4 +114,13 @@ describe("PortfolioClient", () => {
     await runHealthCheckAndGetError(503, { error: "AI unavailable" });
     expect(screen.getByText(/No AI model answered — try again shortly\./)).toBeInTheDocument();
   });
+});
+
+
+it("labels an upstream item and withholds an unsupported recommendation", async () => {
+  mockSuggestions([{ id: "a", title: "A is strengthening", rationale: "BUY now", ticker: "A", priority: "high", provenance: "upstream" }]);
+  render(<PortfolioClient initialWatchlist={makeWatchlist(["A"])} gainers={[]} losers={[]} />);
+  expect(await screen.findByText(/Unverified upstream item/)).toBeInTheDocument();
+  expect(screen.getByText(/No verified bar date or drivers/)).toBeInTheDocument();
+  expect(screen.queryByText(/BUY now/)).not.toBeInTheDocument();
 });
