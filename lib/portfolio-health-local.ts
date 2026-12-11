@@ -45,7 +45,8 @@ async function readCards(tickers: string[]): Promise<{ cards: HealthCardInput[] 
   // makes the tie-breaker deterministic when two rows share a date.
   const rows = await sql`
     SELECT DISTINCT ON (ticker)
-      ticker, universe, score, action, data_quality, bar_date
+      ticker, universe, score, action, data_quality, bar_date, is_final,
+      tokens, missing_fields, source, score_version, observed_at
     FROM ticker_cards
     WHERE horizon = ${HEALTH_HORIZON}
       AND ticker = ANY(${tickers})
@@ -57,6 +58,12 @@ async function readCards(tickers: string[]): Promise<{ cards: HealthCardInput[] 
     score: Number(r.score),
     action: r.action as HealthCardInput["action"],
     dataQuality: Number(r.data_quality),
+    isFinal: typeof r.is_final === "boolean" ? r.is_final : undefined,
+    observedAt: r.observed_at && Number.isFinite(Date.parse(String(r.observed_at))) ? new Date(String(r.observed_at)).toISOString() : undefined,
+    source: typeof r.source === "string" ? r.source : undefined,
+    scoreVersion: typeof r.score_version === "string" ? r.score_version : undefined,
+    tokens: r.tokens && typeof r.tokens === "object" ? r.tokens as HealthCardInput["tokens"] : undefined,
+    missingFields: Array.isArray(r.missing_fields) ? r.missing_fields.filter((f): f is string => typeof f === "string") : undefined,
     barDate: r.bar_date ? new Date(r.bar_date as string).toISOString().slice(0, 10) : undefined,
   }));
   return { cards };
