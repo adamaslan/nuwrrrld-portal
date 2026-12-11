@@ -41,6 +41,9 @@ import {
   type CouncilVerdict,
 } from "@/lib/council-db";
 
+// Two parallel rounds plus synthesis and 3 verdict calls: same ceiling as /api/council.
+export const maxDuration = 300;
+
 const FREE_DAILY_LIMIT = 5;
 const PRO_DAILY_LIMIT = 25;
 const CHAIR_VERDICT_RUNS = 3;
