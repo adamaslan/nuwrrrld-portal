@@ -73,6 +73,7 @@ async function fetchUpstreamSuggestions(token: string): Promise<OptimizerSuggest
         priority: ["high", "medium", "low"].includes(String(r.priority))
           ? (r.priority as "high" | "medium" | "low")
           : "medium",
+        provenance: "upstream",
         disclaimer: PORTFOLIO_DISCLAIMER,
       });
     }
@@ -112,13 +113,15 @@ export async function GET() {
   const cached = cache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return NextResponse.json(cached.suggestions);
 
-  const token = await getToken().catch(() => null);
-  const upstream = token ? await fetchUpstreamSuggestions(token) : null;
+  const local = await localPortfolioSuggestions(tickers);
+  const hasVerifiedSignal = local.some(item => item.provenance === "local" && item.evidence);
+  const token = hasVerifiedSignal ? null : await getToken().catch(() => null);
+  const upstream = token && tickers.length ? await fetchUpstreamSuggestions(token) : null;
 
   // A successful-but-empty upstream is still worth backfilling from local
   // cards: gcp3 has no per-user portfolio state, so its "nothing" carries no
   // information about *this* watchlist.
-  const suggestions = upstream !== null && upstream.length > 0 ? upstream : await localPortfolioSuggestions(tickers);
+  const suggestions = hasVerifiedSignal || !upstream?.length ? local : [...local, ...upstream];
 
   pruneCache();
   cache.set(cacheKey, { suggestions, expiresAt: Date.now() + CACHE_TTL_MS });
