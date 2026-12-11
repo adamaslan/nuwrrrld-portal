@@ -25,15 +25,18 @@
 import { gradeFromScore, PORTFOLIO_DISCLAIMER } from "./portfolio";
 import type {
   HealthFactor,
+  HealthDiagnostics,
+  OptimizerEvidence,
   OptimizerSuggestion,
   PortfolioHealth,
 } from "./portfolio";
 import type { CardAction, CardUniverse } from "./shared/card-policy";
-import { cardAgeDays } from "./shared/universe-policy";
+import { dayNumber } from "./shared/data-freshness";
+import type { StateKeyParts } from "./grounding/taxonomy";
 
 /** Bump when the weights or factor set below change, so a cached score from an
  *  older shape is never presented beside a new one as though comparable. */
-export const LOCAL_HEALTH_VERSION = "LOCAL_HEALTH_V2";
+export const LOCAL_HEALTH_VERSION = "LOCAL_HEALTH_V3";
 
 /** One `ticker_cards` row, reduced to the columns this scorer reads. */
 export interface HealthCardInput {
@@ -57,6 +60,12 @@ export interface HealthCardInput {
    * re-derived against `now` on every read; it cannot live in a stored column.
    */
   barDate?: string;
+  isFinal?: boolean;
+  observedAt?: string;
+  source?: string;
+  scoreVersion?: string;
+  tokens?: Omit<StateKeyParts, "horizon">;
+  missingFields?: readonly string[];
 }
 
 /** Watchlist size at which the diversification factor stops improving. Ten
@@ -105,6 +114,16 @@ function toHealthScale(cardScore: number): number {
   return clamp((cardScore + 100) / 2, 0, 100);
 }
 
+function barAge(barDate: string | undefined, now: Date): number | null {
+  const date = dayNumber(barDate);
+  const today = Math.floor(now.getTime() / 86_400_000);
+  return date === null || date > today ? null : today - date;
+}
+
+function quality(card: HealthCardInput): number {
+  return Number.isFinite(card.dataQuality) ? clamp(card.dataQuality, 0, 1) : 0;
+}
+
 function impactFor(score: number): HealthFactor["impact"] {
   if (score >= 60) return "positive";
   if (score < 45) return "negative";
@@ -130,8 +149,11 @@ function impactFor(score: number): HealthFactor["impact"] {
  */
 function buildSignalFactor(cards: HealthCardInput[], now: Date): HealthFactor {
   const cardWeight = (c: HealthCardInput) => {
-    const fresh = c.barDate ? freshnessFactor(cardAgeDays(c.barDate, now) ?? 0) : 1;
-    return Math.max(c.dataQuality, 0.01) * fresh;
+    const age = barAge(c.barDate, now);
+    // Undated historical fixtures remain scoreable, but an explicitly invalid
+    // or future date must not grant full weight as if it were today's close.
+    const fresh = age === null ? (c.barDate ? FRESHNESS_MIN_FACTOR : 1) : freshnessFactor(age);
+    return Math.max(quality(c), 0.01) * fresh;
   };
   const weight = cards.reduce((sum, c) => sum + cardWeight(c), 0);
   const weighted = cards.reduce((sum, c) => sum + toHealthScale(c.score) * cardWeight(c), 0);
@@ -168,7 +190,7 @@ function buildFreshnessFactor(
   now: Date,
 ): { factor: HealthFactor; available: boolean } {
   const dated = cards
-    .map((c) => (c.barDate ? cardAgeDays(c.barDate, now) : null))
+    .map((c) => barAge(c.barDate, now))
     .filter((d): d is number => d !== null);
 
   if (dated.length === 0) {
@@ -212,8 +234,8 @@ function buildFreshnessFactor(
  * ones (§0's central finding). A single date cannot describe this set
  * honestly; a short distribution can.
  */
-function summarizeBarDates(cards: HealthCardInput[]): string | null {
-  const dated = cards.filter((c): c is HealthCardInput & { barDate: string } => !!c.barDate);
+function summarizeBarDates(cards: HealthCardInput[], now: Date): string | null {
+  const dated = cards.filter((c): c is HealthCardInput & { barDate: string } => barAge(c.barDate, now) !== null);
   if (dated.length === 0) return null;
 
   const counts = new Map<string, number>();
@@ -236,11 +258,12 @@ function summarizeBarDates(cards: HealthCardInput[]): string | null {
 function buildDirectionFactor(cards: HealthCardInput[]): HealthFactor {
   const sells = cards.filter((c) => c.action === "SELL").length;
   const buys = cards.filter((c) => c.action === "BUY").length;
-  // 100 when nothing is flagged SELL, 0 when everything is. Buys lift the
-  // floor so an all-BUY book does not read the same as an all-HOLD one.
-  const sellShare = sells / cards.length;
-  const buyShare = buys / cards.length;
-  const score = Math.round(clamp(100 - sellShare * 100 + buyShare * 15, 0, 100));
+  // A quiet watchlist is neutral, not perfect. Weight the BUY/SELL balance
+  // by recorded card quality, while preserving the raw counts in the UI.
+  const weight = cards.reduce((total, card) => total + quality(card), 0);
+  const balance = cards.reduce((total, card) => total + quality(card) *
+    (card.action === "BUY" ? 1 : card.action === "SELL" ? -1 : 0), 0);
+  const score = Math.round(weight > 0 ? 50 + 50 * balance / weight : 50);
   return {
     name: "Directional risk",
     score,
@@ -300,6 +323,7 @@ function summarize(
   cards: HealthCardInput[],
   covered: number,
   requested: number,
+  now: Date,
 ): string {
   const sells = cards.filter((c) => c.action === "SELL").length;
   const buys = cards.filter((c) => c.action === "BUY").length;
@@ -318,7 +342,7 @@ function summarize(
     );
   }
   // Distribution, not a single "latest bar" — see summarizeBarDates()'s header.
-  const barDates = summarizeBarDates(cards);
+  const barDates = summarizeBarDates(cards, now);
   if (barDates) parts.push(`Bar dates: ${barDates}.`);
   return parts.join(" ");
 }
@@ -375,9 +399,66 @@ export function buildLocalHealth(
     score,
     grade: gradeFromScore(score),
     factors: [signal, direction, diversification, freshness, coverage],
-    summary: summarize(score, cards, cards.length, requestedTickers.length),
+    summary: summarize(score, cards, cards.length, requestedTickers.length, now),
+    diagnostics: buildDiagnostics(requestedTickers.length, cards, now),
     generatedAt: now.toISOString(),
   };
+}
+
+/** Evidence about the score, not extra factors that quietly move the grade. */
+function buildDiagnostics(requested: number, cards: HealthCardInput[], now: Date): HealthDiagnostics {
+  const dates: string[] = [];
+  let freshFinal = 0, stale = 0, partial = 0, undated = 0;
+  let buy = 0, hold = 0, sell = 0, volatilityKnown = 0, highVolatility = 0;
+  for (const card of cards) {
+    const age = barAge(card.barDate, now);
+    if (age === null) undated++;
+    else {
+      dates.push(card.barDate!);
+      if (age > FRESHNESS_FULL_WEIGHT_DAYS) stale++;
+      else if (card.isFinal === true) freshFinal++;
+    }
+    if (card.isFinal === false) partial++;
+    if (card.action === "BUY") buy++;
+    else if (card.action === "SELL") sell++;
+    else hold++;
+    // Bucket defaults are not evidence when the producer didn't measure the input.
+    if (card.missingFields && !card.missingFields.includes("volatilityPercentile") &&
+      (card.tokens?.vol === "low" || card.tokens?.vol === "normal" || card.tokens?.vol === "high")) {
+      volatilityKnown++;
+      if (card.tokens.vol === "high") highVolatility++;
+    }
+  }
+  dates.sort();
+  return { requested, covered: cards.length, freshFinal, stale, partial, undated,
+    meanQualityPct: Math.round(cards.reduce((total, card) => total + quality(card), 0) * 100 / cards.length),
+    buy, hold, sell, highVolatility, volatilityKnown,
+    oldestBar: dates[0] ?? null, latestBar: dates.at(-1) ?? null };
+}
+
+const INPUT_LABELS: Record<string, string> = {
+  rsi: "RSI", macdCross: "MACD cross", adx: "ADX", volatilityPercentile: "Volatility", confluenceScore: "Confluence",
+};
+
+function suggestionEvidence(card: HealthCardInput): OptimizerEvidence {
+  const t = card.tokens;
+  const missing = card.missingFields;
+  const signals: string[] = [];
+  if (t && missing) {
+    if (!missing.includes("confluenceScore") && (t.direction === "bearish" || t.direction === "bullish") &&
+      (t.confluence === "weak" || t.confluence === "moderate" || t.confluence === "strong")) {
+      signals.push(`${t.confluence[0].toUpperCase()}${t.confluence.slice(1)} ${t.direction} confluence`);
+    }
+    if (!missing.includes("macdCross") && t.macd === "bullish_cross") signals.push("MACD: bullish cross");
+    if (!missing.includes("macdCross") && t.macd === "bearish_cross") signals.push("MACD: bearish cross");
+    if (!missing.includes("rsi") && (t.rsi === "oversold" || t.rsi === "overbought")) signals.push(`RSI: ${t.rsi}`);
+    if (!missing.includes("adx") && t.adx === "trending") signals.push("ADX: trending (increases conviction)");
+    if (!missing.includes("volatilityPercentile") && t.vol === "high") signals.push("High volatility (reduces conviction)");
+  }
+  return { source: card.source ?? null, barDate: dayNumber(card.barDate) === null ? null : card.barDate!,
+    isFinal: card.isFinal ?? null, observedAt: card.observedAt ?? null, scoreVersion: card.scoreVersion ?? null, action: card.action,
+    score: card.score, dataQualityPct: Math.round(quality(card) * 100), signals,
+    missingFields: (missing ?? []).flatMap(field => INPUT_LABELS[field] ? [INPUT_LABELS[field]] : []) };
 }
 
 /** Cards at or below this score are worth surfacing as a trim candidate. */
@@ -414,8 +495,9 @@ export function buildLocalSuggestions(
       title: `Review ${c.ticker}`,
       rationale:
         `${c.ticker} scores ${c.score} on the portal signal engine — a SELL reading. ` +
-        `Worth a look before it drifts further.`,
+        `A signal flag for review, not a trade instruction.`,
       ticker: c.ticker,
+      evidence: suggestionEvidence(c),
       priority: "high",
       disclaimer: PORTFOLIO_DISCLAIMER,
     });
@@ -428,6 +510,7 @@ export function buildLocalSuggestions(
       rationale:
         `${c.ticker} scores ${c.score} — a BUY reading on the portal signal engine.`,
       ticker: c.ticker,
+      evidence: suggestionEvidence(c),
       priority: "medium",
       disclaimer: PORTFOLIO_DISCLAIMER,
     });
