@@ -73,40 +73,14 @@ export interface HealthCardInput {
  *  beyond it, adding names is not what is limiting the portfolio. */
 const DIVERSIFICATION_TARGET = 10;
 
-/** Weights of the four *scored* factors. Coverage is deliberately excluded —
- *  see `buildCoverageFactor`. They sum to 1. Freshness (0.20) was carved out of
- *  the original three (0.45/0.30/0.25, scaled by 0.8) rather than picked fresh,
- *  so the relative balance between signal/direction/diversification is
- *  unchanged from before §0's fix. */
-const WEIGHTS = { signal: 0.36, direction: 0.24, diversification: 0.2, freshness: 0.2 } as const;
+/** Signal balance and breadth weights. Evidence freshness is an admission gate. */
+const WEIGHTS = { signal: 0.45, direction: 0.30, diversification: 0.25 } as const;
 
 /** A card at or below this many days old carries no freshness penalty at all —
  *  the normal gap between a bar closing and a read the same or next day. */
 const FRESHNESS_FULL_WEIGHT_DAYS = 2;
-/** Beyond this many days stale, a card is floored at `FRESHNESS_MIN_FACTOR`
- *  rather than driven to zero. ~4 trading weeks: long enough that "one bad
- *  week" doesn't floor a card, short enough that the 26-day-stale cards
- *  observed in docs/portfolio-health-todo.md §0 land at the floor, not
- *  somewhere in the middle pretending to still be informative. */
-const FRESHNESS_STALE_FLOOR_DAYS = 20;
-/** A fully stale card still counts — never dropped, per §0's explicit
- *  "do not fix this by hiding stale cards" — but contributes almost nothing to
- *  the weighted average once past the floor. */
-const FRESHNESS_MIN_FACTOR = 0.05;
-
 function clamp(n: number, lo: number, hi: number): number {
   return Math.min(hi, Math.max(lo, n));
-}
-
-/**
- * 1.0 at or below `FRESHNESS_FULL_WEIGHT_DAYS`, linear down to
- * `FRESHNESS_MIN_FACTOR` at `FRESHNESS_STALE_FLOOR_DAYS`, floored there.
- */
-function freshnessFactor(ageDays: number): number {
-  if (ageDays <= FRESHNESS_FULL_WEIGHT_DAYS) return 1;
-  const span = FRESHNESS_STALE_FLOOR_DAYS - FRESHNESS_FULL_WEIGHT_DAYS;
-  const factor = 1 - (ageDays - FRESHNESS_FULL_WEIGHT_DAYS) / span;
-  return clamp(factor, FRESHNESS_MIN_FACTOR, 1);
 }
 
 /** Card score [-100, 100] → health scale [0, 100]. */
@@ -114,10 +88,12 @@ function toHealthScale(cardScore: number): number {
   return clamp((cardScore + 100) / 2, 0, 100);
 }
 
+const marketDate = new Intl.DateTimeFormat("sv-SE", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+
 function barAge(barDate: string | undefined, now: Date): number | null {
   const date = dayNumber(barDate);
-  const today = Math.floor(now.getTime() / 86_400_000);
-  return date === null || date > today ? null : today - date;
+  const today = dayNumber(marketDate.format(now));
+  return date === null || today === null || date > today ? null : today - date;
 }
 
 function quality(card: HealthCardInput): number {
@@ -130,99 +106,21 @@ function impactFor(score: number): HealthFactor["impact"] {
   return "neutral";
 }
 
-/**
- * Mean card score across the covered watchlist, weighted by each card's
- * `dataQuality` **and** how stale its bar is as of `now`.
- *
- * Weighting rather than filtering is the point: a card built from a gappy or
- * truncated series still carries information, it just should not outvote a
- * clean one. Dropping it instead would silently shrink the portfolio being
- * scored, which is the class of quiet substitution this whole file exists to
- * avoid.
- *
- * `dataQuality` alone is not enough — it is frozen at hydration time, so a
- * card that was clean when built and then sat unrefreshed for a month still
- * reports `1.0` (docs/portfolio-health-todo.md §0). Multiplying in
- * `freshnessFactor(ageDays)`, computed against `now` rather than read from a
- * stored column, is what actually discounts a card that has gone stale since
- * arrival — the gap the incident measured.
- */
-function buildSignalFactor(cards: HealthCardInput[], now: Date): HealthFactor {
-  const cardWeight = (c: HealthCardInput) => {
-    const age = barAge(c.barDate, now);
-    // Undated historical fixtures remain scoreable, but an explicitly invalid
-    // or future date must not grant full weight as if it were today's close.
-    const fresh = age === null ? (c.barDate ? FRESHNESS_MIN_FACTOR : 1) : freshnessFactor(age);
-    return Math.max(quality(c), 0.01) * fresh;
-  };
-  const weight = cards.reduce((sum, c) => sum + cardWeight(c), 0);
-  const weighted = cards.reduce((sum, c) => sum + toHealthScale(c.score) * cardWeight(c), 0);
-  const score = Math.round(weighted / weight);
-  return {
-    name: "Signal strength",
-    score,
-    impact: impactFor(score),
-    description:
-      `Quality- and freshness-weighted mean signal across ${cards.length} covered ` +
-      `${cards.length === 1 ? "holding" : "holdings"}.`,
-  };
+const MIN_CURRENT_QUALITY = 0.8;
+const MIN_GRADED_NAMES = 3;
+const MIN_GRADED_SHARE = 0.6;
+
+function isEligible(card: HealthCardInput, now: Date): boolean {
+  const age = barAge(card.barDate, now);
+  return age !== null && age <= FRESHNESS_FULL_WEIGHT_DAYS && card.isFinal === true &&
+    quality(card) >= MIN_CURRENT_QUALITY && Number.isFinite(card.score);
 }
 
-/**
- * How stale the covered cards are, scored (not just informational) — unlike
- * coverage, "the data we have is a month old" is a genuinely worse basis for a
- * grade, and treating it as neutral information would repeat the conflation
- * §0 identified between "no data" and "bad data." Month-old signals are
- * different from no signals: they are actively worse to rely on than an
- * honest gap.
- */
-/**
- * `available: false` means every card omitted `barDate` — the caller must
- * exclude this factor from the weighted score and renormalize the rest
- * rather than average in `score`, which exists only to give the *displayed*
- * factor list something neutral-looking to show (§0's undated-card case).
- * Scoring it into the weighted average would credit the portfolio for
- * freshness data it doesn't have — the exact "no data" vs "bad data"
- * conflation this file's own module doc says it exists to avoid.
- */
-function buildFreshnessFactor(
-  cards: HealthCardInput[],
-  now: Date,
-): { factor: HealthFactor; available: boolean } {
-  const dated = cards
-    .map((c) => barAge(c.barDate, now))
-    .filter((d): d is number => d !== null);
-
-  if (dated.length === 0) {
-    return {
-      available: false,
-      factor: {
-        name: "Signal freshness",
-        score: 100,
-        impact: "neutral",
-        description: "Bar dates unavailable for this read — freshness could not be assessed.",
-      },
-    };
-  }
-
-  const meanFactor = dated.reduce((sum, d) => sum + freshnessFactor(d), 0) / dated.length;
-  const score = Math.round(meanFactor * 100);
-  const staleCount = dated.filter((d) => d > FRESHNESS_FULL_WEIGHT_DAYS).length;
-  const oldest = Math.max(...dated);
-
-  return {
-    available: true,
-    factor: {
-      name: "Signal freshness",
-      score,
-      impact: impactFor(score),
-      description:
-        staleCount === 0
-          ? `All ${dated.length} dated holdings carry a signal ${FRESHNESS_FULL_WEIGHT_DAYS} day(s) old or newer.`
-          : `${staleCount} of ${dated.length} dated holdings carry a signal older than ` +
-            `${FRESHNESS_FULL_WEIGHT_DAYS} days; oldest is ${oldest} day${oldest === 1 ? "" : "s"} stale.`,
-    },
-  };
+function buildSignalFactor(cards: HealthCardInput[]): HealthFactor {
+  const totalWeight = cards.reduce((sum, card) => sum + quality(card), 0);
+  const score = Math.round(cards.reduce((sum, card) => sum + toHealthScale(card.score) * quality(card), 0) / totalWeight);
+  return { name: "Signal strength", score, impact: impactFor(score),
+    description: `Quality-weighted mean across ${cards.length} eligible watchlist signals.` };
 }
 
 /**
@@ -281,20 +179,10 @@ function buildDirectionFactor(cards: HealthCardInput[]): HealthFactor {
  * here. Overstating what the data supports is how the upstream adapter's
  * "score 0, Grade F for everyone" failure read as a real result.
  */
-function buildDiversificationFactor(cards: HealthCardInput[]): HealthFactor {
-  const breadth = clamp(cards.length / DIVERSIFICATION_TARGET, 0, 1) * 100;
-  const etfs = cards.filter((c) => c.universe === "etf").length;
-  const mixed = etfs > 0 && etfs < cards.length;
-  const score = Math.round(clamp(mixed ? breadth : breadth * 0.85, 0, 100));
-  return {
-    name: "Diversification",
-    score,
-    impact: impactFor(score),
-    description:
-      `${cards.length} distinct ${cards.length === 1 ? "name" : "names"} ` +
-      `(${etfs} ETF · ${cards.length - etfs} single-stock). ` +
-      `Breadth only — sector concentration is not measured.`,
-  };
+function buildDiversificationFactor(requested: number): HealthFactor {
+  const score = Math.round(clamp(requested / DIVERSIFICATION_TARGET, 0, 1) * 100);
+  return { name: "Watchlist breadth", score, impact: impactFor(score),
+    description: `${requested} distinct names requested. Counts names only; no allocation or sector overlap measured.` };
 }
 
 /**
@@ -318,35 +206,6 @@ function buildCoverageFactor(covered: number, requested: number): HealthFactor {
   };
 }
 
-function summarize(
-  score: number,
-  cards: HealthCardInput[],
-  covered: number,
-  requested: number,
-  now: Date,
-): string {
-  const sells = cards.filter((c) => c.action === "SELL").length;
-  const buys = cards.filter((c) => c.action === "BUY").length;
-  const grade = gradeFromScore(score);
-  const parts = [
-    `Grade ${grade} (${score}/100) from the portal's own signal engine across ` +
-      `${covered} of ${requested} watchlist ${requested === 1 ? "ticker" : "tickers"}.`,
-    buys > 0 || sells > 0
-      ? `${buys} flagged BUY, ${sells} flagged SELL.`
-      : `Nothing is currently flagged BUY or SELL.`,
-  ];
-  if (covered < requested) {
-    parts.push(
-      `${requested - covered} ${requested - covered === 1 ? "ticker has" : "tickers have"} ` +
-        `no computed signal yet and did not affect the score.`,
-    );
-  }
-  // Distribution, not a single "latest bar" — see summarizeBarDates()'s header.
-  const barDates = summarizeBarDates(cards, now);
-  if (barDates) parts.push(`Bar dates: ${barDates}.`);
-  return parts.join(" ");
-}
-
 /**
  * Build a `PortfolioHealth` from locally-computed cards.
  *
@@ -367,43 +226,38 @@ export function buildLocalHealth(
   cards: HealthCardInput[],
   now: Date = new Date(),
 ): PortfolioHealth | null {
-  if (requestedTickers.length === 0 || cards.length === 0) return null;
-
-  const signal = buildSignalFactor(cards, now);
-  const direction = buildDirectionFactor(cards);
-  const diversification = buildDiversificationFactor(cards);
-  const { factor: freshness, available: freshnessAvailable } = buildFreshnessFactor(cards, now);
-  const coverage = buildCoverageFactor(cards.length, requestedTickers.length);
-
-  // Freshness is excluded from the weighted score (not scored as 100) when no
-  // card carries a valid bar date — the remaining three weights renormalize by
-  // dividing out (1 - WEIGHTS.freshness), which restores the pre-freshness
-  // 0.45/0.30/0.25 balance exactly (see WEIGHTS's own doc comment). The factor
-  // still renders in `factors` either way — this only changes what feeds the
-  // headline score.
-  const score = freshnessAvailable
-    ? Math.round(
-        signal.score * WEIGHTS.signal +
-          direction.score * WEIGHTS.direction +
-          diversification.score * WEIGHTS.diversification +
-          freshness.score * WEIGHTS.freshness,
-      )
-    : Math.round(
-        (signal.score * WEIGHTS.signal +
-          direction.score * WEIGHTS.direction +
-          diversification.score * WEIGHTS.diversification) /
-          (1 - WEIGHTS.freshness),
-      );
-
-  return {
-    score,
-    grade: gradeFromScore(score),
-    factors: [signal, direction, diversification, freshness, coverage],
-    summary: summarize(score, cards, cards.length, requestedTickers.length, now),
-    diagnostics: buildDiagnostics(requestedTickers.length, cards, now),
-    generatedAt: now.toISOString(),
-  };
+  const requested = new Set(requestedTickers);
+  if (!requested.size || !cards.length) return null;
+  const available = [...new Map(cards.filter(card => requested.has(card.ticker)).map(card => [card.ticker, card])).values()];
+  if (!available.length) return null;
+  const eligible = available.filter(card => isEligible(card, now));
+  const diagnostics = buildDiagnostics(requested.size, available, now);
+  const eligibleShare = eligible.length / requested.size;
+  const gradeStatus = !eligible.length ? "insufficient" :
+    eligible.length < MIN_GRADED_NAMES || eligibleShare < MIN_GRADED_SHARE ? "provisional" : "graded";
+  const coverage = buildCoverageFactor(available.length, requested.size);
+  const factors = [coverage];
+  let rawScore: number | null = null;
+  if (eligible.length) {
+    const signal = buildSignalFactor(eligible);
+    const direction = buildDirectionFactor(eligible);
+    const breadth = buildDiversificationFactor(requested.size);
+    // Only eligible final bars affect the grade; input coverage is presented
+    // separately and controls whether a grade can be shown, not its value.
+    rawScore = Math.round(signal.score * WEIGHTS.signal + direction.score * WEIGHTS.direction +
+      breadth.score * WEIGHTS.diversification);
+    factors.unshift(signal, direction, breadth);
+  }
+  const score = gradeStatus === "graded" ? rawScore : null;
+  const barDates = summarizeBarDates(available, now);
+  const summary = `${eligible.length} of ${requested.size} watchlist names have an eligible signal (final bar, 0–2 calendar days old, and card quality ≥80%).` +
+    (gradeStatus === "provisional" ? " Coverage is provisional; the headline grade is withheld." :
+      gradeStatus === "insufficient" ? " Insufficient evidence for a grade." : "") +
+    (barDates ? ` Bar dates: ${barDates}.` : "");
+  return { score, grade: score === null ? null : gradeFromScore(score), gradeStatus,
+    factors, summary, diagnostics, generatedAt: now.toISOString() };
 }
+
 
 /** Evidence about the score, not extra factors that quietly move the grade. */
 function buildDiagnostics(requested: number, cards: HealthCardInput[], now: Date): HealthDiagnostics {
@@ -479,24 +333,27 @@ const MAX_SUGGESTIONS = 6;
 export function buildLocalSuggestions(
   cards: HealthCardInput[],
   watchlistSize: number,
+  now: Date = new Date(),
 ): OptimizerSuggestion[] {
   const out: OptimizerSuggestion[] = [];
 
-  const sells = cards
-    .filter((c) => c.score <= SUGGEST_SELL_AT)
+  const eligible = cards.filter(card => isEligible(card, now));
+  const sells = eligible
+    .filter((c) => c.action === "SELL" && c.score <= SUGGEST_SELL_AT)
     .sort((a, b) => a.score - b.score);
-  const buys = cards
-    .filter((c) => c.score >= SUGGEST_BUY_AT)
+  const buys = eligible
+    .filter((c) => c.action === "BUY" && c.score >= SUGGEST_BUY_AT)
     .sort((a, b) => b.score - a.score);
 
   for (const c of sells.slice(0, 3)) {
     out.push({
       id: `local-sell-${c.ticker}`,
-      title: `Review ${c.ticker}`,
+      title: `${c.ticker}: SELL signal as of ${c.barDate}`,
       rationale:
         `${c.ticker} scores ${c.score} on the portal signal engine — a SELL reading. ` +
         `A signal flag for review, not a trade instruction.`,
       ticker: c.ticker,
+      provenance: "local",
       evidence: suggestionEvidence(c),
       priority: "high",
       disclaimer: PORTFOLIO_DISCLAIMER,
@@ -506,10 +363,11 @@ export function buildLocalSuggestions(
   for (const c of buys.slice(0, 3)) {
     out.push({
       id: `local-buy-${c.ticker}`,
-      title: `${c.ticker} is strengthening`,
+      title: `${c.ticker}: BUY signal as of ${c.barDate}`,
       rationale:
         `${c.ticker} scores ${c.score} — a BUY reading on the portal signal engine.`,
       ticker: c.ticker,
+      provenance: "local",
       evidence: suggestionEvidence(c),
       priority: "medium",
       disclaimer: PORTFOLIO_DISCLAIMER,
@@ -519,10 +377,10 @@ export function buildLocalSuggestions(
   if (watchlistSize > 0 && watchlistSize < 5) {
     out.push({
       id: "local-breadth",
-      title: "Add more names",
+      title: "Watchlist breadth",
+      provenance: "breadth",
       rationale:
-        `A ${watchlistSize}-ticker watchlist concentrates idiosyncratic risk. ` +
-        `Ten or more distinct names is the usual floor for breadth.`,
+        `This watchlist has ${watchlistSize} names. This count is not a trading signal and does not measure holdings or sector exposure.`,
       priority: "low",
       disclaimer: PORTFOLIO_DISCLAIMER,
     });
