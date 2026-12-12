@@ -26,6 +26,46 @@ it("inactive control cannot be funded even on explicit activation",async()=>{m.g
 // Regression: a refused control slot must not write a paper_runs row, because that row is the
 // idempotency key — otherwise ordinary cron would block the one authorized activation for the slot.
 const wroteRunRow=()=>m.sql.mock.calls.some(([s]:unknown[])=>Array.isArray(s)&&s.join("").includes("INSERT INTO paper_runs"));
+describe.each(["equal", "spy"] as const)("%s invested control valuation", (account) => {
+ it.each([undefined, 0, -1, NaN, Infinity])("does not invent a NAV when a held price is %s", async (badPrice) => {
+  const tickers = controlTickers(account);
+  m.getAccount.mockResolvedValue({ active: true, cash: 20, startingCash: 10000, policyVersion: "v4" });
+  m.getPositions.mockResolvedValue(tickers.map(ticker => ({ ticker, quantity: 2, avgCost: 100, runsHeld: 2, highWater: 120 })));
+  m.listActiveWatchlist.mockResolvedValue(tickers.map(ticker => ({ ticker, watchlistVersion: 1 })));
+  const prices = new Map(tickers.map(ticker => [ticker, { price: 120, tradedAt: new Date().toISOString() }]));
+  if (badPrice === undefined) prices.delete(tickers[0]);
+  else prices.set(tickers[0], { price: badPrice, tradedAt: new Date().toISOString() });
+  m.getLivePricesWithAge.mockResolvedValue(prices);
+  m.computeMetricsForAccount.mockResolvedValue({});
+  m.updateRunDetail.mockResolvedValue(undefined);
+  const result = await runAccountSlot(account, todayEasternDate(), "settle");
+  expect(result.status).toBe("skipped");
+  expect(result.skipReason).toBe("control_valuation_prices_missing_or_invalid");
+  expect(m.sql.transaction).not.toHaveBeenCalled();
+  expect(wroteRunRow()).toBe(false);
+  expect(m.computeMetricsForAccount).not.toHaveBeenCalled();
+ });
+ it("marks fractional holdings plus residual cash from supplied prices without rebalancing", async () => {
+  const tickers = controlTickers(account);
+  const positions = tickers.map((ticker, i) => ({ ticker, quantity: 1.25 + i / 10, avgCost: 90 + i, runsHeld: 2, highWater: 100 + i }));
+  m.getAccount.mockResolvedValue({ active: true, cash: 12.34, startingCash: 10000, policyVersion: "v4" });
+  m.getPositions.mockResolvedValue(positions);
+  m.listActiveWatchlist.mockResolvedValue(tickers.map(ticker => ({ ticker, watchlistVersion: 1 })));
+  // A valid last-known mark remains usable even after the trading freshness window.
+  m.getLivePricesWithAge.mockResolvedValue(new Map(tickers.map((ticker, i) => [ticker, { price: 120 + i * 2, tradedAt: new Date(Date.now() - 3600000).toISOString() }])));
+  m.controlPreviousClose.mockResolvedValue(9500);
+  const result = await runAccountSlot(account, todayEasternDate(), "midday");
+  expect(result.status).toBe("ok");
+  expect(result.ordersN).toBe(0);
+  const expectedNav = 12.34 + positions.reduce((sum, p, i) => sum + p.quantity * (120 + i * 2), 0);
+  const queries = m.sql.transaction.mock.calls[0][0] as { query: string; values: unknown[] }[];
+  const nav = queries.find(q => q.query.includes("INSERT INTO paper_nav"))!;
+  expect(nav.values).toContain(expectedNav);
+  expect(nav.values).toContain(expectedNav / 9500 - 1);
+  expect(nav.values).toContain(expectedNav / 10000 - 1);
+  expect(queries.some(q => q.query.includes("INSERT INTO paper_orders"))).toBe(false);
+ });
+});
 it("refused control slots (cron, inactive, stale price) persist no run row",async()=>{
  m.listActiveWatchlist.mockResolvedValue([{ticker:"IVV"}]);
  m.getLivePricesWithAge.mockResolvedValue(new Map([["IVV",{price:100,tradedAt:new Date().toISOString()}]]));
