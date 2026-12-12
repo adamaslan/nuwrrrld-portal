@@ -159,7 +159,9 @@ async function streamContentVerdict(
       parsedLines += 1;
       const choice = parsed?.choices?.[0];
       if (choice?.finish_reason) finishReason = choice.finish_reason;
-      if (choice?.delta?.content) return verdict(true, res.status);
+      // Blank deltas are not an answer; keep reading for visible content.
+      const content = choice?.delta?.content;
+      if (typeof content === "string" && content.trim().length > 0) return verdict(true, res.status);
       emptyLines += 1;
     }
     if (streamDone || sawDone) return verdict(false, "empty");
