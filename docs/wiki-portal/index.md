@@ -1,5 +1,7 @@
 # Wiki Index — nuwrrrld-portal
 
+- [[decision-control-valuation-inputs]] — PR #514 requires complete valid held-price inputs for control NAV; missing marks remain retryable.
+
 _Last updated: 2026-11-21 (Nulogdash quality evidence reader; historical mobile parity unchanged)_
 
 **PR #415 scope:** Nulogdash now reads a versioned quality artifact separately

@@ -7,6 +7,14 @@ sources: [../../lib, ../../lib/shared, ../../app/api, ../../app/dashboard, gcp3-
 
 # Concept — Mobile ⇄ Web Parity (% Synced)
 
+## Portal PR #514 — control valuation, 2026-12-12
+
+The control NAV guard changes the portal paper engine only. No shared module,
+mobile client, or API shape changes; the historical approximately 76% feature,
+40% single-source, and 62% blended headlines and matrix remain unchanged.
+This is a scoped assessment, not a new parity audit. See
+[[decision-control-valuation-inputs]] and [[concept-sync-requirements]].
+
 ## Portal PR #415 — nulogdash quality evidence, 2026-11-21
 
 This adds a versioned evidence reader and quality panel to the portal's
