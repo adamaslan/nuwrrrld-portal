@@ -16,6 +16,7 @@ import datetime as dt
 import decimal
 import json
 import os
+import re
 import sys
 import uuid
 from dataclasses import dataclass
@@ -62,12 +63,21 @@ TARGETS: tuple[Target, ...] = (
 #
 # Tables that hold user data stay out until Adam clears consent and pseudonymization
 # (the same T6 gate as user_ideas in infra/data-lake). A table is skipped when it has
-# a user_id or user_agent column, or is named below.
-USER_COLUMNS = frozenset({"user_id", "user_agent", "email", "clerk_user_id"})
+# a user, caller or billing identifier column (see USER_COLUMN_PATTERN), or is named below.
+# A column that can identify a person or a caller. Matched as a pattern, not an exact name,
+# because the Modal backend tables carry user_id as referrer_user_id / referred_user_id, and
+# tag callers as signup_ip_hash / ip_hash / email_hash / stripe_customer_id.
+USER_COLUMN_PATTERN = re.compile(
+    r"(user_id|user_agent|email|clerk|stripe|fingerprint|(^|_)ip(_hash)?($|_))"
+)
 FULL_COPY_EXTRA_EXCLUDE = frozenset({
     "council_messages",    # free text from user sessions (keyed by session_id)
     "council_verdicts",    # per-session council output
     "public_demo_usage",   # ip_hash of anonymous visitors
+    "grounding_misses",    # free-text questions typed by users
+    "webhook_events",      # raw Clerk and Stripe payloads (emails, customer ids)
+    "rate_limits",         # bucket keys embed user_id or ip_hash
+    "referral_clicks",     # ip_hash of visitors
 })
 
 
@@ -75,7 +85,7 @@ def is_excluded_from_full_copy(table: str, columns: list[str]) -> bool:
     """True when the table may hold user data, so a full copy must skip it."""
     if table in FULL_COPY_EXTRA_EXCLUDE:
         return True
-    return any(c.lower() in USER_COLUMNS for c in columns)
+    return any(USER_COLUMN_PATTERN.search(c.lower()) for c in columns)
 
 
 def full_copy_targets(columns_by_table: dict[str, list[str]]) -> tuple[list[Target], list[str]]:

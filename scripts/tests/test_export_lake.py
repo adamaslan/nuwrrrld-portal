@@ -140,6 +140,22 @@ def test_full_copy_skips_tables_with_user_columns_and_named_exclusions():
     assert skipped == ["council_messages", "disclaimer_acks", "public_demo_usage", "watchlist_items"]
 
 
+def test_full_copy_skips_tables_whose_identifiers_are_not_named_user_id():
+    cols = {
+        "referrals": ["referrer_user_id", "referred_user_id", "signup_ip_hash"],
+        "trial_fingerprints": ["email_hash", "created_at"],
+        "billing_customers": ["stripe_customer_id"],
+        "webhook_events": ["provider", "event_id", "payload"],
+        "rate_limits": ["bucket", "window_start", "hits"],
+        "grounding_misses": ["question", "ticker"],
+        "ticker_cards": ["ticker", "tokens", "bar_date"],
+        "ticker_universe": ["ticker", "active"],
+    }
+    targets, skipped = el.full_copy_targets(cols)
+    assert [t.name for t in targets] == ["full/ticker_cards", "full/ticker_universe"]
+    assert len(skipped) == 6
+
+
 def test_full_copy_targets_are_read_only_bronze_selects_with_no_day_filter():
     targets, _ = el.full_copy_targets({"ticker_cards": ["ticker"]})
     t = targets[0]
