@@ -15,6 +15,12 @@ $0 from meaning *unreliable* — and where that machinery currently falls short.
 
 ## The pattern
 
+PR#508 tightens the refresh probe and live-test harness to require a string
+containing non-whitespace text. An HTTP success carrying only blank deltas is
+an empty answer, while leading whitespace does not prevent a later answer
+from passing. Mocked controls are documented in [[concept-test-strategy]].
+This probe change does not alter the production fallback parser.
+
 Free-tier robustness is layered. No single layer is sufficient; each catches a
 different failure.
 

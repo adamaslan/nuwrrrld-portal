@@ -321,7 +321,10 @@ async function contentVerdict(res) {
       parsedLines += 1;
       const choice = parsed?.choices?.[0];
       if (choice?.finish_reason) finishReason = choice.finish_reason;
-      if (choice?.delta?.content) return verdict(true, res.status);
+      // Whitespace-only content is not a visible answer: a shed model can
+      // stream "\n" or " " and then stop, which must not count as health.
+      const content = choice?.delta?.content;
+      if (typeof content === 'string' && content.trim().length > 0) return verdict(true, res.status);
       emptyLines += 1;
     }
     if (streamDone || sawDone) return verdict(false, 'empty');
