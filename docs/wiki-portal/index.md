@@ -1,5 +1,10 @@
 # Wiki Index — nuwrrrld-portal
 
+**PR #515, 2026-12-13:** [[entity-paper-portfolios]] records independent control
+allocation evidence and corrected dividend/split limitations. Portal-only
+tests and documentation leave the historical parity headline and matrix
+unchanged; see [[concept-mobile-web-parity]] and [[concept-sync-requirements]].
+
 _Last updated: 2026-11-21 (Nulogdash quality evidence reader; historical mobile parity unchanged)_
 
 **PR #415 scope:** Nulogdash now reads a versioned quality artifact separately
