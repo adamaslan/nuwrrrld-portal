@@ -10,9 +10,10 @@ The web portal turns dated market observations into signals, portfolio explanati
 flowchart TD
     User["Member browser"] --> Web["Next.js on Vercel"]
     Web --> Access["Clerk and Stripe"]
-    Web --> Data["Neon and gcp3"]
-    Jobs["Batch workers"] --> Data
-    Jobs --> Archive["Export and archive"]
+    Web -->|"Reads signals"| Signals["gcp3"]
+    Web --> DB["Neon"]
+    Jobs["Hydration worker"] --> Intake["Portal validates card writes"]
+    Intake --> DB
 ```
 
 The portal owns what members see, the API routes they call, and account access checks. Neon holds the portal's application records. Upstream feeds and batch workers supply data, but they do not all run on the same schedule or share the same owner. Mobile and backend repositories are separate systems with selected shared contracts, not identical copies of this app.
@@ -24,11 +25,13 @@ flowchart TD
     Feed["Market data"] --> Batch["Validate and hydrate"]
     Batch --> Cards["Dated ticker cards"]
     Cards --> Score["Score and Optimizer"]
-    Cards --> Brief["Grounded Council brief"]
-    Brief --> Explain["AI via free OpenRouter models"]
+    Cards -->|"Signal fallback"| Brief["Council brief"]
+    Signals["gcp3 signals"] -->|"Preferred"| Brief
+    Evidence["Rules and history"] --> Brief
+    Brief --> Explain["AI via OpenRouter"]
 ```
 
-The rules-based score and optimizer can use stored cards without a live model call. Council and AI explanations need a provider and may be unavailable independently. Signal views can also use gcp3 or a cached digest, depending on the route. An undated digest is not current market data. The diagram describes dependencies, not a claim that every result uses the same snapshot.
+The rules-based score and optimizer can use stored cards without a live model call. Council grounding prefers gcp3 signals and falls back to a stored ticker card when available. It separately incorporates grounding rules, backtests and prior verdicts when present. Council and AI explanations need a provider and may be unavailable independently. Signal views can also use gcp3 or a cached digest, depending on the route. An undated digest is not current market data. The diagram describes dependencies, not a claim that every result uses the same snapshot.
 
 ## Design principles
 
