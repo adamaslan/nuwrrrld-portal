@@ -27,15 +27,16 @@ Source: `docs/gcp-remaining-surface.md`, `infra/README.md`,
     user-experience percentile.
   - Saturation: `container/cpu/utilizations` and
     `container/memory/utilizations`, p99 max.
-- **Three alert policies** for the backend (created only when
-  `var.alert_emails` is non-empty, because they need a notification channel):
+- **Three opt-in alert policies** for the backend. The default
+  `golden_signal_alerts_enabled = false` adds the dashboard but no new
+  policies. Enabling the switch uses the existing email channels:
   - 5xx share of requests above 5% for 5 minutes (PromQL; no alert for zero traffic).
   - p99 latency of successful requests above 2s for 5 minutes. The 2s budget
     is a starting point, not a measured SLO; tune it against observed p99
     before treating a firing alert as user-facing.
   - Container CPU or memory utilization p99 above 90% for 10 minutes.
-- **One alert for the hydration job** (only once the job exists): an
-  execution completing with `result="failed"`.
+- **One opt-in alert for the hydration job** (also requires the gated job):
+  any failed execution in a 15-minute lookback, with no sustained hold.
 
 Metric type strings verified 2026-12-14 against Google's
 cloud-run-alert-configuration reference (google/skills repository,
@@ -48,6 +49,9 @@ memory utilization as built-in service metrics.
 - This root still does not manage the `gcp3-backend` service itself
   (`infra/README.md`). The dashboard and alert policies only READ its
   metrics; nothing here changes the service, its deploys, or its traffic.
+- Charts and alerts filter metrics to the target project and service/job.
+- Before applying with defaults, the owner must confirm the saved plan adds
+  exactly one dashboard and no other resources, updates or deletions.
 - Nothing is applied by this change alone. `terraform apply` for
   `ttb-lang1` stays with the existing owner, same as the rest of this root.
 
