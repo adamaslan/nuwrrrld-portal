@@ -159,7 +159,7 @@ resource "google_monitoring_alert_policy" "nwf_backend_5xx_ratio" {
   conditions {
     display_name = "5xx / all requests > 0.05 over 5m"
     condition_prometheus_query_language {
-      query = <<-EOT
+      query               = <<-EOT
         (
           sum(rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision",project_id="${var.slot_project_id}",service_name="${local.backend_service_name}",response_code_class="5xx"}[5m]))
           /
@@ -229,13 +229,13 @@ resource "google_monitoring_alert_policy" "nwf_backend_saturation" {
   conditions {
     display_name = "CPU utilization p99 > 0.9 over 10m"
     condition_threshold {
-      filter     = "metric.type=\"run.googleapis.com/container/cpu/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
-      duration   = "600s"
-      comparison = "COMPARISON_GT"
+      filter          = "metric.type=\"run.googleapis.com/container/cpu/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
+      duration        = "600s"
+      comparison      = "COMPARISON_GT"
       threshold_value = 0.9
       aggregations {
-        alignment_period    = "60s"
-        per_series_aligner  = "ALIGN_PERCENTILE_99"
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_PERCENTILE_99"
         cross_series_reducer = "REDUCE_MAX"
       }
     }
@@ -244,13 +244,13 @@ resource "google_monitoring_alert_policy" "nwf_backend_saturation" {
   conditions {
     display_name = "Memory utilization p99 > 0.9 over 10m"
     condition_threshold {
-      filter     = "metric.type=\"run.googleapis.com/container/memory/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
-      duration   = "600s"
-      comparison = "COMPARISON_GT"
+      filter          = "metric.type=\"run.googleapis.com/container/memory/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
+      duration        = "600s"
+      comparison      = "COMPARISON_GT"
       threshold_value = 0.9
       aggregations {
-        alignment_period    = "60s"
-        per_series_aligner  = "ALIGN_PERCENTILE_99"
+        alignment_period     = "60s"
+        per_series_aligner   = "ALIGN_PERCENTILE_99"
         cross_series_reducer = "REDUCE_MAX"
       }
     }
@@ -278,7 +278,7 @@ resource "google_monitoring_alert_policy" "nwf_hydration_failed_executions" {
   conditions {
     display_name = "Any failed execution in the last 15 minutes"
     condition_prometheus_query_language {
-      query = <<-EOT
+      query               = <<-EOT
         sum(increase(run_googleapis_com:job_completed_execution_count{monitored_resource="cloud_run_job",project_id="${var.slot_project_id}",job_name="${local.hydration_job_name}",result="failed"}[15m])) > 0
       EOT
       duration            = "0s"
