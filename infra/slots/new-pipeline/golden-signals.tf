@@ -76,13 +76,13 @@ resource "google_monitoring_dashboard" "nwf_golden_signals" {
         {
           # Successful-request latency only: 5xx latency would distort the
           # user-experience percentile.
-          title = "Latency: p95/p99 of successful requests (ms)"
+          title = "Latency: p95/p99 of successful requests by series (ms)"
           xyChart = {
             dataSets = [
               {
                 timeSeriesQuery = {
                   timeSeriesFilter = {
-                    filter = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"200\""
+                    filter = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"2xx\""
                     aggregation = {
                       alignmentPeriod  = "60s"
                       perSeriesAligner = "ALIGN_PERCENTILE_99"
@@ -94,7 +94,7 @@ resource "google_monitoring_dashboard" "nwf_golden_signals" {
               {
                 timeSeriesQuery = {
                   timeSeriesFilter = {
-                    filter = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"200\""
+                    filter = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"2xx\""
                     aggregation = {
                       alignmentPeriod  = "60s"
                       perSeriesAligner = "ALIGN_PERCENTILE_95"
@@ -146,7 +146,7 @@ resource "google_monitoring_dashboard" "nwf_golden_signals" {
   depends_on = [google_project_service.monitoring]
 }
 
-# Errors: 5xx share of all requests above 5% for 5 minutes (fast-burn style).
+# Errors: 5xx share of all requests above 5% for 5 minutes (starter threshold, not a burn-rate alert).
 resource "google_monitoring_alert_policy" "nwf_backend_5xx_ratio" {
   count = local.golden_signal_alerts_enabled ? 1 : 0
 
@@ -156,19 +156,18 @@ resource "google_monitoring_alert_policy" "nwf_backend_5xx_ratio" {
 
   conditions {
     display_name = "5xx / all requests > 0.05 over 5m"
-    condition_monitoring_query_language {
+    condition_prometheus_query_language {
       query = <<-EOT
-        fetch cloud_run_revision
-        | metric 'run.googleapis.com/request_count'
-        | filter resource.service_name == '${local.backend_service_name}'
-        | group_by [resource.service_name],
-            [numerator: sum(if(metric.response_code_class == '5xx', val(), 0)),
-             denominator: sum(val())]
-        | window 5m
-        | condition ratio(numerator, denominator) > 0.05
+        (
+          sum(rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision",service_name="${local.backend_service_name}",response_code_class="5xx"}[5m]))
+          /
+          sum(rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision",service_name="${local.backend_service_name}"}[5m]))
+        ) > 0.05
+        and
+        sum(rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision",service_name="${local.backend_service_name}"}[5m])) > 0
       EOT
-      duration = "300s"
-      trigger { count = 1 }
+      duration            = "300s"
+      evaluation_interval = "60s"
     }
   }
 
@@ -192,9 +191,9 @@ resource "google_monitoring_alert_policy" "nwf_backend_latency_p99" {
   combiner     = "OR"
 
   conditions {
-    display_name = "p99 request_latencies (200s) > 2000ms over 5m"
+    display_name = "p99 request_latencies (2xx) > 2000ms over 5m"
     condition_threshold {
-      filter     = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"200\""
+      filter     = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"2xx\""
       duration   = "300s"
       comparison = "COMPARISON_GT"
       # request_latencies is recorded in milliseconds.
