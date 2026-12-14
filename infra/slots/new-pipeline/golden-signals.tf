@@ -16,14 +16,16 @@
 # alert evaluations. That delay is a property of the metrics, not a bug in
 # these resources.
 
+variable "golden_signal_alerts_enabled" {
+  description = "Opt in to the new golden-signal policies. Leave false for the dashboard-only rollout."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 locals {
   # The live backend service, in var.slot_project_id (ttb-lang1).
   backend_service_name = "gcp3-backend"
-
-  # Alert policies need at least one notification channel, so they are only
-  # created when alert emails are configured. The dashboard is always safe to
-  # create; it only reads native metrics.
-  golden_signal_alerts_enabled = length(var.alert_emails) > 0
 }
 
 # One dashboard, all four signals on a shared timeline, so a latency spike
@@ -42,7 +44,7 @@ resource "google_monitoring_dashboard" "nwf_golden_signals" {
             dataSets = [{
               timeSeriesQuery = {
                 timeSeriesFilter = {
-                  filter = "metric.type=\"run.googleapis.com/request_count\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
+                  filter = "metric.type=\"run.googleapis.com/request_count\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
                   aggregation = {
                     alignmentPeriod    = "60s"
                     perSeriesAligner   = "ALIGN_RATE"
@@ -61,7 +63,7 @@ resource "google_monitoring_dashboard" "nwf_golden_signals" {
             dataSets = [{
               timeSeriesQuery = {
                 timeSeriesFilter = {
-                  filter = "metric.type=\"run.googleapis.com/request_count\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"5xx\""
+                  filter = "metric.type=\"run.googleapis.com/request_count\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"5xx\""
                   aggregation = {
                     alignmentPeriod    = "60s"
                     perSeriesAligner   = "ALIGN_RATE"
@@ -82,7 +84,7 @@ resource "google_monitoring_dashboard" "nwf_golden_signals" {
               {
                 timeSeriesQuery = {
                   timeSeriesFilter = {
-                    filter = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"2xx\""
+                    filter = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"2xx\""
                     aggregation = {
                       alignmentPeriod  = "60s"
                       perSeriesAligner = "ALIGN_PERCENTILE_99"
@@ -94,7 +96,7 @@ resource "google_monitoring_dashboard" "nwf_golden_signals" {
               {
                 timeSeriesQuery = {
                   timeSeriesFilter = {
-                    filter = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"2xx\""
+                    filter = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"2xx\""
                     aggregation = {
                       alignmentPeriod  = "60s"
                       perSeriesAligner = "ALIGN_PERCENTILE_95"
@@ -113,7 +115,7 @@ resource "google_monitoring_dashboard" "nwf_golden_signals" {
               {
                 timeSeriesQuery = {
                   timeSeriesFilter = {
-                    filter = "metric.type=\"run.googleapis.com/container/cpu/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
+                    filter = "metric.type=\"run.googleapis.com/container/cpu/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
                     aggregation = {
                       alignmentPeriod    = "60s"
                       perSeriesAligner   = "ALIGN_PERCENTILE_99"
@@ -126,7 +128,7 @@ resource "google_monitoring_dashboard" "nwf_golden_signals" {
               {
                 timeSeriesQuery = {
                   timeSeriesFilter = {
-                    filter = "metric.type=\"run.googleapis.com/container/memory/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
+                    filter = "metric.type=\"run.googleapis.com/container/memory/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
                     aggregation = {
                       alignmentPeriod    = "60s"
                       perSeriesAligner   = "ALIGN_PERCENTILE_99"
@@ -148,7 +150,7 @@ resource "google_monitoring_dashboard" "nwf_golden_signals" {
 
 # Errors: 5xx share of all requests above 5% for 5 minutes (starter threshold, not a burn-rate alert).
 resource "google_monitoring_alert_policy" "nwf_backend_5xx_ratio" {
-  count = local.golden_signal_alerts_enabled ? 1 : 0
+  count = var.golden_signal_alerts_enabled ? 1 : 0
 
   project      = var.slot_project_id
   display_name = "NWF ${local.backend_service_name}: 5xx ratio above 5% for 5m"
@@ -159,12 +161,12 @@ resource "google_monitoring_alert_policy" "nwf_backend_5xx_ratio" {
     condition_prometheus_query_language {
       query = <<-EOT
         (
-          sum(rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision",service_name="${local.backend_service_name}",response_code_class="5xx"}[5m]))
+          sum(rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision",project_id="${var.slot_project_id}",service_name="${local.backend_service_name}",response_code_class="5xx"}[5m]))
           /
-          sum(rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision",service_name="${local.backend_service_name}"}[5m]))
+          sum(rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision",project_id="${var.slot_project_id}",service_name="${local.backend_service_name}"}[5m]))
         ) > 0.05
         and
-        sum(rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision",service_name="${local.backend_service_name}"}[5m])) > 0
+        sum(rate(run_googleapis_com:request_count{monitored_resource="cloud_run_revision",project_id="${var.slot_project_id}",service_name="${local.backend_service_name}"}[5m])) > 0
       EOT
       duration            = "300s"
       evaluation_interval = "60s"
@@ -184,7 +186,7 @@ resource "google_monitoring_alert_policy" "nwf_backend_5xx_ratio" {
 # starting point, not a measured SLO; tune against observed p99 before
 # treating a firing alert as user-facing.
 resource "google_monitoring_alert_policy" "nwf_backend_latency_p99" {
-  count = local.golden_signal_alerts_enabled ? 1 : 0
+  count = var.golden_signal_alerts_enabled ? 1 : 0
 
   project      = var.slot_project_id
   display_name = "NWF ${local.backend_service_name}: p99 latency above 2s for 5m"
@@ -193,7 +195,7 @@ resource "google_monitoring_alert_policy" "nwf_backend_latency_p99" {
   conditions {
     display_name = "p99 request_latencies (2xx) > 2000ms over 5m"
     condition_threshold {
-      filter     = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"2xx\""
+      filter     = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\" metric.label.\"response_code_class\"=\"2xx\""
       duration   = "300s"
       comparison = "COMPARISON_GT"
       # request_latencies is recorded in milliseconds.
@@ -218,7 +220,7 @@ resource "google_monitoring_alert_policy" "nwf_backend_latency_p99" {
 # minutes. Sustained memory near 1.0 precedes OOM kills; sustained CPU near
 # 1.0 on a request-bound service precedes throttling and latency.
 resource "google_monitoring_alert_policy" "nwf_backend_saturation" {
-  count = local.golden_signal_alerts_enabled ? 1 : 0
+  count = var.golden_signal_alerts_enabled ? 1 : 0
 
   project      = var.slot_project_id
   display_name = "NWF ${local.backend_service_name}: container saturation above 90% for 10m"
@@ -227,7 +229,7 @@ resource "google_monitoring_alert_policy" "nwf_backend_saturation" {
   conditions {
     display_name = "CPU utilization p99 > 0.9 over 10m"
     condition_threshold {
-      filter     = "metric.type=\"run.googleapis.com/container/cpu/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
+      filter     = "metric.type=\"run.googleapis.com/container/cpu/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
       duration   = "600s"
       comparison = "COMPARISON_GT"
       threshold_value = 0.9
@@ -242,7 +244,7 @@ resource "google_monitoring_alert_policy" "nwf_backend_saturation" {
   conditions {
     display_name = "Memory utilization p99 > 0.9 over 10m"
     condition_threshold {
-      filter     = "metric.type=\"run.googleapis.com/container/memory/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
+      filter     = "metric.type=\"run.googleapis.com/container/memory/utilizations\" resource.type=\"cloud_run_revision\" resource.label.\"project_id\"=\"${var.slot_project_id}\" resource.label.\"service_name\"=\"${local.backend_service_name}\""
       duration   = "600s"
       comparison = "COMPARISON_GT"
       threshold_value = 0.9
@@ -267,24 +269,20 @@ resource "google_monitoring_alert_policy" "nwf_backend_saturation" {
 # completes with a failed result. Jobs emit execution metrics, not request
 # metrics, so the four-signal dashboard does not apply to them.
 resource "google_monitoring_alert_policy" "nwf_hydration_failed_executions" {
-  count = (local.golden_signal_alerts_enabled && local.hydration_enabled == 1) ? 1 : 0
+  count = (var.golden_signal_alerts_enabled && local.hydration_enabled == 1) ? 1 : 0
 
   project      = var.slot_project_id
   display_name = "NWF hydration job: failed execution"
   combiner     = "OR"
 
   conditions {
-    display_name = "completed executions with result=failed > 0 over 5m"
-    condition_threshold {
-      filter     = "metric.type=\"run.googleapis.com/job/completed_execution_count\" resource.type=\"cloud_run_job\" resource.label.\"job_name\"=\"${local.hydration_job_name}\" metric.label.\"result\"=\"failed\""
-      duration   = "300s"
-      comparison = "COMPARISON_GT"
-      threshold_value = 0
-      aggregations {
-        alignment_period    = "60s"
-        per_series_aligner  = "ALIGN_DELTA"
-        cross_series_reducer = "REDUCE_SUM"
-      }
+    display_name = "Any failed execution in the last 15 minutes"
+    condition_prometheus_query_language {
+      query = <<-EOT
+        sum(increase(run_googleapis_com:job_completed_execution_count{monitored_resource="cloud_run_job",project_id="${var.slot_project_id}",job_name="${local.hydration_job_name}",result="failed"}[15m])) > 0
+      EOT
+      duration            = "0s"
+      evaluation_interval = "60s"
     }
   }
 
