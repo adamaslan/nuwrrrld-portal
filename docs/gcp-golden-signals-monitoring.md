@@ -22,15 +22,14 @@ Source: `docs/gcp-remaining-surface.md`, `infra/README.md`,
   - Traffic: `run.googleapis.com/request_count`, rate, grouped by response
     code class.
   - Errors: `request_count` filtered to `response_code_class="5xx"`.
-  - Latency: `run.googleapis.com/request_latencies`, p95 and p99, filtered to
-    `response_code_class="200"` so failed responses do not distort the
+  - Latency: `run.googleapis.com/request_latencies`, per-series p95 and p99, filtered to
+    `response_code_class="2xx"` so failed responses do not distort the
     user-experience percentile.
   - Saturation: `container/cpu/utilizations` and
     `container/memory/utilizations`, p99 max.
 - **Three alert policies** for the backend (created only when
   `var.alert_emails` is non-empty, because they need a notification channel):
-  - 5xx share of requests above 5% for 5 minutes (MQL ratio, fast-burn
-    style).
+  - 5xx share of requests above 5% for 5 minutes (PromQL; no alert for zero traffic).
   - p99 latency of successful requests above 2s for 5 minutes. The 2s budget
     is a starting point, not a measured SLO; tune it against observed p99
     before treating a firing alert as user-facing.
