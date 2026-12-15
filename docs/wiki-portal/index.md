@@ -1,6 +1,21 @@
 # Wiki Index — nuwrrrld-portal
 
-_Last updated: 2026-11-21 (Nulogdash quality evidence reader; historical mobile parity unchanged)_
+_Index navigation and recent main changes reviewed December 13, 2026. Linked pages have their own dates._
+
+## Start here
+
+- [System design](system-design.md) — two high-level diagrams, design principles, and the difference between source and live operation.
+- [Start Here](START-HERE.md) — task-based reading order.
+- [Overview](overview.md) — earlier stack and route notes; use System Design for a current orientation.
+
+## Recent changes on main
+
+- [#503](https://github.com/adamaslan/nuwrrrld-portal/pull/503): full Council debate view. [#475](https://github.com/adamaslan/nuwrrrld-portal/pull/475) and [#477](https://github.com/adamaslan/nuwrrrld-portal/pull/477) add ADK code, not an active ADK Council route.
+- [#510](https://github.com/adamaslan/nuwrrrld-portal/pull/510): Portfolio Health explanation and Optimizer signal citations. See [Portfolio Intelligence](entity-portfolio-intelligence.md).
+- [#505](https://github.com/adamaslan/nuwrrrld-portal/pull/505) and [#507](https://github.com/adamaslan/nuwrrrld-portal/pull/507): dated Followed Tickers and honest signal freshness. See [Data Freshness](concept-data-freshness-badge.md).
+- [#499](https://github.com/adamaslan/nuwrrrld-portal/pull/499): pending beta grants resolve to the same plan tier as the dashboard. See [Billing](entity-billing.md).
+
+Open pull requests are not part of the main-branch status above. Older entries below are historical scope notes, not live checks.
 
 **PR #415 scope:** Nulogdash now reads a versioned quality artifact separately
 from operational probe results and labels absent numeric evidence as
@@ -39,14 +54,14 @@ remain ~62% and unchanged; [[concept-sync-requirements]] adds no mobile port.
 
 Catalog is organized by page type. Read `index.md` (or [[START-HERE]]) first on any query to find relevant pages, then drill in. This wiki is portal-only; cross-repo references link by path (see [[SCHEMA]] → Cross-Repo Boundary).
 
-**Scope today:** the AI Council + grounding subsystem, the signal/data plane (Signals, Hold/Fold, backtest, caching, portfolio), and Clerk auth + Stripe billing. Still pending: retention and nuai internals — see [[overview]] "Not yet documented."
+**Catalog scope:** the AI Council + grounding subsystem, the signal/data plane (Signals, Hold/Fold, backtest, caching, portfolio), and Clerk auth + Stripe billing. Still pending: retention and nuai internals — see [[overview]] "Not yet documented."
 
 ---
 
 ## Start Here / Overview
 
 - [[START-HERE]] — **orient first**: the 60-second orient + a task-routed reading order for cold-started agents
-- [[overview]] — stack, system map, current health, what's documented vs. pending
+- [[overview]] — earlier stack, routes and historical health notes
 
 ---
 
