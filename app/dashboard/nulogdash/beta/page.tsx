@@ -5,7 +5,7 @@ import Link from "next/link";
 import { isNulogdashAdmin, canPerformAdminAction } from "@/lib/nulogdash";
 import { listBetaGrants, listPendingBetaEmails } from "@/lib/beta-grant-list";
 import { NulogdashTabs, MfaNotice } from "../ReportComponents";
-import { GrantForm, RevokeButton, RevokePendingButton } from "./_components/BetaControls";
+import { GrantForm, TesterTable, RevokePendingButton } from "./_components/BetaControls";
 import { RequestDecisionButtons } from "./_components/BetaRequestControls";
 import { listRequests } from "@/lib/beta-program-db";
 import { parseBetaProgramConfig } from "@/lib/beta-program";
@@ -27,8 +27,11 @@ export default async function BetaTestersPage() {
 
   const canMutate = canPerformAdminAction(user);
   const betaProgram = parseBetaProgramConfig(process.env);
-  const [{ grants, truncated }, pending, requests] = await Promise.all([
-    listBetaGrants(),
+  const [accountGrants, pending, requests] = await Promise.all([
+    listBetaGrants().catch(() => {
+      console.warn("[nulogdash] could not load beta grants");
+      return null;
+    }),
     listPendingBetaEmails(userId),
     listRequests(),
   ]);
@@ -39,6 +42,21 @@ export default async function BetaTestersPage() {
       <h1>nulogdash</h1>
       <NulogdashTabs active="beta" />
       {!canMutate && <MfaNotice />}
+
+      <section>
+        <h2>Beta testers</h2>
+        <p className="nld-meta">
+          Renew a dated grant for a verified tester by choosing a later expiry. Access ends at the start of that day (UTC).
+          Grants without an expiry do not need renewal. Renewals do not send email.
+        </p>
+        {accountGrants ? (
+          <>
+            <TesterTable grants={accountGrants.grants} canMutate={canMutate} />
+            {accountGrants.truncated && <p className="nld-meta" role="status">Only the 500 newest accounts were scanned. Counts and search exclude older accounts.</p>}
+          </>
+        ) : <p className="nld-result nld-result--err" role="alert">Could not load account grants. Refresh the page to try again.</p>}
+        <p className="nld-meta">This list does not include the built-in owner grant or the private email-based grants below.</p>
+      </section>
 
       <section>
         <h2>Add someone to beta</h2>
@@ -63,50 +81,13 @@ export default async function BetaTestersPage() {
       </section>
 
       <section>
-        <h2>Beta testers ({grants.filter((g) => g.active).length} active)</h2>
-        {grants.length === 0 ? (
-          <p className="nld-empty">No grants yet.</p>
-        ) : (
-          <div className="nld-table-wrap">
-            <table className="nld-table">
-              <thead>
-                <tr><th>Email</th><th>Status</th><th>Granted</th><th>Expires</th><th>Note</th><th /></tr>
-              </thead>
-              <tbody>
-                {grants.map((g) => (
-                  <tr key={g.userId} className={g.active ? undefined : "nld-row--not_run"}>
-                    <td>{g.email}</td>
-                    <td>
-                      <span className={`nld-badge nld-badge--${g.active ? "pass" : "not_run"}`}>
-                        {g.active ? "Active" : "Expired"}
-                      </span>
-                    </td>
-                    <td>{g.grantedAt ?? "—"}</td>
-                    <td>{g.expiresAt ?? "never"}</td>
-                    <td>{g.note ?? "—"}</td>
-                    <td><RevokeButton userId={g.userId} canMutate={canMutate} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {truncated && (
-          <p className="nld-meta">Scanned the 500 most recent users only; older grants may not be listed.</p>
-        )}
-        <p className="nld-meta">
-          The owner account in <code>lib/beta-testers.ts</code> is always Pro and isn&apos;t managed here.
-        </p>
-      </section>
-
-      <section>
         <h2>Beta requests ({requests.pendingCount} pending)</h2>
         <p className="nld-meta">
           Requests from /beta while <code>NWF_BETA_REQUESTS=true</code> (currently{" "}
           {betaProgram.requestsEnabled ? "on" : "off"}; unset the flag to close the form).
           Approving grants beta Pro with no expiry. Members&apos; invite links (currently{" "}
           {betaProgram.invitesEnabled ? "on" : "off"} via <code>NWF_BETA_INVITES</code>) skip this
-          queue and appear in the tester list above with an expiry two months out.
+          queue and appear in the tester list with an expiry two months out.
         </p>
         {!requests.available ? (
           <p className="nld-empty">The beta_requests table is not readable from this deployment yet.</p>
