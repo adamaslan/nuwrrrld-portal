@@ -55,6 +55,21 @@ function isRealCalendarDate(value: string): boolean {
   return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
 }
 
+/** Renewal always has an explicit, future UTC expiry day. */
+export function isFutureBetaExpiry(value: unknown, now: Date = new Date()): value is string {
+  return typeof value === 'string' && isRealCalendarDate(value) && value > isoDay(now);
+}
+
+/** The renewal path accepts existing dated Pro grants only. */
+export function getDatedBetaExpiry(metadata: Record<string, unknown>): string | null {
+  const beta = metadata.beta;
+  if (typeof beta !== 'object' || beta === null || Array.isArray(beta)) return null;
+  const { tier, expiresAt } = beta as Record<string, unknown>;
+  return tier === 'pro' && typeof expiresAt === 'string' &&
+    isRealCalendarDate(expiresAt.slice(0, 10)) && Number.isFinite(Date.parse(expiresAt))
+    ? expiresAt : null;
+}
+
 /** Validates the panel's form fields. `now` is injectable for tests. */
 export function parseGrantInput(raw: GrantInput, now: Date = new Date()): ParseGrantResult {
   const email = (raw?.email ?? '').trim().toLowerCase();
@@ -103,9 +118,10 @@ export function summarizeBetaGrant(
   now: Date = new Date(),
 ): BetaGrantSummary | null {
   const beta = publicMetadata?.beta;
-  if (typeof beta !== 'object' || beta === null) return null;
+  if (typeof beta !== 'object' || beta === null || Array.isArray(beta)) return null;
 
-  const { grantedAt, expiresAt, note } = beta as Record<string, unknown>;
+  const { tier, grantedAt, expiresAt, note } = beta as Record<string, unknown>;
+  if (tier !== 'pro') return null;
   return {
     userId,
     email,
