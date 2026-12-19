@@ -215,31 +215,54 @@ export async function topCards(
   universe: UniverseScope = "stock",
 ): Promise<RankedCard[]> {
   try {
-    const rows = await sql`
-      SELECT c.*, COUNT(g.state_key) AS grounding_hits
-        FROM ticker_cards c
-        LEFT JOIN grounding_pack g
-               ON g.state_key = c.state_key
-              -- Matching on version too, not just the key: the pack carries its
-              -- own taxonomy_version, and a bump changes what a state *means*.
-              -- Joining on the key alone would pair new cards with rules
-              -- compiled against the old bucket boundaries — a silent mismatch
-              -- that reads as perfectly good grounding.
-              AND g.taxonomy_version = c.taxonomy_version
-        WHERE c.horizon = ${horizon}
-          AND c.data_quality >= 0.8
-          AND c.missing_fields = '{}'
-          AND c.is_final = true
-          AND (${universe} = 'all' OR c.universe = ${universe})
-        GROUP BY c.ticker, c.horizon
-        ORDER BY c.score DESC, c.computed_at DESC
-        LIMIT ${limit}
-    `;
-    return rows.map(rowToRanked);
+    return await selectTopCards(horizon, limit, universe);
   } catch (err) {
     console.error(`[ticker-cards] topCards failed: ${errMsg(err)}`);
     return [];
   }
+}
+
+/**
+ * Same read as `topCards`, but a failed query throws instead of returning [].
+ * For callers that must tell "the universe is empty" apart from "the database
+ * could not be read" — an empty result from a failed read looks like a real
+ * empty universe.
+ */
+export async function topCardsOrThrow(
+  horizon: Horizon,
+  limit = 100,
+  universe: UniverseScope = "stock",
+): Promise<RankedCard[]> {
+  return selectTopCards(horizon, limit, universe);
+}
+
+/** Shared query and row mapping for `topCards` and `topCardsOrThrow`. Errors propagate. */
+async function selectTopCards(
+  horizon: Horizon,
+  limit: number,
+  universe: UniverseScope,
+): Promise<RankedCard[]> {
+  const rows = await sql`
+    SELECT c.*, COUNT(g.state_key) AS grounding_hits
+      FROM ticker_cards c
+      LEFT JOIN grounding_pack g
+             ON g.state_key = c.state_key
+            -- Matching on version too, not just the key: the pack carries its
+            -- own taxonomy_version, and a bump changes what a state *means*.
+            -- Joining on the key alone would pair new cards with rules
+            -- compiled against the old bucket boundaries — a silent mismatch
+            -- that reads as perfectly good grounding.
+            AND g.taxonomy_version = c.taxonomy_version
+      WHERE c.horizon = ${horizon}
+        AND c.data_quality >= 0.8
+        AND c.missing_fields = '{}'
+        AND c.is_final = true
+        AND (${universe} = 'all' OR c.universe = ${universe})
+      GROUP BY c.ticker, c.horizon
+      ORDER BY c.score DESC, c.computed_at DESC
+      LIMIT ${limit}
+  `;
+  return rows.map(rowToRanked);
 }
 
 /**
