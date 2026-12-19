@@ -3,6 +3,23 @@ import sql from "@/lib/db";
 
 const CACHE_TTL_MINUTES = 15;
 
+// How many newest rows to scan for a populated digest. An empty newest row (a run
+// that produced no signals) must not hide an older populated one.
+const DIGEST_SCAN_ROWS = 10;
+
+/**
+ * The newest stored digest that has signals. Falls back to the newest row when
+ * none has any, so an all-empty history still serves what it has.
+ */
+function newestPopulated(rows: Array<{ payload: unknown }>): DigestPayload | null {
+  if (!rows.length) return null;
+  const populated = rows.find(r => {
+    const signals = (r.payload as DigestPayload | null)?.signals;
+    return Array.isArray(signals) && signals.length > 0;
+  });
+  return ((populated ?? rows[0]).payload as DigestPayload) ?? null;
+}
+
 export async function getLatestDigest(): Promise<DigestPayload | null> {
   try {
     const rows = await sql`
@@ -10,10 +27,9 @@ export async function getLatestDigest(): Promise<DigestPayload | null> {
       FROM signal_digest_cache
       WHERE generated_at > now() - (${CACHE_TTL_MINUTES} || ' minutes')::interval
       ORDER BY generated_at DESC
-      LIMIT 1
+      LIMIT ${DIGEST_SCAN_ROWS}
     `;
-    if (!rows.length) return null;
-    return rows[0].payload as DigestPayload;
+    return newestPopulated(rows as Array<{ payload: unknown }>);
   } catch {
     return null;
   }
@@ -30,10 +46,9 @@ export async function getLatestDigestAnyAge(): Promise<DigestPayload | null> {
       SELECT payload
       FROM signal_digest_cache
       ORDER BY generated_at DESC
-      LIMIT 1
+      LIMIT ${DIGEST_SCAN_ROWS}
     `;
-    if (!rows.length) return null;
-    return rows[0].payload as DigestPayload;
+    return newestPopulated(rows as Array<{ payload: unknown }>);
   } catch {
     return null;
   }
