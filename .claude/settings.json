@@ -45,7 +45,9 @@
       "Skill(fewer-permission-prompts:*)",
       "Bash(curl -s -o /dev/null -w '%{http_code}\\\\n' http://localhost:8501/_stcore/health)",
       "Bash(curl -s http://localhost:8501/_stcore/health)",
-      "Bash(gh run *)",
+      "Bash(gh run list *)",
+      "Bash(gh run view *)",
+      "Bash(gh run watch *)",
       "Bash(grep -v \"^\\\\s*$\")",
       "Bash(node ~/.claude/scripts/wait-merge1-orient.mjs --findings 245)"
     ],
