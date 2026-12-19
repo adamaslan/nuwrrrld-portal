@@ -20,7 +20,7 @@ export type UniverseDataState =
 
 export const UNIVERSE_DATA_LABEL: Record<UniverseDataState, string> = {
   missing: "No universe data has been written yet.",
-  stale: "The newest universe data is older than the allowed age.",
+  stale: "The newest universe data is outside the allowed date range.",
   partial: "The newest run covered only part of the universe. Counts are partial.",
   fresh: "Universe data is current.",
 };
@@ -45,14 +45,15 @@ export interface UniverseFreshness {
 
 /**
  * Whole UTC calendar days from `barDate` (YYYY-MM-DD) to the UTC day of `now`,
- * floored at 0. Null when `barDate` does not parse. Shared by universeFreshness
+ * negative for a future session. Null for an invalid day or clock. Shared by universeFreshness
  * and the publication gate's per-row check.
  */
 export function calendarAgeDays(barDate: string, now: Date): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(barDate) || !Number.isFinite(now.getTime())) return null;
   const d = new Date(`${barDate}T00:00:00Z`);
-  if (Number.isNaN(d.getTime())) return null;
+  if (!Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== barDate) return null;
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return Math.max(0, Math.floor((today - d.getTime()) / 86_400_000));
+  return Math.floor((today - d.getTime()) / 86_400_000);
 }
 
 /**
@@ -65,6 +66,7 @@ export function universeFreshness(input: UniverseFreshnessInput): UniverseFreshn
   const ageDays = calendarAgeDays(input.latestBarDate, input.now);
   if (ageDays === null) return { state: "missing", ageDays: null };
   const maxAge = input.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS;
+  if (ageDays < 0) return { state: "stale", ageDays: null };
   if (ageDays > maxAge) return { state: "stale", ageDays };
   if (input.runPartial) return { state: "partial", ageDays };
   return { state: "fresh", ageDays };

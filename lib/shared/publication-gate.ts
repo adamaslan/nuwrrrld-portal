@@ -19,8 +19,6 @@ import {
   type UniverseFreshnessInput,
 } from "./universe-freshness";
 
-const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
-
 /** The two row fields the gate reads. Structurally compatible with `UniverseGraphRow`. */
 interface GateRow {
   /** Session the card describes (YYYY-MM-DD). */
@@ -55,16 +53,8 @@ export interface PublicationGateResult {
 
 /** True when the row's date is malformed, or is older than `maxAge` UTC calendar days. */
 function isStaleRow(row: GateRow, now: Date, maxAge: number): boolean {
-  if (!isCalendarDate(row.barDate)) return true;
   const age = calendarAgeDays(row.barDate, now);
-  return age === null || age > maxAge;
-}
-
-/** YYYY-MM-DD that names a real calendar day (rejects e.g. 2026-02-31). */
-function isCalendarDate(value: string): boolean {
-  if (!CALENDAR_DATE.test(value)) return false;
-  const d = new Date(`${value}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+  return age === null || age < 0 || age > maxAge;
 }
 
 /**
@@ -73,6 +63,7 @@ function isCalendarDate(value: string): boolean {
  * problem a reader would see.
  */
 export function publicationGate(input: PublicationGateInput): PublicationGateResult {
+  if (input.rows.length === 0) return { allowed: false, reason: "missing" };
   const freshness = universeFreshness({
     latestBarDate: input.latestBarDate,
     runPartial: input.runPartial,

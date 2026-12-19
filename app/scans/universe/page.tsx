@@ -71,7 +71,7 @@ export default async function UniverseGraphsPage() {
       <StateNotice state={freshness.state} />
       {hasData ? (
         <>
-          <p>{rows.length} stock cards in this view. Latest session {latestDate}, {freshness.ageDays} day(s) old.</p>
+          <p>{rows.length} stock cards in this view. Latest session {latestDate}{freshness.ageDays === null ? ". Session age unverified." : `, ${freshness.ageDays} day(s) old.`}</p>
           <p data-testid="run-lineage">
             {lineage.runIds.length === 1 ? `Source run ${lineage.runIds[0]}` : `${lineage.runIds.length} source runs`}
             {lineage.unattributed > 0 ? `, ${lineage.unattributed} card(s) with no run id` : ""}.

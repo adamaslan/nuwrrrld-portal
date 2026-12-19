@@ -97,3 +97,13 @@ describe("publicationGate", () => {
     });
   });
 });
+
+describe("publication gate future and inconsistent inputs", () => {
+  it("never treats a future session as fresh, even with full attribution", () => {
+    expect(publicationGate({ rows: [{ barDate: "2026-12-01", sourceRunId: "run-future" }], latestBarDate: "2026-12-01", runPartial: false, now: NOW })).toEqual({ allowed: false, reason: "stale" });
+    expect(publicationGate({ rows: [...attributed, { barDate: "2026-12-01", sourceRunId: "run-future" }], latestBarDate: "2026-11-30", runPartial: false, now: NOW })).toEqual({ allowed: false, reason: "stale" });
+  });
+  it("never passes an empty candidate list even if the aggregate says fresh", () => {
+    expect(publicationGate({ rows: [], latestBarDate: "2026-11-30", runPartial: false, now: NOW })).toEqual({ allowed: false, reason: "missing" });
+  });
+});
