@@ -10,7 +10,7 @@ vi.mock("@/lib/subscription-admin", () => ({ resolveTier: vi.fn().mockReturnValu
 vi.mock("@/lib/db", () => ({ default: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/council-db", () => ({
   recentVerdicts: vi.fn().mockResolvedValue([]),
-  checkAndBumpQuota: vi.fn().mockResolvedValue({ allowed: true, used: 1, limit: 5, bumped: true }),
+  checkAndBumpQuota: vi.fn().mockResolvedValue({ allowed: true, used: 1, limit: 5, bumped: true, usageDate: "2026-12-19" }),
   refundQuota: vi.fn().mockResolvedValue(undefined),
   createSession: vi.fn().mockResolvedValue(null),
   saveMessage: vi.fn(),
@@ -66,12 +66,12 @@ describe("POST /api/council/deliberate grounding", () => {
     });
     expect(runSeat).not.toHaveBeenCalled();
     expect(refundQuota).toHaveBeenCalledTimes(1);
-    expect(refundQuota).toHaveBeenCalledWith("test-user");
+    expect(refundQuota).toHaveBeenCalledWith("test-user", "2026-12-19");
     expect(createSession).not.toHaveBeenCalled();
   });
 
   it("does not refund when the quota bump never happened (fail-open)", async () => {
-    vi.mocked(checkAndBumpQuota).mockResolvedValueOnce({ allowed: true, used: 0, limit: 5, bumped: false });
+    vi.mocked(checkAndBumpQuota).mockResolvedValueOnce({ allowed: true, used: 0, limit: 5, bumped: false, usageDate: null });
     const res = await POST(request());
     expect(res.status).toBe(422);
     expect(refundQuota).not.toHaveBeenCalled();
@@ -132,6 +132,29 @@ describe("POST /api/council/deliberate grounding", () => {
     // Same outcome as any all-seats-failed run: the pre-existing synthesis 503.
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "Council synthesis unavailable" });
+    // Chair synthesis failed, so the charge is returned to the day it was booked.
+    expect(refundQuota).toHaveBeenCalledTimes(1);
+    expect(refundQuota).toHaveBeenCalledWith("test-user", "2026-12-19");
+  });
+
+  it("refunds a counted run whose Chair synthesis throws after seats answered", async () => {
+    // Seats succeed (MACRO answers), Chair throws: the run must not keep the charge.
+    vi.spyOn(grounding, "buildGroundedBrief").mockResolvedValue("Grounded brief");
+    vi.mocked(runSeat).mockImplementation(async (seat) => {
+      if (seat === "CHAIR") throw new Error("chair down");
+      return { answer: "Neutral outlook.", model: "test-model", seat, latencyMs: 1 } as never;
+    });
+    const res = await POST(request());
+    expect(res.status).toBe(503);
+    expect(refundQuota).toHaveBeenCalledWith("test-user", "2026-12-19");
+  });
+
+  it("does not refund a fail-open Chair failure (nothing was counted)", async () => {
+    vi.mocked(checkAndBumpQuota).mockResolvedValueOnce({ allowed: true, used: 0, limit: 5, bumped: false, usageDate: null });
+    vi.spyOn(grounding, "buildGroundedBrief").mockResolvedValue("Grounded brief");
+    vi.mocked(runSeat).mockRejectedValue(new Error("upstream down"));
+    const res = await POST(request());
+    expect(res.status).toBe(503);
     expect(refundQuota).not.toHaveBeenCalled();
   });
 
