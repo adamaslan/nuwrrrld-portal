@@ -604,7 +604,7 @@ async function main() {
               skipped += result.skipped ?? 0;
               written += result.written ?? 0;
               postFailures += result.failed ?? 0;
-              console.log(`  → posted: written=${result.written} failed=${result.failed}`);
+              console.log(`  → posted: written=${result.written} skipped=${result.skipped ?? 0} failed=${result.failed}`);
             }
           }
         } catch (e) {
@@ -650,7 +650,7 @@ async function main() {
   }
   console.log(`[usage] alpaca_requests=${alpacaRequests}`);
   console.log(
-    `\n[done] status=${runStatus} written=${written} calc-errors=${calcErrors} ` +
+    `\n[done] status=${runStatus} written=${written} skipped=${skipped} calc-errors=${calcErrors} ` +
       `post-failures=${postFailures} unservable=${unservable} total=${total}`
   );
 }
