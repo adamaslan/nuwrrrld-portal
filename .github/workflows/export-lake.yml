@@ -13,6 +13,10 @@ on:
         description: "Export all history instead of yesterday"
         type: boolean
         default: false
+      full_copy:
+        description: "One-off: export every non-user table in full under bronze/full/ (adds a new copy each run)"
+        type: boolean
+        default: false
       smoke:
         description: "Only prove keyless auth: write one tmp/ object, export nothing"
         type: boolean
@@ -70,7 +74,9 @@ jobs:
           DATABASE_URL: ${{ secrets.LAKE_EXPORT_DATABASE_URL }}   # read-only role lake_export_ro
           OUT_DIR: out
         run: |
-          if [ "${{ inputs.backfill }}" = "true" ]; then
+          if [ "${{ inputs.full_copy }}" = "true" ]; then
+            python scripts/export_lake.py --full-copy
+          elif [ "${{ inputs.backfill }}" = "true" ]; then
             python scripts/export_lake.py --backfill
           else
             python scripts/export_lake.py
