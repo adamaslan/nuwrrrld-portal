@@ -5,7 +5,7 @@ import { SignalShareButton } from "@/components/SignalShareButton";
 import { TrackRecordBadge } from "@/components/TrackRecordBadge";
 import { flagLive } from "@/lib/flags";
 import { SignalAskAnything } from "@/components/SignalAskAnything";
-import { filterSignals, sortSignals, normalizeSort, returnRanking, type Direction, type SortKey } from "@/lib/shared/signalFilters";
+import { filterSignals, digestOrder, normalizeSort, returnRanking, type Direction, type SortKey } from "@/lib/shared/signalFilters";
 import { buildSignalPrompt } from "@/lib/shared/prompts";
 import { getPref, setPref } from "@/lib/shared/prefs";
 import { councilErrorMessage } from "@/lib/shared/councilErrors";
@@ -60,10 +60,11 @@ export function SignalsClient({ signals }: Props) {
     setPref(FILTER_PREF_KEY, JSON.stringify({ direction, sort }));
   }, [direction, sort, filterReady]);
 
-  const filtered = useMemo(
-    () => sortSignals(filterSignals(signals, search, direction), sort),
+  const ordered = useMemo(
+    () => digestOrder(filterSignals(signals, search, direction), sort),
     [signals, search, direction, sort],
   );
+  const filtered = ordered.signals;
 
   const ranking = sort.includes('-') ? returnRanking(filterSignals(signals, search, direction), sort) : null;
 
@@ -158,6 +159,7 @@ export function SignalsClient({ signals }: Props) {
         {ranking.mixed ? " Mixed intervals: ranking withheld." : ranking.interval ? ` Interval/basis: ${ranking.interval}.` : " No verified comparable return intervals yet."}
         {" "}Unverified price basis, stale data and missing values are not ranked. Trailing periods are not MTD/YTD. Historical price change is not a prediction.
       </p>}
+      {ordered.fallback && <p className="signal-meta">{ordered.fallback}</p>}
       {filtered.length === 0 && (
         <p className="signals-no-results">No signals match your filters.</p>
       )}
