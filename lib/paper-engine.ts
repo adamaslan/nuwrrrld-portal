@@ -283,6 +283,16 @@ export async function runAccountSlot(
   // accurate than falling back to avgCost). `prices` keeps the original
   // Map<string, number> shape every downstream call below already expects.
   const prices = new Map<string, number>([...pricesWithAge].map(([t, v]) => [t, v.price]));
+  // Invested controls are benchmarks: substituting purchase cost for a missing
+  // mark invents a return. Require a valid actual mark for every holding, while
+  // retaining last-known (stale) prices and their provenance below. Leave the
+  // slot retryable so a later price refresh can produce the real NAV.
+  if ((account === "equal" || account === "spy") && positions.some((p) => {
+    const price = prices.get(p.ticker);
+    return price == null || !Number.isFinite(price) || price <= 0;
+  })) {
+    return refusedWithoutRecord(account, tradeDate, slot, "control_valuation_prices_missing_or_invalid");
+  }
   // Used for trading (planRun's `prices` input) — only prices fresh enough to
   // trust for a fill. A stale price must mean "no reference price this slot"
   // to the planner, same as a genuinely missing one, never a real fill price.
