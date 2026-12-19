@@ -273,6 +273,8 @@ def export(day: dt.date | None, out_dir: Path, run_id: str, full_copy: bool = Fa
                     obj = partition_path(target, y, m, stamp_of(y, m), run_id)
                 local = out_dir / f"{target.name}-{tag}-{run_id}.parquet"
                 table = pa.Table.from_pylist([{c: normalize(v) for c, v in zip(cols, r)} for r in group])
+                # full-copy target names contain a slash, so the parent may not exist yet.
+                local.parent.mkdir(parents=True, exist_ok=True)
                 pq.write_table(table, local, compression="zstd")
                 nbytes = local.stat().st_size
                 manifest.append(manifest_line(obj, local, len(group), nbytes))
