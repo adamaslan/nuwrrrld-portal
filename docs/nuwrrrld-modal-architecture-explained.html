@@ -1,0 +1,1063 @@
+<title>Modal Architecture Explained</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Source+Sans+3:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout concept: a market-clock explainer. Sticky section rail on top, then full-width sections that alternate prose, a diagram or chart, and a data table. */
+:root {
+  --bg: #f1f3f5;
+  --panel: #ffffff;
+  --ink: #15202b;
+  --muted: #55636f;
+  --line: #d5dbe0;
+  --accent: #0b6e75;
+  --accent-soft: #d9eef0;
+  --ok: #2b7a4b;
+  --warn: #a8660a;
+  --bad: #b3261e;
+  --idle: #7d8892;
+  --c1: #0b6e75;
+  --c2: #a8660a;
+  --c3: #5b4bb7;
+  --c4: #b3261e;
+  --c5: #2b7a4b;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+  --body: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1519; --panel: #172027; --ink: #e6ebef; --muted: #98a6b1; --line: #2b3943;
+    --accent: #4fc3cc; --accent-soft: #163a3e; --ok: #5cc487; --warn: #e3a54a; --bad: #f0877f; --idle: #7f8c97;
+    --c1: #4fc3cc; --c2: #e3a54a; --c3: #a89bf0; --c4: #f0877f; --c5: #5cc487;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1519; --panel: #172027; --ink: #e6ebef; --muted: #98a6b1; --line: #2b3943;
+  --accent: #4fc3cc; --accent-soft: #163a3e; --ok: #5cc487; --warn: #e3a54a; --bad: #f0877f; --idle: #7f8c97;
+  --c1: #4fc3cc; --c2: #e3a54a; --c3: #a89bf0; --c4: #f0877f; --c5: #5cc487;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.55; padding-inline: 16px; padding-block: 0 56px; }
+.wrap { max-width: 1120px; margin-inline: auto; }
+h1, h2, h3 { font-family: var(--display); line-height: 1.12; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(1.9rem, 4.4vw, 3rem); letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.4rem, 2.8vw, 1.9rem); margin-bottom: 8px; }
+h3 { font-size: 1.1rem; margin-bottom: 6px; }
+p { margin: 0 0 12px; max-width: 70ch; }
+a { color: var(--accent); }
+code, .mono { font-family: var(--mono); font-size: 0.86em; }
+code { background: var(--accent-soft); padding: 1px 5px; border-radius: 3px; }
+.eyebrow { font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { font-size: 1.1rem; color: var(--muted); max-width: 66ch; }
+header.top { padding-block: 40px 20px; display: grid; gap: 14px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 8px; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 12px 14px; min-width: 0; }
+.tile .n { font-family: var(--display); font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tile .l { font-size: 0.86rem; color: var(--muted); }
+nav.rail { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--bg); border-block: 1px solid var(--line); margin-inline: -16px; padding-inline: 16px; overflow-x: auto; }
+nav.rail ul { list-style: none; display: flex; gap: 4px; margin: 0; padding: 6px 0; width: max-content; }
+nav.rail a { display: block; padding: 5px 10px; border-radius: 4px; text-decoration: none; color: var(--muted); font-size: 0.88rem; white-space: nowrap; }
+nav.rail a:hover, nav.rail a:focus-visible { background: var(--accent-soft); color: var(--ink); outline: none; }
+section { padding-block: 40px 8px; scroll-margin-top: 52px; }
+section > .eyebrow { margin-bottom: 6px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 16px; min-width: 0; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-block: 14px; }
+.scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); margin-block: 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--mono); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); background: var(--bg); position: sticky; top: 0; }
+tr:last-child td { border-bottom: 0; }
+td.k { font-weight: 600; min-width: 130px; }
+.tag { display: inline-block; font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.05em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 3px; padding: 1px 6px; color: var(--muted); vertical-align: middle; }
+.tag.ex { border-color: var(--warn); color: var(--warn); }
+.pill { display: inline-block; border-radius: 10px; padding: 1px 9px; font-size: 0.78rem; border: 1px solid currentColor; white-space: nowrap; }
+.pill.ok { color: var(--ok); } .pill.warn { color: var(--warn); } .pill.bad { color: var(--bad); } .pill.idle { color: var(--idle); border-style: dashed; } .pill.new { color: var(--accent); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--panel); }
+.seg button { font: inherit; font-size: 0.88rem; border: 0; background: transparent; color: var(--muted); padding: 7px 14px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+:root[data-theme="dark"] .seg button[aria-pressed="true"] { color: #07191b; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button[aria-pressed="true"] { color: #07191b; } }
+.seg button:focus-visible, .node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 0.82rem; color: var(--muted); margin-block: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { display: inline-block; width: 26px; height: 0; border-top: 2.5px solid; }
+.diagram { overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.diagram svg { display: block; min-width: 860px; width: 100%; height: auto; }
+.node { cursor: pointer; }
+.node rect { fill: var(--panel); stroke-width: 1.6; }
+.node text { fill: var(--ink); font-family: var(--body); }
+.node .nt { font-size: 13.5px; font-weight: 600; }
+.node .ns { font-size: 10.5px; font-family: var(--mono); fill: var(--muted); }
+.node .ng { font-size: 12px; font-family: var(--mono); }
+.node.dim, .edge.dim { opacity: 0.18; }
+.node.sel rect { stroke-width: 3; }
+.edge path { fill: none; stroke-width: 1.8; opacity: 0.75; }
+.edge text { font-family: var(--mono); font-size: 10px; fill: var(--muted); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
+.s-run rect { stroke: var(--ok); } .s-idle rect { stroke: var(--idle); stroke-dasharray: 2 4; } .s-new rect { stroke: var(--accent); } .s-warn rect { stroke: var(--warn); stroke-dasharray: 7 4; }
+.e-run path { stroke: var(--ok); } .e-idle path { stroke: var(--idle); stroke-dasharray: 2 5; } .e-new path { stroke: var(--accent); stroke-dasharray: 7 5; animation: flow 1.6s linear infinite; } .e-warn path { stroke: var(--warn); stroke-dasharray: 7 4; }
+@keyframes flow { to { stroke-dashoffset: -24; } }
+@media (prefers-reduced-motion: reduce) { .e-new path { animation: none; } }
+.colhead { font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; fill: var(--muted); text-transform: uppercase; }
+#detail { margin-top: 12px; min-height: 96px; }
+#detail h3 { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chartbox { position: relative; height: 300px; }
+.chartbox.tall { height: 340px; }
+.fallback { font-family: var(--mono); font-size: 0.82rem; color: var(--muted); }
+.steps { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin-block: 12px; }
+.step { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 12px; font-size: 0.88rem; flex: 1 1 150px; min-width: 0; }
+.step b { display: block; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+.step.alt { border-style: dashed; }
+.sim { display: grid; gap: 8px; }
+.sim label { font-size: 0.86rem; color: var(--muted); display: grid; gap: 3px; }
+.sim input[type=number], .sim select { font: inherit; font-size: 0.92rem; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 5px 8px; width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.sim input[type=range] { width: 100%; accent-color: var(--accent); }
+.seat { display: grid; grid-template-columns: 78px 100px 1fr 44px auto; gap: 8px; align-items: center; font-size: 0.88rem; }
+.seat output { font-family: var(--mono); font-size: 0.82rem; text-align: right; }
+.seat.da { opacity: 0.6; }
+.result { background: var(--accent-soft); border-radius: 6px; padding: 12px 14px; font-size: 0.92rem; }
+.result .big { font-family: var(--display); font-size: 1.35rem; font-weight: 700; }
+.result .row { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dotted var(--line); padding-block: 3px; }
+.result .row:last-child { border-bottom: 0; }
+.fld { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.sym { font-family: var(--mono); font-weight: 500; }
+.sym.own { color: var(--ok); } .sym.part { color: var(--warn); } .sym.src { color: var(--idle); } .sym.none { color: var(--line); }
+.cell { display: grid; grid-template-columns: 18px 1fr; gap: 4px; min-width: 150px; font-size: 0.84rem; }
+.key { display: flex; flex-wrap: wrap; gap: 16px; font-size: 0.84rem; color: var(--muted); }
+.lane { display: grid; gap: 6px; align-content: start; }
+.lane .step { flex: none; }
+.lane .arrow { text-align: center; color: var(--muted); font-family: var(--mono); line-height: 1; }
+.note { border-left: 3px solid var(--warn); padding: 6px 12px; background: var(--panel); border-radius: 0 6px 6px 0; margin-block: 12px; font-size: 0.92rem; max-width: 80ch; }
+.lane-badge { display: inline-block; font-family: var(--mono); font-size: 0.7rem; font-weight: 500; letter-spacing: 0.04em; border: 1.5px solid currentColor; border-radius: 3px; padding: 0 5px; line-height: 1.5; }
+.lane-badge[data-l="GH"] { color: var(--c3); } .lane-badge[data-l="GC"] { color: var(--c2); border-style: dashed; } .lane-badge[data-l="VC"] { color: var(--c1); border-style: double; border-width: 3px; }
+.lane-badge[data-l="MD"] { color: var(--c4); border-style: dotted; } .lane-badge[data-l="N4"] { color: var(--c5); background: var(--accent-soft); }
+.roster { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin-block: 14px; }
+.roster .card { padding: 12px; font-size: 0.88rem; }
+.roster .card h3 { display: flex; gap: 8px; align-items: center; font-size: 0.98rem; }
+.roster .own { font-family: var(--mono); font-size: 0.78rem; color: var(--muted); margin-top: 6px; }
+.flow { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin-block: 12px; }
+.fstage { flex: 1 1 170px; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font-size: 0.86rem; position: relative; }
+.fstage b { display: block; margin-top: 4px; font-size: 0.92rem; }
+.fstage p { margin: 4px 0 0; color: var(--muted); font-size: 0.84rem; }
+.fstage.future { border-style: dashed; background: transparent; }
+.heat td.n { text-align: center; font-family: var(--mono); font-weight: 500; min-width: 64px; }
+footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 0.88rem; color: var(--muted); }
+footer ul { padding-left: 18px; margin: 6px 0; }
+@media (max-width: 560px) { .seat { grid-template-columns: 64px 84px 1fr 38px; } .seat .cb { grid-column: 1 / -1; } }
+</style>
+
+<div class="wrap">
+<header class="top">
+  <div class="eyebrow">Source: docs/nuwrrrld-modal-architecture.md · 3,077 lines · last updated 2026-10-07 · Modal state read 2026-10-11</div>
+  <h1>What the Modal design builds, and how it sits next to everything else</h1>
+  <p class="lede">The spec describes one Modal app that runs the Signal Digest, an AI Council, a paper-trading engine, billing webhooks and a FastAPI backend. An owner decision on 2026-10-07 cut that down: nothing leaves Vercel, Clerk, GCP, Neon or GitHub Actions, and Modal gets a fourth pipeline for news. This page shows the full design, what is deployed, and how it compares with the other pipelines, the portal's features, and the two older signal apps.</p>
+  <div class="tiles">
+    <div class="tile"><div class="n">21</div><div class="l">job rows in the spec's schedule (§7), 19 of them on a cron</div></div>
+    <div class="tile"><div class="n">53</div><div class="l">API route rows in the spec (§8), none deployed</div></div>
+    <div class="tile"><div class="n">2</div><div class="l">Modal apps deployed today: <code>nwf4</code> and <code>free-model-refresh</code></div></div>
+    <div class="tile"><div class="n">$1.00</div><div class="l">Modal usage cost, Oct 1–11, 99.9% from <code>nwf4</code></div></div>
+  </div>
+</header>
+
+<nav class="rail" aria-label="Sections"><ul>
+  <li><a href="#flow">Design map</a></li>
+  <li><a href="#clock">Trading-day clock</a></li>
+  <li><a href="#features">Features and models</a></li>
+  <li><a href="#council">Council and paper trading</a></li>
+  <li><a href="#cost">Scale and cost</a></li>
+  <li><a href="#wiring">Feature wiring</a></li>
+  <li><a href="#pipelines">Other pipelines</a></li>
+  <li><a href="#portal">Portal features</a></li>
+  <li><a href="#apps">Signals app vs Hold Em</a></li>
+  <li><a href="#phases">Phases</a></li>
+</ul></nav>
+
+<!-- ───────────────────────── 1. DESIGN MAP ───────────────────────── -->
+<section id="flow">
+  <div class="eyebrow">Spec §2, §3, §17</div>
+  <h2>The design map, deployed versus designed</h2>
+  <p>Toggle between what the spec draws and what is running on Modal and its neighbors now. Click any box for detail. Box outline and glyph both encode state, so the diagram reads without color.</p>
+  <div class="seg" role="group" aria-label="View mode">
+    <button type="button" id="m-today" aria-pressed="false">Deployed today</button>
+    <button type="button" id="m-design" aria-pressed="true">Spec design</button>
+  </div>
+  <div class="legend" aria-hidden="true">
+    <span><i style="border-color:var(--ok)"></i>● running</span>
+    <span><i style="border-color:var(--idle);border-top-style:dotted"></i>◌ designed, not deployed</span>
+    <span><i style="border-color:var(--accent);border-top-style:dashed"></i>✦ new in the spec</span>
+    <span><i style="border-color:var(--warn);border-top-style:dashed"></i>! failing</span>
+  </div>
+  <div class="diagram"><svg id="map" viewBox="0 0 1080 470" role="img" aria-label="Architecture map: hosts, Modal compute, stores, providers"></svg></div>
+  <div class="card" id="detail" aria-live="polite"><h3>Select a box</h3><p>The panel shows what the box does in the spec, what exists today, and the source section.</p></div>
+  <div class="note"><b>Hosting decision, 2026-10-07.</b> Section 3.4 (Next.js on <code>@modal.web_server</code>) and Phase 5 of the migration plan are not used. The web stays on Vercel and calls the Modal API with a Clerk bearer token. Only the <code>main</code> Modal environment exists, so the spec's <code>staging</code> and <code>prod</code> split is not in place.</div>
+</section>
+
+<!-- ───────────────────────── 2. CLOCK ───────────────────────── -->
+<section id="clock">
+  <div class="eyebrow">Spec §7, fin-api doc §5.1</div>
+  <h2>A trading day on the clock, all times Eastern</h2>
+  <p>Every cron in the spec uses <code>modal.Cron(expr, timezone="America/New_York")</code>, so wall-clock times hold across daylight saving. The chain below runs after the close: ingest, snapshots, signals, scoring, then the council. Orders created at 18:45 or 19:00 fill at the next session's open.</p>
+  <div class="diagram"><svg id="clock-svg" viewBox="0 0 1000 700" role="img" aria-label="24-hour timeline of scheduled jobs"></svg></div>
+  <div class="grid2">
+    <div class="card"><h3>Job rows by cadence</h3><div class="chartbox"><canvas id="ch-cadence" aria-label="Bar chart of job rows by cadence"></canvas></div><div class="fallback" id="fb-cadence" hidden></div></div>
+    <div class="card"><h3>Why nwf4 runs one cron, every minute</h3>
+      <p>Modal's Starter plan allows <b>5 deployed crons</b>. <code>nwf4</code> needs 8 jobs on different schedules, and <code>free-model-refresh</code> already uses one slot. So <code>nwf4</code> sets a single alarm, <code>tick</code>, that rings every minute and asks one question: which jobs are due right now?</p>
+      <p>A lookup function, <code>due_jobs()</code>, answers from a schedule table in the code, and <code>tick</code> starts only those jobs. At 09:32 on a weekday that might be the price poller and news ingest. At 22:41 it is nothing, and <code>tick</code> exits.</p>
+      <p><code>tick</code> runs about 1,440 times a day but is billed only for its second or two of runtime, roughly a cent a day at the minimum container size. The spend that matters comes from the jobs it starts, mainly FinBERT scoring at 2 CPU and 3 GB (about $0.12 an hour while it runs). That is the likelier cause of the Oct 9 spike, but the billing report has no per-function split, so it is not confirmed.</p>
+    </div>
+  </div>
+  <h3>The full job table</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>#</th><th>Function</th><th>Runs (ET)</th><th>Guard</th><th>Writes</th></tr></thead>
+    <tbody id="jobs-body"></tbody>
+  </table></div>
+</section>
+
+<!-- ───────────────────────── 3. FEATURES ───────────────────────── -->
+<section id="features">
+  <div class="eyebrow">Spec §8, §9, §13</div>
+  <h2>Code decides the numbers, the model writes the words</h2>
+  <p>The core rule of the design: indicators, signals, verdicts, tallies, sizing and fills come from code. Language models explain, debate and grade. Every generated sentence passes a numeric check against its input JSON before it is stored.</p>
+  <div class="scroll"><table>
+    <thead><tr><th>Feature</th><th>The model does</th><th>Code does (authoritative)</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Signal Digest</td><td>Plain-language explanation per ETF</td><td>Indicators, rules, direction, strength, timeframe</td></tr>
+      <tr><td class="k">Hold / Fold</td><td>Optional short rationale</td><td>Verdict, bias, risk, vol regime, readings, invalidation</td></tr>
+      <tr><td class="k">Nu AI chat</td><td>Conversation over tool results</td><td>Every number, via read-only SQL tools bound to the user</td></tr>
+      <tr><td class="k">Portfolio Intel</td><td>Narrative summary</td><td>Weights, HHI, beta, sector exposure, findings</td></tr>
+      <tr><td class="k">Followed Tickers</td><td>Ex-ante and ex-post grading of the reasoning</td><td>Selection, prices, returns, hits</td></tr>
+      <tr><td class="k">AI Council</td><td>Arguments, critiques, revisions, summaries</td><td>Validation, tally, invalidation clamp, sizing, fills</td></tr>
+    </tbody>
+  </table></div>
+  <h3>The anti-hallucination ladder (§13.4)</h3>
+  <div class="steps">
+    <div class="step"><b>1 · generate</b>Model sees structured JSON only</div>
+    <div class="step"><b>2 · numeric check</b>Every number must match the input within display rounding, or sit on a whitelist (14, 50, 200, horizon labels)</div>
+    <div class="step"><b>3 · retry once</b>Same prompt plus the list of mismatches</div>
+    <div class="step alt"><b>4 · template</b>Deterministic text, stored with <code>explanation_source='template'</code></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h3>API route rows by group</h3><div class="chartbox"><canvas id="ch-api" aria-label="Bar chart of API routes by group"></canvas></div><div class="fallback" id="fb-api" hidden></div></div>
+    <div class="card">
+      <h3>The digest, step by step (§9.1)</h3>
+      <div class="steps" style="margin-block:0">
+        <div class="step"><b>Universe</b>54 tracked ETFs plus benchmarks</div>
+        <div class="step"><b>Indicators</b>RSI, MACD, ADX, ATR, MA stack, Bollinger, relative strength</div>
+        <div class="step"><b>Rules</b>Weighted, tagged short term, swing or position</div>
+        <div class="step"><b>Explain</b>07:00 publish, served from <code>hot_cache</code></div>
+      </div>
+      <p style="margin-top:12px">Followed Tickers freezes the top 10 bullish and top 10 bearish calls on the first trading day of each month, then scores seven horizons: 5, 10, 21, 42, 63, 126 and 252 sessions. Frozen fields are protected by triggers.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── 4. COUNCIL ───────────────────────── -->
+<section id="council">
+  <div class="eyebrow">Spec §10, §11</div>
+  <h2>Council consensus and paper-trading size</h2>
+  <p>Six seats: five analysts and one devil's advocate. Each seat plugs into a strategy interface, and today every strategy is a <code>placeholder.*</code> that always votes flat. The two calculators below use the spec's own formulas and thresholds. Both start on <span class="tag ex">Example</span> values, not real council data.</p>
+  <div class="grid2">
+    <div class="card sim" id="consensus">
+      <h3>Consensus roll-up <span class="tag ex">Example</span></h3>
+      <div id="seats"></div>
+      <div class="seat da"><span>Devil's Adv.</span><span>—</span><span>Vote stored as dissent, not counted</span><span></span><span></span></div>
+      <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="da-resp" checked> Every analyst answered the devil's advocate at least once</label>
+      <div class="result" id="cons-out"></div>
+    </div>
+    <div class="card sim" id="sizing">
+      <h3>Position sizing and fill <span class="tag ex">Example</span></h3>
+      <div class="fld">
+        <label>Equity ($)<input type="number" id="z-eq" value="100000" min="0" step="1000"></label>
+        <label>Conviction (0–1)<input type="number" id="z-conv" value="0.7" min="0" max="1" step="0.05"></label>
+        <label>Side<select id="z-side"><option value="1">Long</option><option value="-1">Short</option></select></label>
+        <label>Reference price<input type="number" id="z-ref" value="100" min="0.01" step="0.5"></label>
+        <label>Invalidation price<input type="number" id="z-inv" value="95" min="0.01" step="0.5"></label>
+        <label>Next open print<input type="number" id="z-open" value="101" min="0.01" step="0.5"></label>
+        <label>Risk per trade (%)<input type="number" id="z-risk" value="1" min="0" step="0.25"></label>
+        <label>Max position weight (%)<input type="number" id="z-wt" value="10" min="0" step="1"></label>
+        <label>Slippage (bps)<input type="number" id="z-slip" value="5" min="0" step="1"></label>
+        <label>Spread (bps)<input type="number" id="z-spr" value="2" min="0" step="1"></label>
+      </div>
+      <div class="result" id="size-out"></div>
+    </div>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>Setting</th><th>Default</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td class="k">consensus_threshold</td><td>0.67</td><td>Weighted share of counted conviction on the lead direction</td></tr>
+      <tr><td class="k">headcount_threshold</td><td>0.6</td><td>Share of counted seats that agree, which guards against one heavy voter</td></tr>
+      <tr><td class="k">min_counted_voters</td><td>4</td><td>Fewer valid analysts than this blocks consensus</td></tr>
+      <tr><td class="k">max_rounds</td><td>4</td><td>Debate rounds after a blind opening round</td></tr>
+      <tr><td class="k">token_budget_per_session</td><td>60,000</td><td>Hard cap per debate</td></tr>
+      <tr><td class="k">on_demand_daily_limit_per_user</td><td>3</td><td>User-convened sessions per day</td></tr>
+      <tr><td class="k">starting_cash · max_position_weight</td><td>$100,000 · 10%</td><td>Per paper portfolio; sector cap 30%, drawdown halt 25%</td></tr>
+      <tr><td class="k">risk_per_trade · slippage_bps</td><td>1% · 5</td><td>Plus spread fallback of 2 bps; fills at the next official open</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note">Today's portal council is a different design: six personas (T1, T2, RISK, MACRO, QUANT, CHAIR) on OpenRouter free models, paper accounts of $10,000 each, and a CHAIR that follows a 60% consensus of the other seats. The spec's council has not been built on Modal.</div>
+</section>
+
+<!-- ───────────────────────── 5. COST ───────────────────────── -->
+<section id="cost">
+  <div class="eyebrow">Spec §17 · live read of <code>modal billing report</code>, 2026-10-11</div>
+  <h2>Scale, cold starts and what is being billed</h2>
+  <div class="grid2">
+    <div class="card"><h3>Modal usage cost by day, <code>nwf4</code> main app</h3>
+      <div class="chartbox tall"><canvas id="ch-cost" aria-label="Stacked bar chart of daily Modal cost by resource"></canvas></div>
+      <div class="fallback" id="fb-cost" hidden></div>
+      <p style="font-size:0.86rem;color:var(--muted);margin:8px 0 0">Oct 11 is a partial day. "One-off runs" are short-lived <code>nwf4</code> apps from <code>modal run</code>. Usage cost is not an invoice; check the workspace Billing page for credits applied.</p>
+    </div>
+    <div class="card"><h3>What the numbers say</h3>
+      <p>October to date: <b>$0.9993</b>. <code>nwf4</code> is $0.9989 of it. September was $0.0007. Oct 9 alone cost $0.70, mostly CPU ($0.57) with $0.12 of memory. Network egress is under half a cent.</p>
+      <p>I have not isolated why Oct 9 was heavy. The candidates are FinBERT scoring (2 CPU, 3 GB per call) and ingest backlog catch-up after the Oct 8 deploy. A per-function breakdown would settle it.</p>
+      <p><span class="pill warn">failing</span> <code>free-model-refresh</code> costs about $0.0002 a run. The deployed copy still calls <code>/tmp/run-refresh-remote.sh</code>, while the repo file bakes the script into the image at <code>/app</code>. A redeploy aligns them. The exit-1 cause is not visible because the app logs came back empty.</p>
+    </div>
+  </div>
+  <h3>Containers the spec would keep warm</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>Function</th><th>min_containers</th><th>Concurrent inputs</th><th>max_containers</th><th>Scale-down</th></tr></thead>
+    <tbody>
+      <tr><td class="k">api</td><td>1</td><td>50</td><td>default</td><td>600 s</td></tr>
+      <tr><td class="k">web (not used)</td><td>1</td><td>100</td><td>default</td><td>300 s</td></tr>
+      <tr><td class="k">run_council_session · explain_one_signal · run_health_check</td><td>0</td><td>none</td><td>10</td><td>default</td></tr>
+      <tr><td class="k">cron jobs</td><td>0</td><td>none</td><td>one run at a time via <code>job_runs</code></td><td>default</td></tr>
+    </tbody>
+  </table></div>
+  <p style="font-size:0.9rem;color:var(--muted)">Deploying the spec's <code>api</code> adds one always-on container. I have not priced it, because that needs Modal's current rate card and a chosen CPU and memory size.</p>
+</section>
+
+<!-- ───────────────────────── 5b. FEATURE WIRING ───────────────────────── -->
+<section id="wiring">
+  <div class="eyebrow">Portal atlas §4–§7 · fin-api doc §4–§5 · live Modal state 2026-10-11</div>
+  <h2>How five pipelines make nine features work</h2>
+  <p>The spec and the fin-api doc count four pipelines: GitHub Actions, GCP, Modal, and the new AWS-Modal. Almost every user-facing feature also depends on a fifth thing, the Vercel portal with its Neon database, because that is where the reads are served and where the scheduled workflows send their work. I treat it as the fifth lane. A laptop is a sixth runner: <code>hydrate-local.mjs</code> and <code>homebase/locrun.py</code> can run the same jobs by hand, so it is not shown as its own lane.</p>
+  <div class="roster" id="roster"></div>
+  <h3>Pick a feature to see its path</h3>
+  <div class="seg" id="fsel" role="group" aria-label="Feature" style="flex-wrap:wrap"></div>
+  <div class="card" id="fview" style="margin-top:10px" aria-live="polite"></div>
+  <div class="grid2">
+    <div class="card"><h3>Stages per pipeline, by feature</h3><div class="chartbox tall"><canvas id="ch-wiring" aria-label="Stacked bar chart of pipeline stages per feature"></canvas></div><div class="fallback" id="fb-wiring" hidden></div></div>
+    <div class="card"><h3>What the counts say</h3><div id="wiring-notes"></div></div>
+  </div>
+  <div class="scroll"><table class="heat" id="heat"><thead></thead><tbody></tbody></table></div>
+  <div class="note">Stage counts are my reading of the atlas, not a measured trace, and a stage is only what the docs describe as a distinct step. Dashed stage boxes are what the Modal spec would add; they do not exist yet. The atlas is dated around 2026-09 to 2026-10, so check <code>git log</code> for later changes.</div>
+</section>
+
+<!-- ───────────────────────── 6. OTHER PIPELINES ───────────────────────── -->
+<section id="pipelines">
+  <div class="eyebrow">fin-api doc §4 · portal atlas §6 · app list read 2026-10-11</div>
+  <h2>Against the other pipelines</h2>
+  <p>There are four pipelines: GitHub Actions, GCP, Modal, and the new AWS-Modal (<code>nwf4</code>). The matrix shows which one owns each job today and where the Modal spec would put it. Cells read from the repo docs and the live Modal app list, not from a run of each pipeline.</p>
+  <div class="key"><span><span class="sym own">●</span> owns it today</span><span><span class="sym part">◐</span> partial or failing</span><span><span class="sym src">○</span> source or design only</span><span><span class="sym none">–</span> not involved</span></div>
+  <div class="scroll"><table id="matrix"><thead><tr><th>Job</th><th>GitHub Actions</th><th>GCP Cloud Run</th><th>Vercel + Clerk</th><th>Modal today</th><th>Modal spec</th></tr></thead><tbody></tbody></table></div>
+  <div class="grid2">
+    <div class="card"><h3>Same job, two hosts</h3><p>The weekly free-model refresh exists twice. GitHub Actions runs <code>refresh-free-models</code> on Mondays at 06:17 UTC and opens a PR. Modal's <code>weekly_refresh</code> runs at 09:00 UTC the same day, and that is the one failing. The earlier AI-precompute double schedule (incident 2026-09-04) is the same pattern, which is why that Modal runner now has no schedule.</p></div>
+    <div class="card"><h3>Where the spec and today disagree on state</h3><p>The spec keeps entitlements in Postgres tables (<code>users</code>, <code>subscriptions</code>, <code>entitlement_grants</code>) with Stripe and Clerk webhooks landing on Modal. Today Clerk <code>publicMetadata</code> is the source of truth and there is no billing database. This is the largest design gap, and the 2026-10-07 decision leaves it where it is.</p></div>
+  </div>
+</section>
+
+<!-- ───────────────────────── 7. PORTAL FEATURES ───────────────────────── -->
+<section id="portal">
+  <div class="eyebrow">Portal atlas §3, §7, §8 · spec §8–§15</div>
+  <h2>Against every portal feature</h2>
+  <p>Each portal capability is placed into one of four groups: running on Modal, in the spec but built on another host, running but absent from the spec, and in the spec but not built anywhere. The grouping is my reading of the atlas (written around 2026-09 to 2026-10) and the spec. It is not a code audit.</p>
+  <div class="grid2">
+    <div class="card"><h3>Capabilities by group</h3><div class="chartbox"><canvas id="ch-portal" aria-label="Doughnut chart of portal capabilities by group"></canvas></div><div class="fallback" id="fb-portal" hidden></div></div>
+    <div class="card"><h3>Filter</h3>
+      <div class="seg" id="pf" role="group" aria-label="Filter capabilities" style="flex-wrap:wrap">
+        <button type="button" data-f="all" aria-pressed="true">All</button>
+        <button type="button" data-f="modal" aria-pressed="false">On Modal</button>
+        <button type="button" data-f="elsewhere" aria-pressed="false">Elsewhere</button>
+        <button type="button" data-f="absent" aria-pressed="false">Not in spec</button>
+        <button type="button" data-f="unbuilt" aria-pressed="false">Not built</button>
+      </div>
+      <p style="margin-top:12px;font-size:0.9rem;color:var(--muted)">The product pitch has four verbs: signals, Hold/Fold, the AI Council, and portfolio intelligence, with three accountability layers on top (paper portfolios, the followed-tickers benchmark, and nulogdash). The spec covers the first four and the first two accountability layers. Nulogdash and the engine are not in it.</p>
+    </div>
+  </div>
+  <div class="scroll"><table id="portal-table"><thead><tr><th>Capability</th><th>Where it runs today</th><th>In the Modal spec</th><th>Group</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<!-- ───────────────────────── 8. SIGNALS vs HOLDEM ───────────────────────── -->
+<section id="apps">
+  <div class="eyebrow">signals-app docs · holdemfoldemapp docs · portal atlas §1</div>
+  <h2>Signals app versus Hold Em / Fold Em</h2>
+  <p>The two older apps solve different halves of the same question. <b>signals-app</b> scans a whole universe on a schedule and publishes only the tickers that survive a gate. <b>Hold Em / Fold Em</b> answers for one ticker on request. The portal took the confluence logic and the canonical Fibonacci code from signals-app, and runs holdemfoldemapp as a second Cloud Run service behind <code>/api/analyze</code>.</p>
+  <h3>One request through each system</h3>
+  <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(240px,1fr))">
+    <div class="card lane"><h3>signals-app <span class="tag">batch</span></h3>
+      <div class="step"><b>Trigger</b>Weekdays 21:25 UTC</div><div class="arrow">↓</div>
+      <div class="step"><b>Scan</b>954 tickers, 18 detectors</div><div class="arrow">↓</div>
+      <div class="step"><b>Confluence</b>Score agreement</div><div class="arrow">↓</div>
+      <div class="step"><b>Publication gate</b>Rejects most; ~42% pass</div><div class="arrow">↓</div>
+      <div class="step"><b>LLM write-up</b>Survivors only</div><div class="arrow">↓</div>
+      <div class="step"><b>Supabase → static dashboard</b>GitHub Pages</div></div>
+    <div class="card lane"><h3>Hold Em / Fold Em <span class="tag">on request</span></h3>
+      <div class="step"><b>Request</b>Symbol, period, options</div><div class="arrow">↓</div>
+      <div class="step"><b>Firestore cache</b>Hit returns early</div><div class="arrow">↓</div>
+      <div class="step"><b>In parallel</b>analyze_security · get_trade_plan · analyze_fibonacci · options</div><div class="arrow">↓</div>
+      <div class="step"><b>_build_verdict</b>HOLD EM, FOLD EM or NEUTRAL</div><div class="arrow">↓</div>
+      <div class="step"><b>Options payoff</b>Max profit, loss, breakevens</div><div class="arrow">↓</div>
+      <div class="step"><b>Cache write → UI</b>Entry, stop, target, R/R</div></div>
+    <div class="card lane"><h3>Portal (NWF) <span class="tag">daily + live</span></h3>
+      <div class="step"><b>Hydrate</b>Weekdays 22:30 UTC, GitHub Actions</div><div class="arrow">↓</div>
+      <div class="step"><b>Score</b>RSI, MACD, ADX, vol, confluence</div><div class="arrow">↓</div>
+      <div class="step"><b>Card</b>Score, action, state key per ticker</div><div class="arrow">↓</div>
+      <div class="step"><b>Neon Postgres</b>43 declared tables</div><div class="arrow">↓</div>
+      <div class="step"><b>Read routes</b>/api/signals, /api/holdfold</div><div class="arrow">↓</div>
+      <div class="step"><b>Dashboard</b>Next.js 16, Clerk-gated</div></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h3>Documented signal ceiling per ticker</h3><div class="chartbox"><canvas id="ch-sig" aria-label="Bar chart comparing signal ceilings"></canvas></div><div class="fallback" id="fb-sig" hidden></div>
+      <p style="font-size:0.86rem;color:var(--muted);margin:8px 0 0">signals-app: up to 166 distinct firings per ticker from 18 detectors, 158,364 per full scan. Hold Em: "150+ technical signals" in its README, from about 80 indicator columns. These are each app's own documented ceilings, not measured firing rates.</p></div>
+    <div class="card"><h3>Where each app's LLM sits</h3>
+      <p><b>signals-app</b> spends it last, after the gate, on OpenRouter <code>google/gemini-2.0-flash-001</code> with a Gemini fallback or none. That ordering sets its cost profile.</p>
+      <p><b>Hold Em / Fold Em</b> has no model in its verdict path. The verdict is a function of the signal summary, trade plan, Fibonacci levels and options data.</p>
+      <p><b>Portal</b> uses OpenRouter free models for the council and Nu AI, with a daily per-key request cap. The Modal spec would add a per-user budget table and a global circuit breaker.</p></div>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>Dimension</th><th>signals-app</th><th>Hold Em / Fold Em</th><th>Portal (NWF)</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Job</td><td>Scan a universe, publish the survivors</td><td>One verdict for one ticker, with a trade plan</td><td>Daily-scored cards, Hold/Fold views, council, portfolio health</td></tr>
+      <tr><td class="k">Universe</td><td>954 tickers: equities, ETFs, leveraged and inverse, some crypto</td><td>One symbol per request (stock, ETF or options)</td><td>About 933 active tickers; the nwf4 news universe is 1,033</td></tr>
+      <tr><td class="k">Detection</td><td>18 detectors across trend, momentum, volume, price action; parameter grids</td><td>11 indicator functions, about 80 columns, 150+ signals, Fibonacci and options Greeks</td><td>Confluence logic ported from signals-app; Fibonacci canonical in signals-app</td></tr>
+      <tr><td class="k">Schedule</td><td>Weekdays 21:25 UTC scan; Saturday calibrate 06:00 and retrain 07:00 UTC</td><td>None; runs when a user asks</td><td>Weekday hydration 22:30 UTC plus 14 other workflows</td></tr>
+      <tr><td class="k">Market data</td><td>yfinance per the June 2026 architecture plan (not re-checked)</td><td>yfinance through <code>DataFetcher</code></td><td>Alpaca primary per the owner rule; yfinance and Finnhub as fallbacks</td></tr>
+      <tr><td class="k">Storage</td><td>Supabase Postgres, 8 tables, row-level security on user data</td><td>Firestore result cache</td><td>Neon Postgres, 43 declared tables; DynamoDB for nwf4 state</td></tr>
+      <tr><td class="k">Hosting</td><td>GitHub Actions plus GitHub Pages static site</td><td>Cloud Run <code>holdemfoldem-api</code> plus a Next.js frontend</td><td>Vercel plus gcp3 on Cloud Run; Modal for nwf4</td></tr>
+      <tr><td class="k">Feedback loop</td><td>Confidence calibration and weekly retrain</td><td>None documented</td><td>Followed-tickers benchmark and paper portfolios</td></tr>
+      <tr><td class="k">Workflows</td><td>6 files: backfill, calibrate, ci, deploy-pages, retrain, signals-scan</td><td>1 file: e2e</td><td>15 files on this branch (the atlas counts 17 on origin/main)</td></tr>
+      <tr><td class="k">Code size</td><td>51 Python files in <code>src/signals_app</code></td><td><code>backend/core.py</code>: 1,301 lines, 39 definitions</td><td>Next.js 16.2.9, 59 API handlers in five auth classes</td></tr>
+      <tr><td class="k">Known state</td><td>All 11 planned phases shipped (2026-08-20). A note in <code>nu1.md</code> says an editable install fails on a bad <code>build-backend</code> string, blocking pytest in that env</td><td>Not checked</td><td>Health table in the atlas lists several subsystems as dark or unproven</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note">Neither app is part of the Modal spec. Their relevance is the data and logic the spec would re-implement: the spec's rule engine, Hold/Fold verdict (bias, vol regime, invalidation clamped to 0.5–4 ATR) and sector rotation all have counterparts in these three codebases. The spec's own Phase 1 requires at least 99% direction agreement against current production over ten sessions before anything cuts over.</div>
+</section>
+
+<!-- ───────────────────────── 9. PHASES ───────────────────────── -->
+<section id="phases">
+  <div class="eyebrow">Spec §22 · only the sequence is real; status is what this page could verify</div>
+  <h2>The phased plan, and where it stands</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Phase</th><th>Goal</th><th>Exit criterion</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td class="k">0 · Prep (wk 1)</td><td>Workspace, staging and prod, Postgres, secrets, repo layout</td><td><code>modal run ::smoke --env staging</code> passes</td><td><span class="pill warn">partial</span> only <code>main</code> exists; <code>nwf4</code> has a smoke entrypoint</td></tr>
+      <tr><td class="k">1 · Data plane (wk 1–2)</td><td>Schema, market data, signals on Modal in staging</td><td>≥ 99% direction agreement over 10 sessions</td><td><span class="pill idle">not verified</span></td></tr>
+      <tr><td class="k">2 · API (wk 2–3)</td><td>FastAPI with Clerk JWT, all read endpoints, chat, council</td><td>Contract tests green; row counts reconcile</td><td><span class="pill idle">not started</span> no <code>api</code> function deployed</td></tr>
+      <tr><td class="k">3 · Jobs (wk 3–4)</td><td>Crons in shadow mode for 2 weeks, then cutover</td><td>10 sessions with no missed runs</td><td><span class="pill idle">not started</span> except the nwf4 news jobs</td></tr>
+      <tr><td class="k">4 · Billing (wk 4)</td><td>Webhooks and entitlements on Modal</td><td>Zero reconcile drift for 3 days</td><td><span class="pill idle">not started</span> Clerk metadata still authoritative</td></tr>
+      <tr><td class="k">5 · Web cutover (wk 5)</td><td>Next.js on Modal</td><td>p95 TTFB at or below legacy</td><td><span class="pill ok">skipped</span> by owner decision, 2026-10-07</td></tr>
+      <tr><td class="k">6 · Decommission (wk 6+)</td><td>Retire legacy crons and routes</td><td>2 stable weeks</td><td><span class="pill ok">not applicable</span> nothing migrates off its host</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<footer>
+  <b>Sources read.</b>
+  <ul>
+    <li>docs/nuwrrrld-modal-architecture.md: lines 1–883 and the sections on schedule, endpoints, features, council, paper trading, LLM controls, scaling, phases and open decisions. The 640-line DDL (§6) and sections 12, 14–16, 18–21 were not read in full.</li>
+    <li>docs/fin-api-and-4th-aws-modal-pipeline.md §4–§5.1, docs/nwf-app-atlas-and-100-pain-points.md §1–§3, §6–§9, §11, docs/session-summary-2026-10-08-nwf4-jobs.md.</li>
+    <li>signals-app docs/app-overview.md, homebase/signals-app-architecture.md, signals-app nu1.md and workflow list; holdemfoldemapp README, docs/signal-pipeline.md and backend/core.py size.</li>
+    <li>Live reads on 2026-10-11: <code>modal app list</code>, <code>modal environment list</code>, <code>modal billing report</code> (October and September), <code>modal app history</code> for nwf4, and the nwf4 and free-model-refresh source.</li>
+  </ul>
+  <b>Not checked.</b> Whether any GitHub Actions workflow is currently green, current Neon or DynamoDB contents, whether Stripe and Clerk webhooks are registered, signals-app and holdemfoldemapp runtime state, and the cause of the Oct 9 cost spike or the free-model-refresh exit code. The group labels in the portal table are my reading, not a code audit.
+</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  var SVGNS = "http://www.w3.org/2000/svg";
+  function el(name, attrs, parent) {
+    var n = document.createElementNS(SVGNS, name);
+    for (var k in attrs) n.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } return null; }
+  function esc(s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;"); }
+
+  /* ───────── 1. design map ───────── */
+  var W = 170, H = 62;
+  var COLX = [20, 310, 600, 890];
+  var COLS = ["Hosts", "Modal compute", "Stores", "Providers"];
+  var STATE_LABEL = { run: "running", idle: "designed, not deployed", "new": "new in the spec", warn: "failing" };
+  var GLYPH = { run: "●", idle: "◌", "new": "✦", warn: "!" };
+  var NODES = [
+    { id: "browser", col: 0, y: 40, t: "Browser / app", s: "web + Expo", st: { today: "run", design: "run" },
+      d: "Users reach the portal in a browser or the Expo app. In the spec the browser also calls the Modal API directly with a Clerk bearer token, for JSON and server-sent events.", src: "§2" },
+    { id: "vercel", col: 0, y: 166, t: "Vercel portal", s: "Next.js 16 · /api/*", st: { today: "run", design: "run" },
+      d: "Stays on Vercel by owner decision. Today it also serves the 59 API handlers that read and write Neon (cards, paper accounts, council, followed tickers). The spec would have it forward server-side fetches to the Modal API.", src: "§3.4 (not used), §4" },
+    { id: "gha", col: 0, y: 292, t: "GitHub Actions", s: "pipelines + CI", st: { today: "run", design: "run" },
+      d: "Runs the existing scheduled workflows and CI. In the spec it would also run <code>modal deploy</code> on merge. Today <code>nwf4</code> was deployed from a laptop, and the deploy record shows a repo with uncommitted changes.", src: "§20.3" },
+    { id: "api", col: 1, y: 40, t: "api (FastAPI)", s: "/v1 · 53 route rows", st: { today: "idle", design: "new" },
+      d: "One <code>@modal.asgi_app</code> at <code>api.financial.nuwrrrld.com</code>, with <code>min_containers=1</code>, 50 concurrent inputs and a 300 s request limit. Serves account, digest, Hold/Fold, portfolio, chat (SSE), followed, council, webhooks and admin routes. Not deployed.", src: "§3.5, §8" },
+    { id: "jobs", col: 1, y: 124, t: "Scheduled jobs", s: "21 rows in §7", st: { today: "idle", design: "new" },
+      d: "Crons in market time: paper fills, EOD ingest, snapshots, the signals pipeline, followed scoring, council runs, factor refresh, billing reconcile, backfill, watchdog. Each body is wrapped in an idempotency guard keyed in <code>job_runs</code>. None of these are deployed.", src: "§3.6, §7, §16.2" },
+    { id: "workers", col: 1, y: 208, t: "Workers", s: "spawn / map fan-out", st: { today: "idle", design: "new" },
+      d: "<code>run_council_session</code>, <code>explain_one_signal</code> and <code>run_health_check</code>, capped at 10 containers to protect the model provider's rate limit and the spend.", src: "§3.7, §17" },
+    { id: "nwf4", col: 1, y: 292, t: "nwf4 news jobs", s: "tick every minute", st: { today: "run", design: "run" },
+      d: "The one real Modal workload. Deployed 2026-10-08. A single <code>tick</code> cron spawns news ingest, scoring (lexicon plus FinBERT), corroboration, aggregation, outcome labeling, the weekly accuracy evaluation and the live price poller. The news weight in the confluence score stays 0.", src: "fin-api §5, session summary 2026-10-08" },
+    { id: "refresh", col: 1, y: 376, t: "free-model-refresh", s: "weekly · failing", st: { today: "warn", design: "run" },
+      d: "Mondays 09:00 UTC. Probes the OpenRouter free models and opens a PR when the chain changes. The deployed copy fails with exit 1 and is older than the repo file; a redeploy aligns them. GitHub Actions runs the same job at 06:17 UTC.", src: "deploy/free-model-refresh" },
+    { id: "modalstate", col: 2, y: 40, t: "Volume · Dict · Queue", s: "cache, flags, live events", st: { today: "idle", design: "new" },
+      d: "A Volume holds a Parquet bar cache and raw provider dumps. A Dict holds the published digest and feature flags (never authoritative). A Queue carries live council events. Postgres always wins over all three.", src: "§3.7, §3.8" },
+    { id: "neon", col: 2, y: 166, t: "Neon Postgres", s: "system of record", st: { today: "run", design: "run" },
+      d: "The portal's 43 declared tables today, plus the seven <code>news_*</code> tables nwf4 added. The spec adds users, subscriptions, grants, webhook ledger, bars, signals, council and paper tables. It asks for the pooled URL and <code>statement_cache_size=0</code>.", src: "§5, §6" },
+    { id: "ddb", col: 2, y: 292, t: "DynamoDB", s: "free tier · nwf_* tables", st: { today: "run", design: "run" },
+      d: "Small shared state only: news cursor, dedupe set, model-result cache, the shared Alpaca rate budget, live prices and job locks. Provisioned capacity capped at 25 read and 25 write units. Never the system of record.", src: "§1, fin-api §5.2" },
+    { id: "clerkstripe", col: 3, y: 40, t: "Clerk · Stripe", s: "identity + billing", st: { today: "run", design: "run" },
+      d: "Clerk verifies sessions and Stripe bills. Today Clerk metadata is the entitlement source of truth. The spec instead mirrors users into Postgres through signed webhooks on the Modal API. Webhook registration was not verified.", src: "§14, §15" },
+    { id: "llm", col: 3, y: 166, t: "LLM provider", s: "OpenRouter free today", st: { today: "run", design: "run" },
+      d: "Today the portal uses OpenRouter free models with a daily per-key request cap. The spec routes every call through one client that enforces a per-user budget, a global cost breaker, and numeric validation of the output.", src: "§13" },
+    { id: "alpaca", col: 3, y: 292, t: "Alpaca", s: "primary market data", st: { today: "run", design: "run" },
+      d: "Primary provider on every pipeline by owner decision: bars (SIP for end of day), snapshots (IEX for live), and news. About 200 requests a minute on one shared paper key, budgeted at 190 through DynamoDB.", src: "§12" },
+    { id: "finnhub", col: 3, y: 376, t: "Finnhub", s: "free endpoints only", st: { today: "run", design: "run" },
+      d: "Company news for corroboration and single-symbol quotes. Premium sentiment and candles are not used. Paced at one request a second or less.", src: "§12" }
+  ];
+  var EDGES = [
+    ["browser", "vercel", "pages", "run", "run"],
+    ["browser", "api", "JWT · SSE", "idle", "new"],
+    ["vercel", "api", "server fetch", "idle", "new"],
+    ["vercel", "neon", "cards · paper", "run", "run"],
+    ["gha", "jobs", "modal deploy", "idle", "new"],
+    ["api", "neon", "asyncpg pool", "idle", "new"],
+    ["jobs", "neon", "idempotent writes", "idle", "new"],
+    ["workers", "neon", "council · grades", "idle", "new"],
+    ["jobs", "modalstate", "Parquet, cache", "idle", "new"],
+    ["nwf4", "neon", "articles · scores", "run", "run"],
+    ["nwf4", "ddb", "cursor · locks", "run", "run"],
+    ["api", "clerkstripe", "JWKS · checkout", "idle", "new"],
+    ["workers", "llm", "debates", "idle", "new"],
+    ["refresh", "llm", "model probe", "warn", "run"],
+    ["jobs", "alpaca", "bars · opens", "idle", "new"],
+    ["nwf4", "alpaca", "news · snapshots", "run", "run"],
+    ["nwf4", "finnhub", "company-news", "run", "run"]
+  ];
+  var mode = store("modal-doc-mode") === "today" ? "today" : "design";
+  var selected = null;
+  var byId = {};
+  NODES.forEach(function (n) { byId[n.id] = n; });
+
+  function endpoints() {
+    var out = {}, sideCount = {};
+    EDGES.forEach(function (e, i) {
+      ["o:" + e[0], "i:" + e[1]].forEach(function (k) { (sideCount[k] = sideCount[k] || []).push(i); });
+    });
+    EDGES.forEach(function (e, i) {
+      var os = sideCount["o:" + e[0]], is = sideCount["i:" + e[1]];
+      var step = function (arr) { return arr.length < 2 ? 0 : Math.min(12, (H * 0.6) / (arr.length - 1)); };
+      var oy = byId[e[0]].y + H / 2 + (os.indexOf(i) - (os.length - 1) / 2) * step(os);
+      var iy = byId[e[1]].y + H / 2 + (is.indexOf(i) - (is.length - 1) / 2) * step(is);
+      out[i] = { x1: COLX[byId[e[0]].col] + W, y1: oy, x2: COLX[byId[e[1]].col], y2: iy };
+    });
+    return out;
+  }
+
+  function drawMap() {
+    var svg = document.getElementById("map");
+    svg.innerHTML = "";
+    COLS.forEach(function (c, i) { var t = el("text", { x: COLX[i], y: 22, "class": "colhead" }, svg); t.textContent = c; });
+    var pts = endpoints();
+    var eg = el("g", {}, svg);
+    EDGES.forEach(function (e, i) {
+      var p = pts[i], st = mode === "today" ? e[3] : e[4];
+      var g = el("g", { "class": "edge e-" + st, "data-a": e[0], "data-b": e[1] }, eg);
+      var mx = (p.x1 + p.x2) / 2;
+      el("path", { d: "M" + p.x1 + "," + p.y1 + " C" + mx + "," + p.y1 + " " + mx + "," + p.y2 + " " + p.x2 + "," + p.y2 }, g);
+      var tx = el("text", { x: p.x2 - 8, y: p.y2 - 5, "text-anchor": "end" }, g);
+      tx.textContent = e[2];
+    });
+    var ng = el("g", {}, svg);
+    NODES.forEach(function (n) {
+      var st = n.st[mode];
+      var g = el("g", { "class": "node s-" + st + (selected === n.id ? " sel" : ""), tabindex: "0", role: "button",
+        "aria-label": n.t + ", " + STATE_LABEL[st], "data-id": n.id, transform: "translate(" + COLX[n.col] + "," + n.y + ")" }, ng);
+      el("rect", { width: W, height: H, rx: 6 }, g);
+      var t = el("text", { x: 12, y: 25, "class": "nt" }, g); t.textContent = n.t;
+      var s = el("text", { x: 12, y: 44, "class": "ns" }, g); s.textContent = n.s;
+      var gl = el("text", { x: W - 12, y: 24, "text-anchor": "end", "class": "ng", fill: "currentColor" }, g); gl.textContent = GLYPH[st];
+      g.addEventListener("click", function () { select(n.id); });
+      g.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); select(n.id); } });
+      g.addEventListener("mouseenter", function () { highlight(n.id); });
+      g.addEventListener("mouseleave", function () { highlight(selected); });
+      g.addEventListener("focus", function () { highlight(n.id); });
+      g.addEventListener("blur", function () { highlight(selected); });
+    });
+    highlight(selected);
+  }
+  function highlight(id) {
+    var svg = document.getElementById("map");
+    var linked = {};
+    if (id) { linked[id] = true; EDGES.forEach(function (e) { if (e[0] === id) linked[e[1]] = true; if (e[1] === id) linked[e[0]] = true; }); }
+    svg.querySelectorAll(".node").forEach(function (g) { g.classList.toggle("dim", !!id && !linked[g.getAttribute("data-id")]); });
+    svg.querySelectorAll(".edge").forEach(function (g) {
+      g.classList.toggle("dim", !!id && g.getAttribute("data-a") !== id && g.getAttribute("data-b") !== id);
+    });
+  }
+  function select(id) {
+    selected = id; drawMap();
+    var n = byId[id];
+    var pill = function (m) { var s = n.st[m]; var cls = s === "run" ? "ok" : s === "warn" ? "warn" : s === "new" ? "new" : "idle"; return '<span class="pill ' + cls + '">' + (m === "today" ? "today: " : "spec: ") + STATE_LABEL[s] + "</span>"; };
+    document.getElementById("detail").innerHTML = "<h3>" + esc(n.t) + " " + pill("today") + " " + pill("design") + "</h3><p>" + n.d + '</p><p class="eyebrow">Spec reference: ' + esc(n.src) + "</p>";
+  }
+  function setMode(m) {
+    mode = m; store("modal-doc-mode", m);
+    document.getElementById("m-today").setAttribute("aria-pressed", String(m === "today"));
+    document.getElementById("m-design").setAttribute("aria-pressed", String(m === "design"));
+    drawMap();
+  }
+  document.getElementById("m-today").addEventListener("click", function () { setMode("today"); });
+  document.getElementById("m-design").addEventListener("click", function () { setMode("design"); });
+  setMode(mode);
+
+  /* ───────── 2. clock ───────── */
+  var JOBS = [
+    ["1", "paper_fill_open", "09:40 Mon–Fri, polls to 10:40", "trading day", "paper_fills, positions, cash ledger, orders"],
+    ["2", "paper_fill_close", "16:30 Mon–Fri", "trading day", "same as #1"],
+    ["3", "ingest_eod_bars", "17:30 Mon–Fri, polls up to 60 min", "trading day", "price_bars, corporate_actions, Volume"],
+    ["4", "equity_snapshots", "17:50 Mon–Fri", "trading day, #3 succeeded", "equity snapshots, stop-exit orders"],
+    ["5", "signals_pipeline", "18:00 Mon–Fri", "trading day, #3", "indicators, signals, hold/fold, rotation, alerts"],
+    ["6", "explain_digest (spawned)", "about 18:05–18:30", "none", "signal explanations"],
+    ["7", "followed_score", "18:20 Mon–Fri", "trading day, #3", "horizon scores; spawns grading"],
+    ["8", "council_daily", "18:45 Mon–Fri", "trading day, #5", "council tables, pending open orders"],
+    ["9", "council_weekly", "19:00 Thu/Fri", "last session of the ISO week", "same as #8, weekly portfolios"],
+    ["10", "factor_refresh", "20:30 Mon–Fri", "trading day", "factor exposures"],
+    ["11", "digest_publish", "07:00 Mon–Fri", "newer computed run exists", "status published, hot_cache, email or push"],
+    ["12", "followed_freeze", "07:00 on days 1–7 of the month", "first trading day, no batch yet", "followed batches and calls"],
+    ["13", "health_checks_weekly", "08:00 Saturday", "none", "portfolio health checks per active user"],
+    ["14", "trial_sweeper", "hourly at :00", "none", "trial-ending notices, expired-trial audit"],
+    ["15", "billing_reconcile", "04:15 daily", "none", "repairs subscription drift, replays webhooks"],
+    ["16", "referral_qualifier", "04:30 daily", "none", "referral qualification and rewards"],
+    ["17", "backfill_gaps", "05:00 Mon–Sat", "none", "re-runs missing stages for the last 10 sessions"],
+    ["18", "calendar_refresh", "03:00 on the 1st", "none", "trading calendar, rolling 18 months"],
+    ["19", "maintenance", "03:00 Sunday", "none", "prunes caches, ANALYZE"],
+    ["20", "watchdog", "every 15 minutes", "none", "alerts only"],
+    ["21", "on-demand", "user action", "none", "council session, health check, personal Hold/Fold"]
+  ];
+  var tb = document.getElementById("jobs-body");
+  JOBS.forEach(function (j) {
+    var tr = document.createElement("tr");
+    tr.innerHTML = "<td>" + j[0] + '</td><td class="k"><code>' + esc(j[1]) + "</code></td><td>" + esc(j[2]) + "</td><td>" + esc(j[3]) + "</td><td>" + esc(j[4]) + "</td>";
+    tb.appendChild(tr);
+  });
+
+  function drawClock() {
+    var svg = document.getElementById("clock-svg");
+    svg.innerHTML = "";
+    var X0 = 210, X1 = 980, PX = (X1 - X0) / 1440;
+    var xs = function (m) { return X0 + m * PX; };
+    var hm = function (h, m) { return h * 60 + (m || 0); };
+    var groups = [
+      { name: "Spec: trading-day chain", color: "--c1", rows: [
+        ["digest_publish", [[hm(7), 0]]], ["paper_fill_open", [[hm(9, 40), hm(10, 40)]]], ["paper_fill_close", [[hm(16, 30), 0]]],
+        ["ingest_eod_bars", [[hm(17, 30), hm(18, 30)]]], ["equity_snapshots", [[hm(17, 50), 0]]], ["signals_pipeline", [[hm(18), 0]]],
+        ["followed_score", [[hm(18, 20), 0]]], ["council_daily", [[hm(18, 45), 0]]], ["council_weekly (Thu/Fri)", [[hm(19), 0]]], ["factor_refresh", [[hm(20, 30), 0]]]] },
+      { name: "Spec: overnight and periodic", color: "--c3", rows: [
+        ["calendar_refresh (1st)", [[hm(3), 0]]], ["maintenance (Sun)", [[hm(3), 0]]], ["billing_reconcile", [[hm(4, 15), 0]]],
+        ["referral_qualifier", [[hm(4, 30), 0]]], ["backfill_gaps (Mon–Sat)", [[hm(5), 0]]], ["followed_freeze (days 1–7)", [[hm(7), 0]]],
+        ["health_checks_weekly (Sat)", [[hm(8), 0]]], ["trial_sweeper (hourly)", "hourly"], ["watchdog (every 15 min)", "q15"]] },
+      { name: "Deployed: nwf4 news jobs (fin-api §5.1)", color: "--c2", rows: [
+        ["news_ingest (every 2 min)", [[hm(7), hm(20)]]], ["news_aggregate preview", [[hm(9, 20), 0]]], ["alpaca_live_poller (every min)", [[hm(9, 30), hm(16)]]],
+        ["news_aggregate final", [[hm(16, 5), 0]]], ["news_label_outcomes", [[hm(19), 0]]]] }
+    ];
+    var rowH = 22, top = 44, y = top;
+    // market-hours band
+    var total = 0; groups.forEach(function (g) { total += g.rows.length * rowH + 28; });
+    el("rect", { x: xs(hm(9, 30)), y: top - 8, width: xs(hm(16)) - xs(hm(9, 30)), height: total, fill: css("--accent-soft"), opacity: 0.6 }, svg);
+    for (var h = 0; h <= 24; h += 2) {
+      el("line", { x1: xs(h * 60), y1: top - 8, x2: xs(h * 60), y2: top - 8 + total, stroke: css("--line"), "stroke-width": 1 }, svg);
+      var tl = el("text", { x: xs(h * 60), y: 20, "text-anchor": "middle", fill: css("--muted"), "font-size": 11, "font-family": "JetBrains Mono, monospace" }, svg);
+      tl.textContent = (h < 10 ? "0" : "") + h + ":00";
+    }
+    var mo = el("text", { x: xs(hm(9, 30)) + 4, y: 34, fill: css("--accent"), "font-size": 10, "font-family": "JetBrains Mono, monospace" }, svg); mo.textContent = "market open 09:30";
+    var mc = el("text", { x: xs(hm(16)) - 4, y: 34, "text-anchor": "end", fill: css("--accent"), "font-size": 10, "font-family": "JetBrains Mono, monospace" }, svg); mc.textContent = "close 16:00";
+    groups.forEach(function (g) {
+      var gt = el("text", { x: 6, y: y + 12, fill: css(g.color), "font-size": 11, "font-weight": 600, "font-family": "JetBrains Mono, monospace" }, svg);
+      gt.textContent = g.name.toUpperCase();
+      y += 28;
+      g.rows.forEach(function (r) {
+        var lab = el("text", { x: 6, y: y + 14, fill: css("--ink"), "font-size": 11.5, "font-family": "Source Sans 3, sans-serif" }, svg); lab.textContent = r[0];
+        var col = css(g.color), spec = r[1];
+        if (spec === "hourly") {
+          for (var k = 0; k < 24; k++) el("rect", { x: xs(k * 60) - 1, y: y + 4, width: 2, height: 12, fill: col }, svg);
+        } else if (spec === "q15") {
+          for (var q = 0; q < 96; q++) el("rect", { x: xs(q * 15) - 0.5, y: y + 6, width: 1, height: 8, fill: col }, svg);
+        } else {
+          spec.forEach(function (s) {
+            if (s[1] > 0) el("rect", { x: xs(s[0]), y: y + 5, width: Math.max(3, xs(s[1]) - xs(s[0])), height: 10, rx: 2, fill: col, opacity: 0.85 }, svg);
+            else el("circle", { cx: xs(s[0]), cy: y + 10, r: 5, fill: col }, svg);
+          });
+        }
+        y += rowH;
+      });
+    });
+    svg.setAttribute("viewBox", "0 0 1000 " + (y + 12));
+  }
+  drawClock();
+
+  /* ───────── 4. calculators ───────── */
+  var seatsEl = document.getElementById("seats");
+  var seatInit = [["long", 0.8, false], ["long", 0.7, false], ["long", 0.6, false], ["short", 0.5, false], ["flat", 0.3, false]];
+  seatInit.forEach(function (s, i) {
+    var d = document.createElement("div"); d.className = "seat";
+    d.innerHTML = '<span>Analyst ' + (i + 1) + '</span>' +
+      '<select id="s-dir-' + i + '" aria-label="Analyst ' + (i + 1) + ' direction"><option>long</option><option>short</option><option>flat</option></select>' +
+      '<input type="range" id="s-conv-' + i + '" min="0" max="1" step="0.05" value="' + s[1] + '" aria-label="Analyst ' + (i + 1) + ' conviction">' +
+      '<output id="s-out-' + i + '">' + s[1].toFixed(2) + '</output>' +
+      '<label class="cb" style="display:flex;gap:4px;align-items:center;font-size:0.8rem"><input type="checkbox" id="s-bad-' + i + '"> invalid</label>';
+    seatsEl.appendChild(d);
+    d.querySelector("select").value = s[0];
+  });
+  var TH_W = 0.67, TH_H = 0.6, MIN_V = 4;
+  function consensus() {
+    var W = { long: 0, short: 0, flat: 0 }, cnt = { long: 0, short: 0, flat: 0 }, tot = 0, n = 5, valid = 0;
+    for (var i = 0; i < 5; i++) {
+      var bad = document.getElementById("s-bad-" + i).checked;
+      var dir = bad ? "flat" : document.getElementById("s-dir-" + i).value;
+      var cv = bad ? 0 : parseFloat(document.getElementById("s-conv-" + i).value);
+      document.getElementById("s-out-" + i).textContent = cv.toFixed(2);
+      if (!bad) valid++;
+      W[dir] += cv; cnt[dir] += 1; tot += cv;
+    }
+    var order = ["long", "short", "flat"].sort(function (a, b) { return W[b] - W[a]; });
+    var lead = (W[order[0]] - W[order[1]] < 1e-9) ? "flat" : order[0];
+    var ratio = tot > 0 ? W[lead] / tot : 0;
+    var heads = cnt[lead] / n;
+    var allFlatZero = tot === 0 && cnt.flat === n;
+    var resp = document.getElementById("da-resp").checked;
+    var checks = [
+      ["Counted valid analysts ≥ " + MIN_V, valid >= MIN_V, valid + " of 5"],
+      ["Weighted ratio ≥ " + TH_W, ratio + 1e-9 >= TH_W, ratio.toFixed(3)],
+      ["Headcount ≥ " + TH_H, heads + 1e-9 >= TH_H, heads.toFixed(2)],
+      ["Every analyst answered the devil's advocate", resp, resp ? "yes" : "no"]
+    ];
+    var ok = checks.every(function (c) { return c[1]; });
+    if (allFlatZero) ok = true;
+    var conv = cnt[lead] > 0 ? W[lead] / cnt[lead] : 0;
+    var html = '<div class="big">' + (ok ? "Consensus: " + lead + (allFlatZero ? " (all flat, zero conviction)" : "") : "No consensus") + "</div>";
+    checks.forEach(function (c) { html += '<div class="row"><span>' + (c[1] ? "✓ " : "✗ ") + c[0] + "</span><span class=\"mono\">" + c[2] + "</span></div>"; });
+    html += '<div class="row"><span>Lead direction</span><span class="mono">' + lead + "</span></div>";
+    html += '<div class="row"><span>Consensus conviction</span><span class="mono">' + (ok ? conv.toFixed(2) : "n/a") + "</span></div>";
+    document.getElementById("cons-out").innerHTML = html;
+  }
+  seatsEl.addEventListener("input", consensus);
+  document.getElementById("da-resp").addEventListener("change", consensus);
+  consensus();
+
+  function fmt(n, d) { return isFinite(n) ? n.toLocaleString("en-US", { minimumFractionDigits: d || 0, maximumFractionDigits: d === undefined ? 2 : d }) : "n/a"; }
+  function sizing() {
+    var g = function (id) { return parseFloat(document.getElementById(id).value); };
+    var eq = g("z-eq"), conv = g("z-conv"), ref = g("z-ref"), inv = g("z-inv"), side = parseInt(document.getElementById("z-side").value, 10);
+    var risk = g("z-risk") / 100, wt = g("z-wt") / 100, slip = g("z-slip"), spr = g("z-spr"), open = g("z-open");
+    var riskD = eq * risk * conv, stop = Math.abs(ref - inv);
+    var qRisk = stop > 0 ? riskD / stop : NaN, qCap = ref > 0 ? eq * wt / ref : NaN;
+    var q = Math.min(qRisk, qCap), bind = qRisk <= qCap ? "risk budget" : "position-weight cap";
+    var cost = (slip + spr / 2) / 1e4;
+    var fill = side === 1 ? open * (1 + cost) : open * (1 - cost);
+    var wrongSide = (side === 1 && inv >= ref) || (side === -1 && inv <= ref);
+    var html = "";
+    if (wrongSide) html += '<div class="row"><span>⚠ Invalidation sits on the wrong side of the reference price</span><span></span></div>';
+    html += '<div class="big">' + (side === 1 ? "Buy " : "Sell short ") + fmt(q, 2) + " shares</div>";
+    [["Risk dollars (equity × risk × conviction)", "$" + fmt(riskD, 2)], ["Stop distance", "$" + fmt(stop, 2)], ["Quantity from risk", fmt(qRisk, 2)], ["Quantity from weight cap", fmt(qCap, 2)],
+     ["Binding limit", bind], ["Notional at reference", "$" + fmt(q * ref, 2)], ["Fill at next open (" + fmt(cost * 1e4, 1) + " bps worse)", "$" + fmt(fill, 4)]].forEach(function (r) {
+      html += '<div class="row"><span>' + r[0] + '</span><span class="mono">' + r[1] + "</span></div>";
+    });
+    document.getElementById("size-out").innerHTML = html;
+  }
+  document.getElementById("sizing").addEventListener("input", sizing);
+  sizing();
+
+  /* ───────── 6. matrix ───────── */
+  var N = null;
+  function c(s, t) { return { s: s, t: t }; }
+  var MATRIX = [
+    ["Universe hydration (daily bars to cards)", c("own", "hydrate-universe, weekdays 22:30 UTC"), N, N, c("src", "universe-hydration source only, not deployed"), c("src", "ingest_eod_bars 17:30 ET")],
+    ["Signal digest", c("part", "hydration fills ticker_cards"), c("own", "gcp3 /signals digest"), c("own", "/api/signals/*"), N, c("src", "signals_pipeline 18:00 ET")],
+    ["Hold / Fold", N, c("own", "holdemfoldem-api behind /api/analyze"), c("own", "/api/holdfold"), N, c("src", "hold_fold_verdicts in signals_pipeline")],
+    ["News ingest and scoring", N, N, N, c("own", "nwf4, deployed 2026-10-08"), c("own", "same app, 4th-pipeline spec")],
+    ["Live prices", c("part", "Alpaca price push in paper-portfolios"), N, c("own", "live_prices consumed by the paper engine"), c("own", "alpaca_live_poller in nwf4"), c("own", "alpaca_live_poller")],
+    ["Paper portfolios", c("own", "paper-portfolios, 4 slots a day"), N, c("own", "/api/paper/* read routes"), N, c("src", "paper_fill_open and _close, council portfolios")],
+    ["Followed tickers", c("own", "select, track, judge workflows"), N, c("own", "/api/followed-tickers"), N, c("src", "followed_freeze, followed_score")],
+    ["AI Council", N, N, c("own", "/api/council/*, six personas"), N, c("src", "six seats, placeholder strategies")],
+    ["AI precompute", c("own", "precompute-ai, daily 00:10 UTC"), N, c("own", "/api/pipeline/precompute-ai"), c("part", "manual runner, no schedule"), N],
+    ["Free-model chain refresh", c("own", "refresh-free-models, Mon 06:17 UTC, opens a PR"), N, N, c("part", "weekly_refresh, Mon 09:00 UTC, failing"), N],
+    ["Billing and entitlements", N, N, c("own", "Clerk metadata plus Stripe webhooks, no billing DB"), N, c("src", "Postgres grants plus webhooks on the api")],
+    ["Backups and CI", c("own", "backup-to-sqlite, ci, integration, e2e"), N, N, N, N],
+    ["Freshness and backfill", c("part", "signal-freshness-check, weekdays 13:00 UTC"), N, N, N, c("src", "watchdog, backfill_gaps, job_runs guard")]
+  ];
+  var SYM = { own: "●", part: "◐", src: "○" };
+  var mbody = document.querySelector("#matrix tbody");
+  MATRIX.forEach(function (r) {
+    var tr = document.createElement("tr");
+    var h = '<td class="k">' + esc(r[0]) + "</td>";
+    for (var i = 1; i < r.length; i++) {
+      var v = r[i];
+      h += v ? '<td><div class="cell"><span class="sym ' + v.s + '">' + SYM[v.s] + "</span><span>" + esc(v.t) + "</span></div></td>"
+             : '<td><div class="cell"><span class="sym none">–</span><span></span></div></td>';
+    }
+    tr.innerHTML = h; mbody.appendChild(tr);
+  });
+
+  /* ───────── 7. portal capabilities ───────── */
+  var GROUPS = {
+    modal: { label: "Running on Modal", cls: "ok" },
+    elsewhere: { label: "In the spec, runs elsewhere", cls: "new" },
+    absent: { label: "Running, not in the spec", cls: "warn" },
+    unbuilt: { label: "In the spec, not built", cls: "idle" }
+  };
+  var CAPS = [
+    ["News ingest and scoring", "Modal (nwf4)", "4th-pipeline spec", "modal"],
+    ["Live price poller", "Modal (nwf4) to Neon and DynamoDB", "§1, §2 (alpaca_live_poller)", "modal"],
+    ["Weekly free-model refresh", "Modal and GitHub Actions; the Modal copy fails", "Kept as an existing Modal app", "modal"],
+    ["Signal digest and ticker cards", "GitHub Actions hydration, gcp3, Vercel routes", "§9.1, 54 ETFs on Modal", "elsewhere"],
+    ["Hold / Fold verdicts", "Cloud Run holdemfoldem-api, /api/holdfold", "§9.3", "elsewhere"],
+    ["Nu AI chat", "Vercel /api/nuai, grounding pack, OpenRouter", "§9.2, SQL-tool grounded", "elsewhere"],
+    ["AI Council", "Vercel /api/council, six personas", "§10, six seats with placeholders", "elsewhere"],
+    ["Paper portfolios", "GitHub Actions, 8 accounts of $10,000", "§11, $100,000 portfolios", "elsewhere"],
+    ["Followed-tickers benchmark", "GitHub Actions select, track, judge", "§9.6", "elsewhere"],
+    ["Portfolio intelligence", "Vercel local scorer, always the live path", "§9.5", "elsewhere"],
+    ["Share and Earn referrals", "Vercel /api/referral, codes in Clerk metadata", "§9.4, Postgres referrals table", "elsewhere"],
+    ["Billing and Stripe webhooks", "Vercel and Clerk metadata", "§15, Postgres entitlement grants", "elsewhere"],
+    ["Privacy export and delete", "Vercel /api/privacy/*", "§8, §21.3 (/me/export, DELETE /me)", "elsewhere"],
+    ["nulogdash self-audit console", "Vercel admin plus local sweep", "Not mentioned", "absent"],
+    ["Signal engine (shadow) and backtest", "GitHub Actions engine-nightly, /api/backtest", "Not mentioned", "absent"],
+    ["Daily brief", "Vercel /api/brief", "Not mentioned", "absent"],
+    ["Public council sample and share card", "Vercel public routes", "Not mentioned", "absent"],
+    ["Retention: streak, digest email, trial nudge, push", "Vercel /api/retention/*, /api/push", "Not mentioned", "absent"],
+    ["Grounding pack and corpus", "GitHub Actions compile-grounding-pack", "Not mentioned (pgvector glossary only)", "absent"],
+    ["AI precompute and free-model chain", "GitHub Actions, Vercel route", "Not mentioned", "absent"],
+    ["Beta and admin tier overrides", "Vercel lib/subscription-admin", "Not mentioned", "absent"],
+    ["Trading calendar and calendar_refresh", "No table in the 43 declared", "§6, §7 #18", "unbuilt"],
+    ["job_runs idempotency guard and backfill_gaps", "Only per-route idempotency and a freshness check", "§16.2, §7 #17", "unbuilt"],
+    ["Postgres entitlements, trial sweeper, billing_reconcile", "Clerk metadata is authoritative", "§6, §15, §7 #14–#16", "unbuilt"],
+    ["Factor exposures and weekly health checks", "Local scorer only", "§9.5, §7 #10 and #13", "unbuilt"],
+    ["Per-user LLM budget and global cost breaker", "Per-key daily request cap, usage tables", "§13.3", "unbuilt"]
+  ];
+  var pbody = document.querySelector("#portal-table tbody");
+  function renderCaps(f) {
+    pbody.innerHTML = "";
+    CAPS.forEach(function (r) {
+      if (f !== "all" && r[3] !== f) return;
+      var g = GROUPS[r[3]];
+      var tr = document.createElement("tr");
+      tr.innerHTML = '<td class="k">' + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td><td>" + esc(r[2]) + '</td><td><span class="pill ' + g.cls + '">' + g.label + "</span></td>";
+      pbody.appendChild(tr);
+    });
+  }
+  renderCaps("all");
+  document.getElementById("pf").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button"); if (!b) return;
+    this.querySelectorAll("button").forEach(function (x) { x.setAttribute("aria-pressed", String(x === b)); });
+    renderCaps(b.getAttribute("data-f"));
+  });
+
+  /* ───────── 5b. feature wiring ───────── */
+  var LANES = {
+    GH: { name: "GitHub Actions", role: "Schedules and CI", owns: "Hydration, paper slots, followed tickers, grounding, precompute, backups, freshness. 15 workflow files on this branch; the atlas counts 17 on origin/main." },
+    GC: { name: "GCP Cloud Run", role: "Python services", owns: "gcp3 signal digest, holdemfoldem-api, mcp-finance1, Firestore mirror. Cloud Scheduler: 0 of 3 planned jobs exist." },
+    VC: { name: "Vercel + Neon", role: "Serving and write routes", owns: "59 API handlers, Clerk, Stripe webhooks, 43 declared Neon tables. Scheduled workflows call its bearer routes, so it executes most of their work." },
+    MD: { name: "Modal (existing)", role: "Older Modal apps", owns: "free-model-refresh is deployed and failing. universe-hydration, precompute-ai and the homebase apps are source only." },
+    N4: { name: "AWS-Modal nwf4", role: "News and live prices", owns: "Seven jobs behind one tick cron, DynamoDB for shared state, writes to Neon. Deployed 2026-10-08." }
+  };
+  var LANE_KEYS = ["GH", "GC", "VC", "MD", "N4"];
+  var FEATS = [
+    { id: "signals", name: "Signals and cards", blurb: "A daily score, action and state key for about 933 tickers.", stages: [
+      ["GH", "Hydrate", "hydrate-universe, weekdays 22:30 UTC, computes RSI, MACD, ADX and volatility. It is the only writer of stored cards."],
+      ["VC", "Store", "POST /api/pipeline/hydrate-universe re-scores server-side and writes ticker_cards in Neon."],
+      ["GC", "Digest", "gcp3 /signals returns a per-ticker digest for the 54 industry ETFs."],
+      ["VC", "Serve", "/api/signals/* reads through signal_cache, with a stale fallback when the upstream is down."],
+      ["N4", "Live price", "alpaca_live_poller writes live_prices, which the paper engine and followed scoring read."],
+      ["GH", "Check", "signal-freshness-check goes red after 3 stale trading days."]
+    ], spec: "signals_pipeline at 18:00 ET on Modal, after ingest_eod_bars at 17:30. Not built." },
+    { id: "holdfold", name: "Hold / Fold", blurb: "A verdict per ticker with bias, risk and invalidation.", stages: [
+      ["GH", "Cards", "Hydration feeds the signal inputs the views read."],
+      ["GC", "Verdict", "holdemfoldem-api runs analyze_security and get_trade_plan in parallel."],
+      ["VC", "Proxy", "/api/analyze and /api/holdfold call it with a timeout; holdfold_cache keeps a 15-minute global blob."],
+      ["VC", "Disclaimer", "Hash-derived disclaimer text and a stored acknowledgement gate the page."]
+    ], spec: "hold_fold_verdicts written inside signals_pipeline, with personal verdicts cached per user and day. Not built." },
+    { id: "council", name: "AI Council", blurb: "Six personas debate a ticker and produce a four-field verdict.", stages: [
+      ["GH", "Model chain", "refresh-free-models, Mondays 06:17 UTC, keeps the free-model list live-probed."],
+      ["MD", "Same job again", "Modal weekly_refresh runs Mondays 09:00 UTC and is failing."],
+      ["GH", "Grounding", "compile-grounding-pack runs daily 06:23 UTC; sync-corpus mirrors the trader Q&A weekly."],
+      ["VC", "Deliberate", "/api/council/deliberate: ground each seat, two rounds, CHAIR synthesis, then a verdict call run 3 times."],
+      ["VC", "Persist", "council_sessions, messages and verdicts in Neon."],
+      ["GH", "Quota", "precompute-ai at 00:10 UTC keeps the daily free-model requests for the live council."]
+    ], spec: "run_council_session workers on Modal, five analysts plus a devil's advocate, strategies still placeholders. Not built." },
+    { id: "nuai", name: "Nu AI and brief", blurb: "The assistant chat, daily market brief and per-ticker signal chat.", stages: [
+      ["GH", "Grounding", "The compiled grounding pack is the only place a model reads the corpus."],
+      ["GH", "Precompute", "precompute-ai fills precomputed_ai nightly so reads cost no quota."],
+      ["VC", "Answer", "/api/nuai and /api/brief use a durable daily token budget in nuai_usage."],
+      ["GC", "Upstream chat", "Signal chat asks gcp3 first and falls back to local grounding."]
+    ], spec: "Chat on the Modal api with SQL tools bound to the user and an SSE stream. Not built." },
+    { id: "paper", name: "Paper portfolios", blurb: "Eight $10,000 simulated accounts, one per persona plus baselines.", stages: [
+      ["GH", "Trigger", "paper-portfolios fires 4 slots a day and pushes Alpaca IEX prices for about 176 names."],
+      ["N4", "Prices", "The nwf4 poller also writes live_prices."],
+      ["VC", "Run loop", "/api/pipeline/paper-portfolios loads, marks, screens, ranks, proposes, clips and fills, one transaction per account."],
+      ["GC", "Mirror", "A non-fatal Firestore mirror of the accounts."],
+      ["VC", "Read", "/api/paper/* serves read-only aggregates."]
+    ], spec: "paper_fill_open at 09:40, paper_fill_close at 16:30 and equity_snapshots at 17:50 on Modal, with $100,000 portfolios. Not built." },
+    { id: "followed", name: "Followed tickers", blurb: "A monthly frozen bull and bear cohort scored against real prices.", stages: [
+      ["GH", "Freeze", "select-followed-tickers on the 1st calls the select route."],
+      ["VC", "Pick", "The route freezes the 10 most bearish and 10 most bullish cards in Neon."],
+      ["GH", "Track", "track-followed-tickers weekdays after the close."],
+      ["N4", "Prices", "Price chain: live_prices, then Alpaca latest trade, then daily_bars."],
+      ["GH", "Judge", "judge-followed-tickers on Saturdays grades the reasoning on a different model."]
+    ], spec: "followed_freeze at 07:00 ET and followed_score at 18:20 ET on Modal, with ex-ante and ex-post grades. Not built." },
+    { id: "portfolio", name: "Portfolio intelligence", blurb: "A watchlist health grade, suggestions and an AI narrative.", stages: [
+      ["GH", "Cards", "Hydrated t1 cards supply the inputs."],
+      ["VC", "Score", "A local scorer weights signal, direction, diversification and freshness. The gcp3 route has never existed."],
+      ["VC", "Narrate", "/api/portfolio/health-ai streams an SSE narrative with a local fallback."]
+    ], spec: "factor_refresh at 20:30 ET and health_checks_weekly on Saturdays on Modal, with factor exposures. Not built." },
+    { id: "news", name: "News and live prices", blurb: "Alpaca news scored per ticker, plus a minute-level price poller.", stages: [
+      ["N4", "Ingest", "news_ingest filters Alpaca news to the universe and clusters stories."],
+      ["N4", "Score", "Lexicon plus FinBERT per article; the LLM scorer is off."],
+      ["N4", "Corroborate", "Finnhub /company-news cross-checks the busiest 20 tickers."],
+      ["N4", "Aggregate", "Per-ticker point-in-time news_score, with a pre-open preview."],
+      ["N4", "Label and eval", "Outcome labeling fails by design until SIP bars exist; the weekly evaluator keeps weight 0."],
+      ["VC", "Store", "Seven news_* tables live in the portal's Neon database."]
+    ], spec: "Already the one built part of the Modal plan. The news weight in the confluence score stays 0." },
+    { id: "identity", name: "Identity and billing", blurb: "Sign-in, subscriptions, consent and privacy requests.", stages: [
+      ["VC", "Identity", "Clerk sessions checked in proxy.ts."],
+      ["VC", "Billing", "Stripe webhooks write the subscription status into Clerk metadata. There is no billing database."],
+      ["VC", "Privacy", "Consent records, legal-consent events and export or delete requests."]
+    ], spec: "Postgres users, subscriptions and entitlement_grants with webhooks landing on the Modal api. Not built." }
+  ];
+  var curFeat = store("modal-doc-feat") || "signals";
+  var rosterEl = document.getElementById("roster");
+  function laneCount(l) { var n = 0; FEATS.forEach(function (f) { f.stages.forEach(function (s) { if (s[0] === l) n++; }); }); return n; }
+  LANE_KEYS.forEach(function (k) {
+    var L = LANES[k], d = document.createElement("div"); d.className = "card";
+    d.innerHTML = '<h3><span class="lane-badge" data-l="' + k + '">' + k + "</span>" + esc(L.name) + '</h3><div class="eyebrow">' + esc(L.role) + "</div><p style=\"margin:6px 0 0\">" + esc(L.owns) + '</p><div class="own">' + laneCount(k) + " of " + FEATS.reduce(function (a, f) { return a + f.stages.length; }, 0) + " stages below</div>";
+    rosterEl.appendChild(d);
+  });
+  var fsel = document.getElementById("fsel");
+  FEATS.forEach(function (f) {
+    var b = document.createElement("button"); b.type = "button"; b.textContent = f.name; b.setAttribute("data-id", f.id); b.setAttribute("aria-pressed", "false");
+    fsel.appendChild(b);
+  });
+  function showFeat(id) {
+    var f = FEATS.filter(function (x) { return x.id === id; })[0] || FEATS[0];
+    curFeat = f.id; store("modal-doc-feat", f.id);
+    fsel.querySelectorAll("button").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-id") === f.id)); });
+    var used = {}; f.stages.forEach(function (s) { used[s[0]] = (used[s[0]] || 0) + 1; });
+    var h = "<h3>" + esc(f.name) + "</h3><p>" + esc(f.blurb) + " Uses " + Object.keys(used).length + " of 5 pipelines.</p><div class=\"flow\">";
+    f.stages.forEach(function (s, i) {
+      h += '<div class="fstage"><span class="lane-badge" data-l="' + s[0] + '">' + s[0] + "</span> <span class=\"eyebrow\">" + (i + 1) + " of " + f.stages.length + "</span><b>" + esc(s[1]) + "</b><p>" + esc(s[2]) + "</p></div>";
+    });
+    h += '</div><div class="fstage future"><span class="eyebrow">In the Modal spec</span><p>' + esc(f.spec) + "</p></div>";
+    document.getElementById("fview").innerHTML = h;
+  }
+  fsel.addEventListener("click", function (ev) { var b = ev.target.closest("button"); if (b) showFeat(b.getAttribute("data-id")); });
+  showFeat(curFeat);
+
+  (function heat() {
+    var thead = document.querySelector("#heat thead"), tbody = document.querySelector("#heat tbody");
+    var hr = "<tr><th>Feature</th>"; LANE_KEYS.forEach(function (k) { hr += '<th><span class="lane-badge" data-l="' + k + '">' + k + "</span></th>"; });
+    thead.innerHTML = hr + "<th>Pipelines used</th></tr>";
+    var max = 0, rows = FEATS.map(function (f) {
+      var c = {}; LANE_KEYS.forEach(function (k) { c[k] = 0; }); f.stages.forEach(function (s) { c[s[0]]++; });
+      LANE_KEYS.forEach(function (k) { if (c[k] > max) max = c[k]; });
+      return { f: f, c: c };
+    });
+    var tot = {}; LANE_KEYS.forEach(function (k) { tot[k] = 0; });
+    rows.forEach(function (r) {
+      var tr = document.createElement("tr"), h = '<td class="k">' + esc(r.f.name) + "</td>", used = 0;
+      LANE_KEYS.forEach(function (k) {
+        var n = r.c[k]; tot[k] += n; if (n) used++;
+        var bg = n ? "background:color-mix(in srgb, var(--accent) " + Math.round(18 + 62 * n / max) + "%, transparent)" : "";
+        h += '<td class="n" style="' + bg + '">' + (n || "–") + "</td>";
+      });
+      tr.innerHTML = h + '<td class="n">' + used + " of 5</td>"; tbody.appendChild(tr);
+    });
+    var trt = document.createElement("tr"), ht = '<td class="k">Total stages</td>';
+    LANE_KEYS.forEach(function (k) { ht += '<td class="n"><b>' + tot[k] + "</b></td>"; });
+    trt.innerHTML = ht + "<td></td>"; tbody.appendChild(trt);
+    var multi = rows.filter(function (r) { return LANE_KEYS.filter(function (k) { return r.c[k]; }).length >= 3; }).map(function (r) { return r.f.name; });
+    var single = rows.filter(function (r) { return LANE_KEYS.filter(function (k) { return r.c[k]; }).length === 1; }).map(function (r) { return r.f.name; });
+    var sum = LANE_KEYS.reduce(function (a, k) { return a + tot[k]; }, 0);
+    document.getElementById("wiring-notes").innerHTML =
+      "<p><b>Vercel + Neon</b> appears in " + tot.VC + " of " + sum + " stages. Every feature touches it, because it serves the reads and executes the routes the other pipelines call.</p>" +
+      "<p><b>GitHub Actions</b> supplies " + tot.GH + " stages, almost all of them triggers and upkeep that keep the data and model chain fresh.</p>" +
+      "<p><b>Three or more pipelines:</b> " + esc(multi.join(", ")) + ".</p>" +
+      "<p><b>One pipeline only:</b> " + esc(single.join(", ")) + ".</p>" +
+      "<p><b>nwf4</b> has " + tot.N4 + " stages, the news feature almost entirely, plus the live prices that three other features read. The existing Modal app has " + tot.MD + ", and it is the failing refresh.</p>";
+  })();
+
+  /* ───────── charts ───────── */
+  var charts = [];
+  function countBy(k) { var o = {}; CAPS.forEach(function (r) { o[r[k]] = (o[r[k]] || 0) + 1; }); return o; }
+  function mk(id, fbId, cfgFn, fbText) {
+    var cv = document.getElementById(id);
+    if (typeof Chart === "undefined") { cv.parentNode.hidden = true; var fb = document.getElementById(fbId); fb.hidden = false; fb.textContent = fbText; return; }
+    charts.push({ cv: cv, cfgFn: cfgFn, inst: null });
+  }
+  var cadenceData = [["Trading-day chain", 10], ["Overnight daily or Mon–Sat", 3], ["Every 15 min or hourly", 2], ["Weekly", 2], ["Monthly", 2], ["Spawned or on-demand", 2]];
+  var apiData = [["Portal Intel", 12], ["Account and billing", 8], ["Council", 7], ["Admin", 7], ["Digest", 5], ["Followed", 4], ["Share and Earn", 3], ["Nu AI", 3], ["Hold / Fold", 2], ["Webhooks", 2]];
+  var cnt = countBy(3);
+  var portalLabels = ["modal", "elsewhere", "absent", "unbuilt"];
+  var costDays = ["Oct 8", "Oct 9", "Oct 10", "Oct 11 (partial)"];
+
+  function base() {
+    return { responsive: true, maintainAspectRatio: false, animation: false,
+      plugins: { legend: { labels: { color: css("--ink"), font: { family: "Source Sans 3" } } }, tooltip: { bodyFont: { family: "JetBrains Mono" } } } };
+  }
+  function axes(extra) {
+    var a = { ticks: { color: css("--muted"), font: { family: "JetBrains Mono", size: 11 } }, grid: { color: css("--line") } };
+    return Object.assign(a, extra || {});
+  }
+  mk("ch-cadence", "fb-cadence", function () {
+    var o = base(); o.indexAxis = "y"; o.plugins.legend = { display: false };
+    o.scales = { x: axes({ beginAtZero: true, ticks: { stepSize: 1, color: css("--muted") } }), y: axes({ grid: { display: false } }) };
+    return { type: "bar", data: { labels: cadenceData.map(function (d) { return d[0]; }), datasets: [{ data: cadenceData.map(function (d) { return d[1]; }), backgroundColor: css("--c1") }] }, options: o };
+  }, cadenceData.map(function (d) { return d[0] + ": " + d[1]; }).join(" · "));
+  mk("ch-api", "fb-api", function () {
+    var o = base(); o.indexAxis = "y"; o.plugins.legend = { display: false };
+    o.scales = { x: axes({ beginAtZero: true, ticks: { stepSize: 2, color: css("--muted") } }), y: axes({ grid: { display: false } }) };
+    return { type: "bar", data: { labels: apiData.map(function (d) { return d[0]; }), datasets: [{ data: apiData.map(function (d) { return d[1]; }), backgroundColor: css("--c3") }] }, options: o };
+  }, apiData.map(function (d) { return d[0] + ": " + d[1]; }).join(" · "));
+  mk("ch-cost", "fb-cost", function () {
+    var o = base();
+    o.scales = { x: axes({ stacked: true, grid: { display: false } }), y: axes({ stacked: true, beginAtZero: true, title: { display: true, text: "USD per day", color: css("--muted") }, ticks: { color: css("--muted"), callback: function (v) { return "$" + v.toFixed(2); } } }) };
+    o.plugins.tooltip.callbacks = { label: function (ctx) { return ctx.dataset.label + ": $" + ctx.parsed.y.toFixed(4); } };
+    return { type: "bar", data: { labels: costDays, datasets: [
+      { label: "CPU", data: [0.02727, 0.57023, 0.18296, 0.04179], backgroundColor: css("--c1") },
+      { label: "Memory", data: [0.00548, 0.12317, 0.03463, 0.00742], backgroundColor: css("--c2") },
+      { label: "Network egress", data: [0.00003, 0.00247, 0.00005, 0.00001], backgroundColor: css("--c3") },
+      { label: "One-off runs", data: [0.0033, 0, 0, 0], backgroundColor: css("--idle") }] }, options: o };
+  }, "Oct 8 $0.0361 · Oct 9 $0.6959 · Oct 10 $0.2176 · Oct 11 (partial) $0.0492");
+  mk("ch-portal", "fb-portal", function () {
+    var o = base(); o.plugins.legend.position = "bottom";
+    return { type: "doughnut", data: { labels: portalLabels.map(function (k) { return GROUPS[k].label + " (" + cnt[k] + ")"; }),
+      datasets: [{ data: portalLabels.map(function (k) { return cnt[k]; }), backgroundColor: [css("--c5"), css("--c1"), css("--c2"), css("--idle")], borderColor: css("--panel"), borderWidth: 2 }] }, options: o };
+  }, portalLabels.map(function (k) { return GROUPS[k].label + ": " + cnt[k]; }).join(" · "));
+  mk("ch-wiring", "fb-wiring", function () {
+    var o = base(); o.indexAxis = "y"; o.plugins.legend.position = "bottom";
+    o.scales = { x: axes({ stacked: true, beginAtZero: true, ticks: { stepSize: 1, color: css("--muted") } }), y: axes({ stacked: true, grid: { display: false } }) };
+    var colors = { GH: css("--c3"), GC: css("--c2"), VC: css("--c1"), MD: css("--c4"), N4: css("--c5") };
+    return { type: "bar", data: { labels: FEATS.map(function (f) { return f.name; }),
+      datasets: LANE_KEYS.map(function (k) { return { label: k + " " + LANES[k].name, backgroundColor: colors[k],
+        data: FEATS.map(function (f) { return f.stages.filter(function (s) { return s[0] === k; }).length; }) }; }) }, options: o };
+  }, FEATS.map(function (f) { return f.name + ": " + f.stages.length + " stages"; }).join(" · "));
+  mk("ch-sig", "fb-sig", function () {
+    var o = base(); o.indexAxis = "y"; o.plugins.legend = { display: false };
+    o.scales = { x: axes({ beginAtZero: true }), y: axes({ grid: { display: false } }) };
+    return { type: "bar", data: { labels: ["signals-app (18 detectors)", "Hold Em / Fold Em (README)"], datasets: [{ data: [166, 150], backgroundColor: [css("--c1"), css("--c2")] }] }, options: o };
+  }, "signals-app: up to 166 per ticker · Hold Em / Fold Em: 150+ per ticker");
+
+  function drawCharts() {
+    charts.forEach(function (c) {
+      if (c.inst) c.inst.destroy();
+      c.inst = new Chart(c.cv, c.cfgFn());
+    });
+  }
+  drawCharts();
+
+  /* redraw token-driven parts when the theme changes */
+  function redrawThemed() { drawCharts(); drawClock(); }
+  try { window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redrawThemed); } catch (e) { /* older browsers */ }
+  new MutationObserver(redrawThemed).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+})();
+</script>

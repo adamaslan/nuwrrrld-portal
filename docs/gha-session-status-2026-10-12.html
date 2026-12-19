@@ -1,0 +1,148 @@
+<title>GHA Parity Status</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one-column status report. Verdict strip, then two ledgers (done / left), then the Actions state table. */
+:root{
+  --bg:#f6f7f5; --surface:#ffffff; --fg:#1b2220; --muted:#5d6865; --line:#dde2df;
+  --accent:#1f6f5c; --ok:#1d7a46; --ok-bg:#e3f3ea; --warn:#9a6700; --warn-bg:#fbf0d4;
+  --bad:#b3261e; --bad-bg:#fbe4e1; --idle:#6b7673; --idle-bg:#e9edeb;
+  --font-body:"IBM Plex Sans",system-ui,sans-serif; --font-mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#121715; --surface:#1a211f; --fg:#e6ebe8; --muted:#9aa5a1; --line:#2b3532;
+  --accent:#5ec2a6; --ok:#6fd49a; --ok-bg:#16301f; --warn:#e5b94e; --warn-bg:#352b10;
+  --bad:#ff8f86; --bad-bg:#3a1b18; --idle:#9aa5a1; --idle-bg:#242d2a; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#121715; --surface:#1a211f; --fg:#e6ebe8; --muted:#9aa5a1; --line:#2b3532;
+  --accent:#5ec2a6; --ok:#6fd49a; --ok-bg:#16301f; --warn:#e5b94e; --warn-bg:#352b10;
+  --bad:#ff8f86; --bad-bg:#3a1b18; --idle:#9aa5a1; --idle-bg:#242d2a; color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15px;line-height:1.55;
+  padding-inline:16px;padding-block:28px}
+main{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:32px}
+h1{font-size:1.7rem;line-height:1.2;margin:0;font-weight:600;text-wrap:balance}
+h2{font-size:1.05rem;margin:0 0 12px;font-weight:600;text-wrap:balance}
+p{margin:0}
+.meta{font-family:var(--font-mono);font-size:.78rem;color:var(--muted);margin-top:6px}
+.lede{max-width:65ch;color:var(--muted);margin-top:10px}
+code{font-family:var(--font-mono);font-size:.84em;background:var(--idle-bg);padding:1px 5px;border-radius:3px}
+.verdict{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.v{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:12px 14px;min-width:0}
+.v b{display:block;font-family:var(--font-mono);font-size:1.5rem;font-weight:500;font-variant-numeric:tabular-nums}
+.v span{color:var(--muted);font-size:.84rem}
+.v.ok b{color:var(--ok)} .v.bad b{color:var(--bad)} .v.warn b{color:var(--warn)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:24px}
+.cols>section{min-width:0}
+ul.ledger{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+ul.ledger li{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:10px 12px;
+  display:grid;grid-template-columns:auto 1fr;gap:4px 10px;align-items:start}
+.tag{font-family:var(--font-mono);font-size:.7rem;letter-spacing:.04em;text-transform:uppercase;
+  padding:2px 7px;border-radius:3px;white-space:nowrap}
+.t-ok{background:var(--ok-bg);color:var(--ok)} .t-bad{background:var(--bad-bg);color:var(--bad)}
+.t-warn{background:var(--warn-bg);color:var(--warn)} .t-idle{background:var(--idle-bg);color:var(--idle)}
+.ledger .what{min-width:0}
+.ledger .what small{display:block;color:var(--muted);font-size:.84rem;margin-top:2px}
+.bar{display:flex;height:22px;border-radius:4px;overflow:hidden;border:1px solid var(--line)}
+.bar i{display:block;height:100%}
+.bar .s{background:var(--ok)} .bar .f{background:var(--bad)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:.84rem;color:var(--muted)}
+.legend em{font-style:normal;font-family:var(--font-mono);color:var(--fg)}
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:500;background:var(--bg)}
+tr:last-child td{border-bottom:0}
+td.n{font-family:var(--font-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{border-left:3px solid var(--warn);background:var(--warn-bg);padding:10px 14px;border-radius:0 6px 6px 0;max-width:80ch}
+.foot{color:var(--muted);font-size:.82rem;max-width:80ch}
+@media (max-width:480px){h1{font-size:1.4rem}}
+</style>
+
+<main>
+<header>
+  <h1>GHA parity: what shipped, what is left, and how Actions looks after Monday's runs</h1>
+  <p class="meta">Snapshot 2026-10-13 00:20 UTC (Mon 2026-10-12, 20:20 ET) · repo nuwrrrld-portal · read from <code>gh</code> at that moment</p>
+  <p class="lede">The parity work from the 2026-10-10 review is merged. Most scheduled jobs ran clean on Monday. Two things are not healthy: the grounding-pack compile and the afternoon pipeline.</p>
+</header>
+
+<section aria-label="Verdict">
+  <div class="verdict">
+    <div class="v ok"><b>12 / 13</b><span>scheduled runs on 2026-10-12 that succeeded</span></div>
+    <div class="v bad"><b>40 / 40</b><span>grounding extraction calls failed today, <code>pack_rows=0</code></span></div>
+    <div class="v warn"><b>0</b><span>afternoon-pipeline scheduled runs since 2026-10-10</span></div>
+    <div class="v"><b>9</b><span>open PRs, 2 of them waiting on a maintainer to approve CI</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>Scheduled runs on 2026-10-12</h2>
+  <div class="bar" role="img" aria-label="12 scheduled runs succeeded, 1 failed"><i class="s" style="flex:12"></i><i class="f" style="flex:1"></i></div>
+  <div class="legend"><span><em>12</em> success</span><span><em>1</em> failure (Compile grounding pack)</span></div>
+</section>
+
+<section>
+  <h2>State of Actions after today's runs</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Workflow</th><th>Today</th><th>Reading</th></tr></thead>
+    <tbody>
+      <tr><td>Council Paper Portfolios</td><td class="n"><span class="tag t-ok">4 of 4 ok</span></td><td>Ran at 21:37, 21:53, 23:05, 23:43 UTC. The holiday gate path executed.</td></tr>
+      <tr><td>Nightly AI precompute</td><td class="n"><span class="tag t-ok">ok</span></td><td>05:46 UTC. The 502 failures earlier in the month line up with quota days, not a broken table.</td></tr>
+      <tr><td>Nightly hydration, Engine nightly</td><td class="n"><span class="tag t-ok">ok</span></td><td>22:16 and 22:17 UTC, chained as designed.</td></tr>
+      <tr><td>Backup, Signal freshness, Sync corpus, Model usage report</td><td class="n"><span class="tag t-ok">ok</span></td><td>All four succeeded on schedule.</td></tr>
+      <tr><td>Refresh free model chain, Live smoke</td><td class="n"><span class="tag t-ok">ok</span></td><td>Smoke ran once on schedule at 16:57 UTC with the single-probe change merged.</td></tr>
+      <tr><td>Compile grounding pack</td><td class="n"><span class="tag t-bad">failed</span></td><td><code>extract_failures=40</code> of 40, <code>rules_extracted=0</code>, exit 1. Dependencies install now (#253), so the failure is the free model tier, not the build. Nine daily failure issues are open, #216 to #268.</td></tr>
+      <tr><td>Afternoon pipeline</td><td class="n"><span class="tag t-warn">no run</span></td><td>Last scheduled run was 2026-10-10 00:03 UTC. No run for Monday's 19:15 or 20:15 UTC crons as of the snapshot. Cause not found. Even when it fires, all four routes it calls are missing, so it would 404.</td></tr>
+      <tr><td>Dry-run dispatches from the branch</td><td class="n"><span class="tag t-ok">3 of 3 ok</span></td><td>Track, judge, select followed-tickers with <code>dry_run=true</code> all completed successfully.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<div class="cols">
+<section>
+  <h2>Accomplished</h2>
+  <ul class="ledger">
+    <li><span class="tag t-ok">merged</span><div class="what">Five PRs: #253 grounding deps, #254 usage report, #255 free-model chain, #256 GHA parity, #258 results report<small>#256 carried Modal CI, retries, the holiday gate, lint, and the fixes below.</small></div></li>
+    <li><span class="tag t-ok">fixed</span><div class="what">precompute-ai no longer retries a 502<small><code>RETRY_STATUSES</code> override; checked against a local server that always returns 502.</small></div></li>
+    <li><span class="tag t-ok">fixed</span><div class="what">modal-run needs <code>confirm_mutating=RUN</code> for five production-writing jobs<small>The production environment has no required reviewers. YAML parses; not dispatched.</small></div></li>
+    <li><span class="tag t-ok">fixed</span><div class="what">Live smoke spends about half the quota<small>Chain probed once, not twice: roughly 54 requests down to about 30 per run.</small></div></li>
+    <li><span class="tag t-ok">fixed</span><div class="what">CI Postgres 17 to match Neon; zizmor pinned to 1.30.1; fail-open holiday gate now writes to the job summary</div></li>
+    <li><span class="tag t-ok">noted</span><div class="what">Correction posted on #253; wiki now says all four afternoon routes are missing</div></li>
+  </ul>
+</section>
+
+<section>
+  <h2>What is left</h2>
+  <ul class="ledger">
+    <li><span class="tag t-bad">open</span><div class="what">Compile grounding pack fails every day<small>Free-tier extraction returns 0 of 40. Needs a quota or model decision, not a code fix. PR #265 dedupes the failure issues.</small></div></li>
+    <li><span class="tag t-bad">open</span><div class="what">Build the four afternoon-pipeline routes<small><code>signals-refresh</code>, <code>council-run</code>, <code>theses-score</code>, <code>council-validate-distribution</code>. Issue #252 stays open until they exist.</small></div></li>
+    <li><span class="tag t-warn">unknown</span><div class="what">Why the afternoon pipeline did not run Monday<small>Check again after the 2026-10-13 crons before treating it as a bug.</small></div></li>
+    <li><span class="tag t-warn">unknown</span><div class="what">Root cause of the earlier <code>db write failed</code><small>The table exists with 10 rows and recent writes. The failing response body was never traced.</small></div></li>
+    <li><span class="tag t-warn">partial</span><div class="what">Holiday gate still fails open, and five other trading workflows have no gate</div></li>
+    <li><span class="tag t-warn">partial</span><div class="what">Unpinned CI tooling<small>actionlint installs through a <code>curl</code> script, and 62 <code>uses:</code> lines are tag-pinned.</small></div></li>
+    <li><span class="tag t-warn">pending</span><div class="what">PRs #266 and #267 show <code>action_required</code><small>Bot-opened PRs need a maintainer to approve their CI runs. #267 changes the live model chain.</small></div></li>
+    <li><span class="tag t-idle">not done</span><div class="what">Light theme and filter chips of the #258 report, never opened in a browser</div></li>
+    <li><span class="tag t-idle">not done</span><div class="what">Residue: copied <code>.env.local</code> and extra worktrees<small>Left in place on purpose; deleting a credentials file needs your approval.</small></div></li>
+    <li><span class="tag t-idle">not done</span><div class="what">Wiki <code>index.md</code> overlap between open PRs, and log lines written before merge</div></li>
+  </ul>
+</section>
+</div>
+
+<section>
+  <h2>Open pull requests</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>#</th><th>Branch</th><th>Title</th><th>CI</th></tr></thead>
+    <tbody>
+      <tr><td class="n">270</td><td>fix/stripe-webhook-secret-health-check</td><td>Detect placeholder STRIPE_WEBHOOK_SECRET in /api/health</td><td><span class="tag t-idle">running</span></td></tr>
+      <tr><td class="n">269</td><td>fix/portal-slowness-20261012</td><td>Avoid slow optional data on dashboard and homepage</td><td><span class="tag t-idle">running</span></td></tr>
+      <tr><td class="n">267</td><td>chore/refresh-free-models</td><td>Weekly free-model chain refresh</td><td><span class="tag t-warn">needs approval</span></td></tr>
+      <tr><td class="n">266</td><td>chore/model-usage-report</td><td>Model usage report</td><td><span class="tag t-warn">needs approval</span></td></tr>
+      <tr><td class="n">265</td><td>fix/dedupe-workflow-failure-issues</td><td>Dedupe workflow failure issues</td><td><span class="tag t-ok">green</span></td></tr>
+      <tr><td class="n">264</td><td>fix/signal-timing-non-json</td><td>Skip malformed signal digest responses in e2e</td><td><span class="tag t-ok">green</span></td></tr>
+      <tr><td class="n">263</td><td>docs/agent-tiers-and-session-budget</td><td>Tiered model rules for Claude Code and Codex</td><td><span class="tag t-ok">green</span></td></tr>
+      <tr><td class="n">262</td><td>feat/paper-arena</td><td>Arena page comparing all eight paper accounts</td><td><span class="tag t-ok">green</span></td></tr>
+      <tr><td class="n">261</td><td>fix/paper-nav-and-status</td><td>Link the portfolios page and report real lastRunStatus</td><td><span class="tag t-ok">green</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<p class="foot">Run counts come from <code>gh run list</code> (latest 100 runs, filtered to 2026-10-12 UTC). The 12 of 13 count covers runs with <code>event=schedule</code> only; CI, dispatch and workflow_run events are excluded. The afternoon-pipeline gap is an absence in that list, so a delayed or dropped schedule cannot be told apart from here.</p>
+</main>
