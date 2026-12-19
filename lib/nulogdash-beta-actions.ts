@@ -12,9 +12,9 @@
 import { auth, clerkClient, currentUser } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { canPerformAdminAction } from "@/lib/nulogdash";
-import { BETA_EMAIL_KEY, betaEmailId, readBetaEmails, MAX_PENDING_BETA_EMAILS, MAX_METADATA_BYTES } from "@/lib/beta-email-registry";
+import { BETA_EMAIL_KEY, betaEmailId, readBetaEmails, MAX_PENDING_BETA_EMAILS, MAX_METADATA_BYTES, verifiedPrimaryEmail } from "@/lib/beta-email-registry";
 import { rateLimit } from "@/lib/rate-limit";
-import { buildBetaGrant, parseGrantInput, type GrantInput } from "@/lib/beta-grant-admin";
+import { buildBetaGrant, parseGrantInput, getDatedBetaExpiry, isFutureBetaExpiry, type GrantInput } from "@/lib/beta-grant-admin";
 
 const CHANGES_PER_WINDOW = 20;
 const CHANGE_WINDOW_MS = 5 * 60_000;
@@ -97,6 +97,46 @@ export async function grantBeta(raw: GrantInput): Promise<BetaActionResult> {
   console.info("[nulogdash] beta grant", { by: adminId, target: target.id, expiresAt: parsed.expiresAt });
   revalidatePath(PANEL_PATH);
   return { ok: true, message: "Granted. They may need to refresh or sign in again to see Pro." };
+}
+
+/** Extend a dated grant from its row without rewriting note, provenance or any other metadata. */
+export async function renewBeta(raw: {
+  userId: string;
+  expectedEmail: string;
+  expectedExpiry: string;
+  expiresAt: string;
+}): Promise<BetaActionResult> {
+  const { userId: adminId } = await requireAdmin();
+  const { userId: targetId, expectedEmail, expectedExpiry, expiresAt } = raw ?? {};
+  if (typeof targetId !== "string" || !CLERK_USER_ID_PATTERN.test(targetId) ||
+      typeof expectedEmail !== "string" || typeof expectedExpiry !== "string") {
+    return { ok: false, error: "Invalid tester row. Refresh the page and try again." };
+  }
+  if (!isFutureBetaExpiry(expiresAt)) {
+    return { ok: false, error: "Choose a real expiry date after today (UTC)." };
+  }
+  const limited = checkRate(adminId);
+  if (limited) return limited;
+
+  const clerk = await clerkClient();
+  const target = await clerk.users.getUser(targetId);
+  const currentExpiry = getDatedBetaExpiry(target.publicMetadata);
+  if (!currentExpiry || currentExpiry !== expectedExpiry || verifiedPrimaryEmail(target) !== expectedEmail) {
+    return { ok: false, error: "This tester or their grant has changed. Refresh before renewing." };
+  }
+  if (Date.parse(expiresAt) <= Date.parse(currentExpiry)) {
+    return { ok: false, error: "The new expiry must be later than the current expiry." };
+  }
+
+  // Clerk deep-merges metadata. If revoked between read and write, an expiry
+  // alone cannot grant Pro (the entitlement resolver also requires tier: 'pro').
+  const updated = await clerk.users.updateUserMetadata(targetId, { publicMetadata: { beta: { expiresAt } } });
+  revalidatePath(PANEL_PATH);
+  if (getDatedBetaExpiry(updated.publicMetadata) !== expiresAt || verifiedPrimaryEmail(updated) !== expectedEmail) {
+    return { ok: false, error: "The renewal could not be confirmed. Refresh before trying again." };
+  }
+  console.info("[nulogdash] beta renew", { by: adminId, target: targetId, previousExpiry: currentExpiry, expiresAt });
+  return { ok: true, message: `Renewed. Access now expires at the start of ${expiresAt} (UTC).` };
 }
 
 /** Remove a user's beta grant. Clerk deletes a metadata key set to null. */

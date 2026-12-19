@@ -4,3 +4,5 @@ pytest~=9.1
 pytest-asyncio~=1.4
 moto[dynamodb]~=5.2
 respx~=0.23
+
+-r requirements-seat.txt

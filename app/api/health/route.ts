@@ -10,6 +10,9 @@ const TIMEOUT_MS = 5_000;
 // Sessions behind today before the card data counts as stale. One session is
 // normal (today's bar lands after the close); two means the writer missed a run.
 const CARDS_STALE_TRADING_DAYS = 2;
+// Share of active tickers whose own newest card must be within a week of the
+// newest card. Without it, one fresh card hides a stale universe.
+const CARDS_MIN_FRESH_SHARE = 0.8;
 
 type DepStatus = "ok" | "degraded" | "down" | "not_configured";
 
@@ -63,11 +66,30 @@ async function checkNeon(): Promise<DepResult> {
 async function checkCardFreshness(): Promise<DepResult> {
   const start = Date.now();
   let latest: unknown;
+  let active = 0;
+  let fresh = 0;
   try {
-    const rows = await sql`SELECT MAX(bar_date) AS latest FROM ticker_cards`;
+    // Denominator is the active universe, not the tickers that already have a
+    // card: a registered ticker with no card must count as not fresh.
+    const rows = await sql`
+      WITH per_ticker AS (
+             SELECT u.ticker, MAX(c.bar_date) AS latest
+             FROM ticker_universe u LEFT JOIN ticker_cards c ON c.ticker = u.ticker
+             WHERE u.active GROUP BY u.ticker),
+           newest AS (SELECT MAX(latest) AS latest FROM per_ticker)
+      SELECT newest.latest,
+             COUNT(p.ticker) AS active,
+             COUNT(*) FILTER (WHERE p.latest >= newest.latest - INTERVAL '7 days') AS fresh
+      FROM newest LEFT JOIN per_ticker p ON TRUE
+      GROUP BY newest.latest`;
     latest = rows[0]?.latest;
+    active = Number(rows[0]?.active ?? 0);
+    fresh = Number(rows[0]?.fresh ?? 0);
   } catch {
     return { status: "degraded", latencyMs: null, error: "freshness query failed" };
+  }
+  if (active === 0) {
+    return { status: "degraded", latencyMs: Date.now() - start, error: "no active tickers" };
   }
   if (latest == null) {
     return { status: "degraded", latencyMs: Date.now() - start, error: "ticker_cards is empty" };
@@ -77,11 +99,17 @@ async function checkCardFreshness(): Promise<DepResult> {
     new Date(`${latestIso}T00:00:00Z`),
     new Date(`${newYorkDate(new Date())}T00:00:00Z`),
   );
-  const status: DepStatus = staleTradingDays >= CARDS_STALE_TRADING_DAYS ? "degraded" : "ok";
+  const freshShare = fresh / active;
+  const problem =
+    staleTradingDays >= CARDS_STALE_TRADING_DAYS
+      ? `latest bar ${latestIso} is ${staleTradingDays} trading days old`
+      : freshShare < CARDS_MIN_FRESH_SHARE
+        ? `only ${Math.round(freshShare * 100)}% of active tickers have a recent card`
+        : null;
   return {
-    status,
+    status: problem ? "degraded" : "ok",
     latencyMs: Date.now() - start,
-    ...(status === "degraded" ? { error: `latest bar ${latestIso} is ${staleTradingDays} trading days old` } : {}),
+    ...(problem ? { error: problem } : {}),
   };
 }
 
@@ -166,12 +194,17 @@ async function checkOpenRouter(): Promise<DepResult> {
   const start = Date.now();
   try {
     const res = await withTimeout((signal) =>
-      fetch("https://openrouter.ai/api/v1/models", {
+      // /models is public and returns 200 for any key; /key checks the key itself.
+      fetch("https://openrouter.ai/api/v1/key", {
         headers: { Authorization: `Bearer ${key}` },
         signal,
       }),
     );
-    return { status: res.ok ? "ok" : "degraded", latencyMs: Date.now() - start };
+    return {
+      status: res.ok ? "ok" : "degraded",
+      latencyMs: Date.now() - start,
+      ...(res.ok ? {} : { error: res.status === 401 ? "key rejected" : `HTTP ${res.status}` }),
+    };
   } catch (err) {
     return { status: unreachableStatus(err), latencyMs: null, error: "unreachable" };
   }

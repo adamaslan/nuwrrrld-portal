@@ -84,6 +84,9 @@ const ALPACA_API_SECRET = process.env.ALPACA_API_SECRET ?? env.ALPACA_API_SECRET
 // affect the *data* (chunk size, lookback window); this is transport-only and
 // has no mobile/cross-repo relevance (mobile has no hydration lane at all).
 const ALPACA_REQUEST_TIMEOUT_MS = 15_000;
+// A timed-out page used to cost its whole 150-symbol chunk. Only timeouts retry;
+// HTTP errors (auth, rate limit, invalid symbol) still throw at once.
+const ALPACA_MAX_ATTEMPTS = 3;
 
 // Counts every Alpaca request this run makes. Usage is measured here rather
 // than reserved against a shared per-minute budget, so the run never waits.
@@ -221,17 +224,27 @@ async function fetchBarsOnce(symbols, cached = {}) {
     // this fetch indefinitely — the chunk never reaches the existing
     // per-symbol failure path below, it just wedges the whole run. CodeRabbit
     // review, PR #101.
-    alpacaRequests++;
-    const res = await fetch(url, {
-      headers: {
-        "APCA-API-KEY-ID": ALPACA_API_KEY,
-        "APCA-API-SECRET-KEY": ALPACA_API_SECRET,
-      },
-      signal: AbortSignal.timeout(ALPACA_REQUEST_TIMEOUT_MS),
-    });
-
-    if (!res.ok) throw new Error(`Alpaca returned ${res.status}: ${await res.text()}`);
-    const data = await res.json();
+    let data;
+    for (let attempt = 1; ; attempt++) {
+      alpacaRequests++;
+      try {
+        const res = await fetch(url, {
+          headers: {
+            "APCA-API-KEY-ID": ALPACA_API_KEY,
+            "APCA-API-SECRET-KEY": ALPACA_API_SECRET,
+          },
+          signal: AbortSignal.timeout(ALPACA_REQUEST_TIMEOUT_MS),
+        });
+        // A stalled error body must not turn a known HTTP failure into a retry.
+        if (!res.ok) throw new Error(`Alpaca returned ${res.status}: ${await res.text().catch(() => "")}`);
+        data = await res.json();
+        break;
+      } catch (e) {
+        if (e.name !== "TimeoutError" || attempt >= ALPACA_MAX_ATTEMPTS) throw e;
+        console.warn(`  Alpaca timeout, retry ${attempt}/${ALPACA_MAX_ATTEMPTS - 1}`);
+        await new Promise(resolve => setTimeout(resolve, 2_000 * attempt));
+      }
+    }
     pages++;
 
     for (const [sym, bars] of Object.entries(data.bars || {})) {
@@ -591,7 +604,7 @@ async function main() {
               skipped += result.skipped ?? 0;
               written += result.written ?? 0;
               postFailures += result.failed ?? 0;
-              console.log(`  → posted: written=${result.written} failed=${result.failed}`);
+              console.log(`  → posted: written=${result.written} skipped=${result.skipped ?? 0} failed=${result.failed}`);
             }
           }
         } catch (e) {
@@ -637,7 +650,7 @@ async function main() {
   }
   console.log(`[usage] alpaca_requests=${alpacaRequests}`);
   console.log(
-    `\n[done] status=${runStatus} written=${written} calc-errors=${calcErrors} ` +
+    `\n[done] status=${runStatus} written=${written} skipped=${skipped} calc-errors=${calcErrors} ` +
       `post-failures=${postFailures} unservable=${unservable} total=${total}`
   );
 }

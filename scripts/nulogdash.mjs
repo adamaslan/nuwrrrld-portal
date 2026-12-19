@@ -281,6 +281,11 @@ async function runFeature(feature, deps, sessionAuth) {
     return { ...base, status: "blocked", reason: deps.devServer.reason };
   }
 
+  // Undocumented routes are inventoried so the gap stays visible, but they have
+  // no known request shape (some keep a __DYNAMIC__ placeholder). Never send them.
+  if (feature.status === "not_run") {
+    return { ...base, status: "not_run", reason: feature.reason ?? "not in inventory" };
+  }
   if (feature.auth && !deps.session.ok) {
     return { ...base, status: "blocked", reason: deps.session.reason };
   }

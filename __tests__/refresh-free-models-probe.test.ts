@@ -92,6 +92,12 @@ describe("refresh-free-models probe — production-contract health", () => {
     expect(r.detail.emptyLines).toBe(2);
   });
 
+  it("rejects a whitespace-only content stream as empty — whitespace is not an answer", async () => {
+    stubFetch(sseResponse([contentDelta("   "), contentDelta("\n"), DONE]));
+    const r = await probe(KEY, MODEL, { timeoutMs: 1000 });
+    expect(r).toMatchObject({ model: MODEL, ok: false, status: "empty" });
+  });
+
   it("reassembles a JSON data line split across chunks", async () => {
     const full = contentDelta("OK");
     const mid = Math.floor(full.length / 2);

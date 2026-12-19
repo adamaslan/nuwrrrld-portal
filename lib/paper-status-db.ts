@@ -102,7 +102,12 @@ export function buildPaperAccountStatuses(rows: PaperAccountRows): PaperAccountS
       cash: meta ? Number(meta.cash) : 0,
       startingCash: meta ? Number(meta.starting_cash) : 0,
       nav: nav ? toNullableNumber(nav.nav) : null,
-      totalReturn: nav ? toNullableNumber(nav.total_return) : null,
+      // A control with no positions has never been invested: its stored 0 is
+      // "no comparison yet", not a real benchmark return (see
+      // docs/paper-control-inception.md). Trading accounts keep their genuine 0.
+      totalReturn: nav && !((account === "equal" || account === "spy") && (positionCounts.get(account) ?? 0) === 0)
+        ? toNullableNumber(nav.total_return)
+        : null,
       navDate: nav ? toIsoDate(nav.trade_date) : null,
       openPositions: positionCounts.get(account) ?? 0,
       slots,

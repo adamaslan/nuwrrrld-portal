@@ -1,0 +1,568 @@
+<title>Pipeline Four Status</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a verification ledger — header receipt, a 4-column system map
+   (Sources → Modal compute → Storage → Product), a coverage chart, then
+   one evidence table per category, closing with two "touched this session"
+   incident cards and a sources footer. Dark-first: this is an ops console. */
+:root {
+  --bg: #11151c;
+  --surface: #171d26;
+  --surface-2: #1d2430;
+  --fg: #e8ebee;
+  --muted: #8b96a3;
+  --line: #262e3a;
+  --accent: #5fb8c9;
+  --verified: #5fae77;
+  --verified-bg: #16261d;
+  --provisioned: #6f9bd1;
+  --provisioned-bg: #16202e;
+  --designed: #c9a24a;
+  --designed-bg: #26220f;
+  --deferred: #a483c9;
+  --deferred-bg: #201a2a;
+  --blocked: #d17a6f;
+  --blocked-bg: #2a1915;
+  --neutral: #6b7684;
+  --display: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  --body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f3f2ee; --surface: #ffffff; --surface-2: #ececE6; --fg: #1a1d22; --muted: #5c6670; --line: #dcdad2;
+    --accent: #1f7c91; --verified: #227a46; --verified-bg: #e3f1e7; --provisioned: #2c5f9e; --provisioned-bg: #e4ecf6;
+    --designed: #92711b; --designed-bg: #f6eed7; --deferred: #6c4a96; --deferred-bg: #ece4f4;
+    --blocked: #a1402f; --blocked-bg: #f7e4df; --neutral: #8b8b8b; color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f3f2ee; --surface: #ffffff; --surface-2: #ececE6; --fg: #1a1d22; --muted: #5c6670; --line: #dcdad2;
+  --accent: #1f7c91; --verified: #227a46; --verified-bg: #e3f1e7; --provisioned: #2c5f9e; --provisioned-bg: #e4ecf6;
+  --designed: #92711b; --designed-bg: #f6eed7; --deferred: #6c4a96; --deferred-bg: #ece4f4;
+  --blocked: #a1402f; --blocked-bg: #f7e4df; --neutral: #8b8b8b; color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); font-size: 15px; line-height: 1.55; }
+main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 64px; display: flex; flex-direction: column; gap: 40px; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; font-weight: 600; }
+h1 { font-size: clamp(24px, 4.4vw, 34px); line-height: 1.15; }
+h2 { font-size: 17px; letter-spacing: 0.02em; text-transform: uppercase; color: var(--muted); }
+h3 { font-size: 15px; }
+p { margin: 0; max-width: 68ch; }
+code { font-family: var(--mono); font-size: 0.92em; background: var(--surface-2); padding: 1px 5px; border-radius: 3px; }
+a { color: var(--accent); }
+
+.meta { font-family: var(--mono); font-size: 11.5px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
+header { display: flex; flex-direction: column; gap: 14px; border-bottom: 1px solid var(--line); padding-bottom: 28px; }
+.lede { font-size: 16px; color: var(--fg); max-width: 72ch; }
+.lede b { color: var(--fg); font-weight: 600; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.tile .n { font-family: var(--display); font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .l { font-size: 12px; color: var(--muted); }
+.tile.verified .n { color: var(--verified); }
+.tile.provisioned .n { color: var(--provisioned); }
+.tile.designed .n { color: var(--designed); }
+.tile.special .n { color: var(--blocked); }
+
+section { display: flex; flex-direction: column; gap: 16px; }
+.section-head { display: flex; flex-direction: column; gap: 4px; }
+.section-head p { color: var(--muted); font-size: 13.5px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12.5px; font-family: var(--mono); color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: none; }
+
+.diagram-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 8px; }
+svg#map { display: block; min-width: 860px; }
+.node rect { fill: var(--surface-2); stroke-width: 1.6; cursor: pointer; }
+.node text { fill: var(--fg); font-family: var(--display); pointer-events: none; }
+.node .sub { fill: var(--muted); font-family: var(--mono); font-size: 10px; }
+.node.dim { opacity: 0.32; }
+.node:focus rect, .node:hover rect { stroke-width: 2.4; }
+.edge { fill: none; stroke-width: 1.4; }
+.edge.dim { opacity: 0.18; }
+.col-label { fill: var(--muted); font-family: var(--mono); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+
+.detail { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; display: none; flex-direction: column; gap: 8px; }
+.detail.open { display: flex; }
+.detail .pill { align-self: flex-start; }
+.detail .body { font-size: 13.5px; color: var(--fg); }
+.detail .hint { font-size: 12px; color: var(--muted); }
+
+.pill { font-family: var(--mono); font-size: 11px; letter-spacing: 0.04em; padding: 3px 9px; border-radius: 99px; white-space: nowrap; display: inline-block; font-weight: 500; }
+.pill.verified { background: var(--verified-bg); color: var(--verified); }
+.pill.provisioned { background: var(--provisioned-bg); color: var(--provisioned); }
+.pill.designed { background: var(--designed-bg); color: var(--designed); }
+.pill.deferred { background: var(--deferred-bg); color: var(--deferred); }
+.pill.blocked { background: var(--blocked-bg); color: var(--blocked); }
+.pill.neutral { background: var(--surface-2); color: var(--muted); }
+
+.chart-card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px 10px; }
+.chart-box { position: relative; height: 230px; }
+.chart-fallback { display: none; font-family: var(--mono); font-size: 12.5px; color: var(--muted); white-space: pre; }
+
+.ledger { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.ledger-row { display: grid; grid-template-columns: 1.6fr 0.9fr 2.6fr; gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--line); align-items: start; }
+.ledger-row:last-child { border-bottom: none; }
+.ledger-row .name { font-family: var(--mono); font-size: 13px; color: var(--fg); min-width: 0; word-break: break-word; }
+.ledger-row .name .cat { display: block; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; margin-top: 2px; }
+.ledger-row .ev { font-size: 12.5px; color: var(--muted); min-width: 0; }
+.ledger-head { display: grid; grid-template-columns: 1.6fr 0.9fr 2.6fr; gap: 14px; padding: 9px 16px; background: var(--surface-2); font-family: var(--mono); font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+@media (max-width: 640px) {
+  .ledger-row, .ledger-head { grid-template-columns: 1fr; gap: 6px; }
+  .ledger-head span:not(:first-child) { display: none; }
+}
+
+.incident-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.incident { background: var(--surface); border: 1px solid var(--line); border-top: 3px solid var(--neutral); border-radius: 8px; padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
+.incident.deferred { border-top-color: var(--deferred); }
+.incident.blocked { border-top-color: var(--blocked); }
+.incident .evidence { font-family: var(--mono); font-size: 11.5px; background: var(--surface-2); border-radius: 6px; padding: 8px 10px; color: var(--muted); overflow-x: auto; }
+.incident ul { margin: 0; padding-left: 1.1em; font-size: 13px; display: grid; gap: 4px; }
+
+footer { border-top: 1px solid var(--line); padding-top: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--muted); }
+footer a { color: var(--muted); text-decoration: underline; }
+</style>
+
+<main>
+  <header>
+    <span class="meta">nuwrrrld-portal · docs/fin-api-and-4th-aws-modal-pipeline.md · verified live 2026-10-07</span>
+    <h1>Pipeline Four: what's actually running</h1>
+    <p class="lede">The 4th pipeline (Alpaca news → scoring → confluence, on Modal + DynamoDB + Neon) is a 39-feature plan. Thirteen of them are built and were re-verified from inside a live Modal container today. Two exist but are empty. Twenty-two are still just this design. Two more were deliberately touched and left exactly where they were — one by owner choice, one because it hit a bug somewhere else entirely.</p>
+    <div class="tiles">
+      <div class="tile verified"><span class="n">13</span><span class="l">verified live</span></div>
+      <div class="tile provisioned"><span class="n">2</span><span class="l">provisioned, unused</span></div>
+      <div class="tile designed"><span class="n">22</span><span class="l">designed, not built</span></div>
+      <div class="tile special"><span class="n">2</span><span class="l">deferred / blocked</span></div>
+    </div>
+  </header>
+
+  <section>
+    <div class="section-head">
+      <h2>System map</h2>
+      <p>Click a node for what was actually checked. Solid edges carry a live connection proven today; dashed edges are designed data flow that doesn't exist in code yet.</p>
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:var(--verified)"></i>verified live</span>
+      <span><i class="dot" style="background:var(--provisioned)"></i>provisioned, unused</span>
+      <span><i class="dot" style="background:var(--designed)"></i>designed only</span>
+      <span><i class="dot" style="background:var(--neutral)"></i>pre-existing, unaffected</span>
+    </div>
+    <div class="diagram-wrap">
+      <svg id="map" viewBox="0 0 1040 640" xmlns="http://www.w3.org/2000/svg" aria-label="Pipeline four system map"></svg>
+    </div>
+    <div class="detail" id="detail">
+      <span class="pill neutral" id="detailPill">—</span>
+      <h3 id="detailTitle"></h3>
+      <p class="body" id="detailBody"></p>
+      <p class="hint" id="detailHint"></p>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Coverage by category</h2>
+      <p>Share of each category's features in each state, out of its own total — not a ranking, a map of where the work actually is.</p>
+    </div>
+    <div class="chart-card">
+      <div class="chart-box"><canvas id="coverageChart" aria-label="Coverage by category" role="img"></canvas></div>
+      <pre class="chart-fallback" id="chartFallback"></pre>
+    </div>
+  </section>
+
+  <section id="ledgers"></section>
+
+  <section>
+    <div class="section-head">
+      <h2>Touched this session, left alone or blocked</h2>
+      <p>Two pre-existing Modal apps outside the 4th pipeline were deliberately exercised today. Neither became a standing scheduled job.</p>
+    </div>
+    <div class="incident-grid">
+      <article class="incident deferred">
+        <span class="pill deferred">Deferred by owner</span>
+        <h3>universe-hydration</h3>
+        <p class="body">Has a baked-in daily cron (<code>modal.Cron("5 0 * * *")</code>) and would become a <b>second writer</b> to <code>ticker_cards</code>, alongside the GitHub Actions job documented as its only writer. No secret was created for it and it was not run.</p>
+        <div class="evidence">modal app list → not present (never deployed)
+no nuwrrrld-hydration secret created</div>
+      </article>
+      <article class="incident blocked">
+        <span class="pill blocked">Ran — blocked upstream</span>
+        <h3>precompute-ai</h3>
+        <p class="body">Run once by hand. Hit the identical failure as today's 05:47 UTC scheduled GitHub Actions run: every model in the free chain returned 404 from OpenRouter, on both. <code>quotaExhausted: false</code> on both — no quota was spent either time, so this was never a scheduling conflict. The root cause is the portal's model chain, not anything touched here.</p>
+        <div class="evidence">GHA 05:47 UTC: HTTP 502 generated=0/10 — "OpenRouter 404: all models in chain failed"
+modal run (this session): HTTP 502 generated=0/10 — identical</div>
+        <ul>
+          <li>Found &amp; fixed in passing, uncommitted: <code>retries=modal.Retries(initial_delay=120.0)</code> now rejected by modal==1.5.2 (cap is 60s) — changed to 60.0 so the file could even run.</li>
+          <li>Not fixed: the broken model chain itself.</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <footer>
+    <span>Sources: <code>docs/fin-api-and-4th-aws-modal-pipeline.md</code> §§9, 10.1a; this session's direct AWS CLI, Modal CLI and Neon queries (2026-10-07).</span>
+    <span>Not verified here: the §10.2 history backfill design, Neon storage headroom for a year of news, and whether <code>NWF1a</code>'s admin-level AWS access should itself be scoped down (flagged, not changed).</span>
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  // ---- Status vocabulary -----------------------------------------------
+  var STATUS = {
+    verified:    { label: "Verified live",       color: "--verified" },
+    provisioned: { label: "Provisioned, unused",  color: "--provisioned" },
+    designed:    { label: "Designed only",        color: "--designed" },
+    deferred:    { label: "Deferred by owner",    color: "--deferred" },
+    blocked:     { label: "Ran, blocked upstream", color: "--blocked" },
+    neutral:     { label: "Pre-existing",         color: "--neutral" }
+  };
+  function cssVar(name) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  }
+
+  // ---- Category ledgers (the actual per-feature status) -----------------
+  var CATEGORIES = [
+    {
+      id: "aws", title: "AWS infrastructure", sub: "IAM, DynamoDB, cost guard — built and re-checked live today",
+      rows: [
+        ["IAM user nwf-modal-dynamo", "verified", "arn:aws:iam::906359580571:user/nwf-modal-dynamo, one active access key"],
+        ["IAM policy nwf-dynamo-dataplane", "verified", "Get/Put/Update/BatchGet/BatchWrite/Query on exactly 6 table ARNs. No ListTables, Scan, Delete, or schema actions — confirmed denied in a live test."],
+        ["DynamoDB nwf_rate_budget", "verified", "4/4 RCU·WCU, TTL on expires_at, ACTIVE"],
+        ["DynamoDB nwf_seen", "verified", "3/3 RCU·WCU, TTL on expires_at, ACTIVE"],
+        ["DynamoDB nwf_news_cursor", "verified", "1/1 RCU·WCU, no TTL (by design), ACTIVE"],
+        ["DynamoDB nwf_llm_cache", "verified", "3/3 RCU·WCU, TTL on expires_at, ACTIVE"],
+        ["DynamoDB nwf_live_prices", "verified", "5/5 RCU·WCU, no TTL (by design), ACTIVE"],
+        ["DynamoDB nwf_job_locks", "verified", "2/2 RCU·WCU, TTL on expires_at, ACTIVE — 18/18 total of the 25/25 free tier"],
+        ["Cost budget: My Zero-Spend Budget", "verified", "$1/mo, 3 email subscribers, $0 actual spend — pre-existing, not created this session"]
+      ]
+    },
+    {
+      id: "modal", title: "Modal infrastructure", sub: "Secrets, volumes and the nwf4 app skeleton",
+      rows: [
+        ["Secret nuwrrrld-market", "verified", "ALPACA_API_KEY/SECRET, MARKET_DATA_PROVIDER=alpaca, feed settings — proven by smoke() reaching Alpaca's /v2/clock"],
+        ["Secret nuwrrrld-db", "verified", "DATABASE_URL only, purpose-scoped — proven by smoke() running SELECT 1 on Neon"],
+        ["Secret nuwrrrld-aws", "verified", "Scoped IAM credentials — proven by smoke() reaching all 6 DynamoDB tables"],
+        ["Volume nwf4-raw", "provisioned", "Created for the immutable news archive. Empty — no job writes to it yet."],
+        ["Volume nwf4-models", "provisioned", "Created for cached FinBERT weights. Empty — no job writes to it yet."],
+        ["App nwf4 (deploy/aws-modal-news/modal_app.py)", "verified", "Only the smoke() reachability check exists and was run (ephemeral modal run, not modal deploy). No scheduled job yet."]
+      ]
+    },
+    {
+      id: "jobs", title: "Modal jobs — the actual pipeline", short: "Modal jobs", sub: "Every job in the design doc §5.1. None are written.",
+      rows: [
+        ["news_ingest", "designed", "Poll Alpaca news every 2 min in market hours; dedupe via nwf_seen"],
+        ["news_score_articles", "designed", "Lexicon + FinBERT on every article, LLM on a budgeted subset"],
+        ["news_corroborate", "designed", "Finnhub company-news cross-check for high-attention tickers"],
+        ["news_aggregate", "designed", "Point-in-time per-ticker news_score at the 16:00 ET cutoff"],
+        ["news_label_outcomes", "designed", "Join scores to 1/5/20-session forward abnormal returns"],
+        ["news_accuracy_eval", "designed", "Weekly IC/hit-rate/Brier/ΔIC metrics and the confluence weight decision"],
+        ["alpaca_live_poller", "designed", "Per-minute live price snapshots → DynamoDB → portal live_prices"]
+      ]
+    },
+    {
+      id: "neon", title: "Neon schema", sub: "§9 of the design doc. Confirmed today: none of these exist yet.",
+      rows: [
+        ["news_articles", "designed", "to_regclass('news_articles') → null, checked live today"],
+        ["news_article_symbols", "designed", "per-(article, ticker) relevance, story clustering, novelty"],
+        ["news_article_scores", "designed", "per-(article, scorer) polarity + confidence"],
+        ["news_ticker_scores", "designed", "the daily per-ticker news_score, absent/neutral/directional"],
+        ["news_score_outcomes", "designed", "labeled forward returns per horizon"],
+        ["news_accuracy", "designed", "rolling metrics, sliced by scorer/event/source"],
+        ["confluence_news_weights", "designed", "append-only weight history; shadow/active/demoted/override"],
+        ["ticker_cards columns (ALTER)", "designed", "confluence_technical, news_score, news_vote, news_weight_version — a migration on a live table, needs the /fixy confirmation gate"]
+      ]
+    },
+    {
+      id: "scoring", title: "News scoring & confluence", short: "News scoring", sub: "§§6–8 of the design doc. All specification, no code.",
+      rows: [
+        ["Lexicon scorer (Loughran-McDonald)", "designed", "runs on every article, zero cost"],
+        ["FinBERT scorer", "designed", "finance-tuned sentiment, CPU, cached weights"],
+        ["LLM scorer (OpenRouter)", "designed", "capped at 8 calls/day — disagreement + high-attention tickers only"],
+        ["Ensemble + per-ticker aggregation", "designed", "weighted polarity, event half-lives, novelty and attention decay"],
+        ["Accuracy metrics", "designed", "hit rate, rank IC with t-stat, decile spread, Brier, ΔIC"],
+        ["Confluence weight governance", "designed", "shadow → active → demoted state machine; weight hardcoded at 0 today"],
+        ["History backfill (§10.2, stages B0–B7)", "designed", "~2 years of point-in-time Alpaca news, chronological holdout, 10 reconciliation checks before sealing"]
+      ]
+    }
+  ];
+
+  function pillHtml(status) {
+    var s = STATUS[status] || STATUS.neutral;
+    return '<span class="pill ' + status + '">' + s.label + '</span>';
+  }
+
+  var ledgersEl = document.getElementById("ledgers");
+  CATEGORIES.forEach(function (cat) {
+    var section = document.createElement("div");
+    section.style.display = "flex";
+    section.style.flexDirection = "column";
+    section.style.gap = "10px";
+    section.style.marginBottom = "28px";
+
+    var head = document.createElement("div");
+    head.className = "section-head";
+    head.innerHTML = "<h2>" + cat.title + "</h2><p>" + cat.sub + "</p>";
+    section.appendChild(head);
+
+    var ledger = document.createElement("div");
+    ledger.className = "ledger";
+    var colHead = document.createElement("div");
+    colHead.className = "ledger-head";
+    colHead.innerHTML = "<span>Feature</span><span>Status</span><span>Evidence</span>";
+    ledger.appendChild(colHead);
+
+    cat.rows.forEach(function (row) {
+      var r = document.createElement("div");
+      r.className = "ledger-row";
+      r.innerHTML =
+        '<div class="name">' + row[0] + '<span class="cat">' + cat.id + '</span></div>' +
+        '<div>' + pillHtml(row[1]) + '</div>' +
+        '<div class="ev">' + row[2] + '</div>';
+      ledger.appendChild(r);
+    });
+    section.appendChild(ledger);
+    ledgersEl.appendChild(section);
+  });
+
+  // ---- System map (hand-rolled SVG, data-driven) -------------------------
+  var COLS = [100, 360, 650, 930]; // x-centers, >=100px gaps between node edges, >=25px left margin
+  var NODE_W = { 0: 150, 1: 150, 2: 160, 3: 150 };
+  var NODE_H = 68;
+
+  var NODES = [
+    { id: "alpaca", col: 0, y: 70,  title: "Alpaca", sub: "data + news", status: "verified" },
+    { id: "finnhub", col: 0, y: 190, title: "Finnhub", sub: "free fallback", status: "designed" },
+    { id: "openrouter", col: 0, y: 310, title: "OpenRouter", sub: "LLM scorer, capped", status: "designed" },
+    { id: "hface", col: 0, y: 430, title: "Hugging Face", sub: "FinBERT weights", status: "designed" },
+
+    { id: "smoke", col: 1, y: 130, title: "smoke check", sub: "Alpaca+Dynamo+Neon", status: "verified" },
+    { id: "jobs", col: 1, y: 370, title: "7 news jobs", sub: "ingest→eval, unbuilt", status: "designed" },
+
+    { id: "dynamo", col: 2, y: 70,  title: "DynamoDB", sub: "6 tables, 18/18 cap", status: "verified" },
+    { id: "volumes", col: 2, y: 250, title: "2 Volumes", sub: "raw + models, empty", status: "provisioned" },
+    { id: "neon", col: 2, y: 430, title: "Neon news_* schema", sub: "8 objects, 0 created", status: "designed" },
+
+    { id: "weight", col: 3, y: 180, title: "Confluence weight", sub: "hardcoded at 0", status: "designed" },
+    { id: "cards", col: 3, y: 400, title: "ticker_cards", sub: "existing, unaffected", status: "neutral" }
+  ];
+
+  var EDGES = [
+    ["alpaca", "smoke", "verified"],
+    ["alpaca", "jobs", "designed"],
+    ["finnhub", "jobs", "designed"],
+    ["openrouter", "jobs", "designed"],
+    ["hface", "jobs", "designed"],
+    ["smoke", "dynamo", "verified"],
+    ["smoke", "neon", "verified"],
+    ["jobs", "dynamo", "designed"],
+    ["jobs", "volumes", "designed"],
+    ["jobs", "neon", "designed"],
+    ["neon", "weight", "designed"],
+    ["weight", "cards", "designed"]
+  ];
+
+  var COL_LABELS = ["sources", "modal (nwf4)", "storage", "product"];
+
+  var nodeById = {};
+  NODES.forEach(function (n) {
+    n.x = COLS[n.col];
+    n.w = NODE_W[n.col];
+    n.h = NODE_H;
+    nodeById[n.id] = n;
+  });
+
+  var svg = document.getElementById("map");
+  var NS = "http://www.w3.org/2000/svg";
+  function el(tag, attrs) {
+    var e = document.createElementNS(NS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    return e;
+  }
+
+  // column labels
+  COLS.forEach(function (x, i) {
+    var t = el("text", { class: "col-label", x: x - NODE_W[i] / 2, y: 20 });
+    t.textContent = COL_LABELS[i];
+    svg.appendChild(t);
+  });
+
+  var edgeGroup = el("g", {});
+  svg.appendChild(edgeGroup);
+
+  function statusColor(status) {
+    return cssVar("--" + status) || cssVar("--neutral");
+  }
+
+  function edgePath(a, b) {
+    var x1 = a.x + a.w / 2, y1 = a.y;
+    var x2 = b.x - b.w / 2, y2 = b.y;
+    if (a.col === b.col) {
+      // same-column: curve out to the right and back
+      var mx = x1 + 46;
+      return "M " + x1 + " " + y1 + " C " + mx + " " + y1 + ", " + mx + " " + y2 + ", " + x1 + " " + y2;
+    }
+    var mx1 = x1 + (x2 - x1) * 0.45;
+    var mx2 = x1 + (x2 - x1) * 0.55;
+    return "M " + x1 + " " + y1 + " C " + mx1 + " " + y1 + ", " + mx2 + " " + y2 + ", " + x2 + " " + y2;
+  }
+
+  EDGES.forEach(function (e) {
+    var a = nodeById[e[0]], b = nodeById[e[1]];
+    var path = el("path", {
+      class: "edge e-" + e[0] + " e-" + e[1],
+      d: edgePath(a, b),
+      stroke: statusColor(e[2]),
+      "stroke-dasharray": e[2] === "verified" ? "" : "5 4",
+      "data-from": e[0], "data-to": e[1]
+    });
+    edgeGroup.appendChild(path);
+  });
+
+  var nodeGroup = el("g", {});
+  svg.appendChild(nodeGroup);
+
+  NODES.forEach(function (n) {
+    var g = el("g", {
+      class: "node n-" + n.id, tabindex: "0", role: "button",
+      "aria-label": n.title + ", " + (STATUS[n.status] || STATUS.neutral).label
+    });
+    var rect = el("rect", {
+      x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx: 9,
+      stroke: statusColor(n.status)
+    });
+    var title = el("text", { x: n.x, y: n.y - 4, "text-anchor": "middle", "font-size": "13" });
+    title.textContent = n.title;
+    var sub = el("text", { class: "sub", x: n.x, y: n.y + 16, "text-anchor": "middle" });
+    sub.textContent = n.sub;
+    g.appendChild(rect); g.appendChild(title); g.appendChild(sub);
+    nodeGroup.appendChild(g);
+
+    function activate() { selectNode(n.id); }
+    g.addEventListener("click", activate);
+    g.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); activate(); }
+    });
+    g.addEventListener("mouseenter", function () { hoverNode(n.id); });
+    g.addEventListener("mouseleave", function () { hoverNode(null); });
+  });
+
+  function hoverNode(id) {
+    var allNodes = svg.querySelectorAll(".node");
+    var allEdges = svg.querySelectorAll(".edge");
+    if (!id) {
+      allNodes.forEach(function (x) { x.classList.remove("dim"); });
+      allEdges.forEach(function (x) { x.classList.remove("dim"); });
+      return;
+    }
+    var related = new Set([id]);
+    EDGES.forEach(function (e) { if (e[0] === id) related.add(e[1]); if (e[1] === id) related.add(e[0]); });
+    allNodes.forEach(function (x) {
+      var nid = x.className.baseVal.replace("node n-", "").trim();
+      x.classList.toggle("dim", !related.has(nid));
+    });
+    allEdges.forEach(function (x) {
+      var f = x.getAttribute("data-from"), t = x.getAttribute("data-to");
+      x.classList.toggle("dim", f !== id && t !== id);
+    });
+  }
+
+  var DETAILS = {
+    alpaca: "Primary market-data and news source for every pipeline. smoke() called GET /v2/clock on the paper host today and got HTTP 200.",
+    finnhub: "Free company-news endpoint only, for corroborating high-attention tickers. No code calls it yet from nwf4.",
+    openrouter: "The LLM scorer, capped at 8 calls/day so it never competes with the portal's own OpenRouter quota. Not implemented.",
+    hface: "ProsusAI/finbert weights, meant to be cached once into the nwf4-models Volume. Not downloaded yet — the Volume is empty.",
+    smoke: "The only working code in the nwf4 app. Run as an ephemeral `modal run` today and confirmed Alpaca, all 6 DynamoDB tables, and Neon are all reachable with the real production credentials.",
+    jobs: "news_ingest, news_score_articles, news_corroborate, news_aggregate, news_label_outcomes, news_accuracy_eval, alpaca_live_poller — every one of these is still just §5.1 of the design doc.",
+    dynamo: "nwf_rate_budget, nwf_seen, nwf_news_cursor, nwf_llm_cache, nwf_live_prices, nwf_job_locks. 18 of the 25 free-tier RCU and WCU used. All ACTIVE, re-checked today via the scoped nwf-modal-dynamo credentials.",
+    volumes: "nwf4-raw (immutable news archive) and nwf4-models (FinBERT cache). Both created, both empty — nothing writes to them yet.",
+    neon: "news_articles, news_article_symbols, news_article_scores, news_ticker_scores, news_score_outcomes, news_accuracy, confluence_news_weights, plus 4 new columns on ticker_cards. to_regclass() confirmed none of these exist today.",
+    weight: "The news term in the confluence formula. Hardcoded at weight 0 until a weekly evaluator can show, on live data, that it actually improves the card score's own predictive power.",
+    cards: "The existing, live table every signal card is built from. Untouched by this pipeline so far — it will only change once the weight above leaves 0."
+  };
+
+  function selectNode(id) {
+    var n = nodeById[id];
+    var panel = document.getElementById("detail");
+    document.getElementById("detailPill").outerHTML = pillHtml(n.status);
+    document.getElementById("detailTitle").textContent = n.title;
+    document.getElementById("detailBody").textContent = DETAILS[id] || "";
+    document.getElementById("detailHint").textContent = "Column: " + COL_LABELS[n.col] + " · click another node to compare";
+    panel.classList.add("open");
+    hoverNode(id);
+  }
+  selectNode("smoke");
+
+  // ---- Coverage chart ----------------------------------------------------
+  var chartLabels = CATEGORIES.map(function (c) { return c.short || c.title; });
+  var order = ["verified", "provisioned", "designed", "deferred", "blocked"];
+  var chartData = {};
+  order.forEach(function (s) { chartData[s] = CATEGORIES.map(function () { return 0; }); });
+  CATEGORIES.forEach(function (cat, i) {
+    cat.rows.forEach(function (row) {
+      if (chartData[row[1]]) chartData[row[1]][i]++;
+    });
+  });
+
+  function renderFallback() {
+    var lines = CATEGORIES.map(function (cat, i) {
+      var parts = order.filter(function (s) { return chartData[s][i] > 0; })
+        .map(function (s) { return STATUS[s].label + ": " + chartData[s][i]; });
+      return cat.title + " — " + parts.join(", ");
+    });
+    document.getElementById("chartFallback").textContent = lines.join("\n");
+    document.getElementById("chartFallback").style.display = "block";
+  }
+
+  if (window.Chart) {
+    try {
+      var ctx = document.getElementById("coverageChart").getContext("2d");
+      var datasets = order.map(function (s) {
+        return {
+          label: STATUS[s].label,
+          data: chartData[s],
+          backgroundColor: cssVar("--" + s),
+          borderRadius: 3,
+          borderSkipped: false
+        };
+      }).filter(function (d) { return d.data.some(function (v) { return v > 0; }); });
+
+      new Chart(ctx, {
+        type: "bar",
+        data: { labels: chartLabels, datasets: datasets },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          layout: { padding: { left: 4 } },
+          scales: {
+            x: { stacked: true, ticks: { color: cssVar("--muted"), font: { family: "IBM Plex Mono", size: 11 } },
+                 grid: { color: cssVar("--line") } },
+            y: { stacked: true, ticks: { color: cssVar("--fg"), font: { family: "IBM Plex Sans", size: 12 } },
+                 grid: { display: false } }
+          },
+          plugins: {
+            legend: { position: "bottom", labels: { color: cssVar("--muted"), font: { family: "IBM Plex Mono", size: 11 }, boxWidth: 10, boxHeight: 10 } },
+            tooltip: {
+              callbacks: {
+                label: function (c) { return c.dataset.label + ": " + c.parsed.x; }
+              }
+            }
+          }
+        }
+      });
+    } catch (e) {
+      renderFallback();
+    }
+  } else {
+    renderFallback();
+  }
+})();
+</script>

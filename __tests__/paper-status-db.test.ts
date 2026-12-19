@@ -84,4 +84,39 @@ describe("buildPaperAccountStatuses", () => {
     expect(out.find((s) => s.account === "t1")?.slots.every((s) => s === null)).toBe(true);
     expect(out.find((s) => s.account === "spy")?.slots[1]?.status).toBe("ok");
   });
+  // Regression: a cash-only control (equal/spy, no positions) has never been
+  // invested, so its total return is unknown, not 0. NAV stays the real cash.
+  // Trading accounts keep a genuine 0% when they really are flat at 0.
+  it("reports cash-only controls as unknown return, not a 0% benchmark", () => {
+    const out = buildPaperAccountStatuses({
+      accounts: [
+        { account: "equal", seat: null, label: "Equal", active: true, cash: "10000", starting_cash: "10000" },
+        { account: "spy", seat: null, label: "IVV", active: true, cash: "10000", starting_cash: "10000" },
+        { account: "t1", seat: "T1", label: "T1", active: true, cash: "10000", starting_cash: "10000" },
+      ],
+      runs: [],
+      nav: [
+        { account: "equal", trade_date: "2026-12-10", nav: "10000", total_return: "0" },
+        { account: "spy", trade_date: "2026-12-10", nav: "10000", total_return: "0" },
+        { account: "t1", trade_date: "2026-12-10", nav: "10000", total_return: "0" },
+      ],
+      positions: [],
+    });
+    const equal = out.find((s) => s.account === "equal");
+    const spy = out.find((s) => s.account === "spy");
+    const t1 = out.find((s) => s.account === "t1");
+    expect(equal).toMatchObject({ nav: 10000, totalReturn: null });
+    expect(spy).toMatchObject({ nav: 10000, totalReturn: null });
+    expect(t1).toMatchObject({ nav: 10000, totalReturn: 0 });
+  });
+
+  it("keeps an invested control's genuine total return", () => {
+    const [equal] = buildPaperAccountStatuses({
+      accounts: [{ account: "equal", seat: null, label: "Equal", active: true, cash: "120", starting_cash: "10000" }],
+      runs: [],
+      nav: [{ account: "equal", trade_date: "2026-12-10", nav: "10250", total_return: "0.025" }],
+      positions: [{ account: "equal", open_positions: "50" }],
+    }).filter((s) => s.account === "equal");
+    expect(equal).toMatchObject({ totalReturn: 0.025, openPositions: 50 });
+  });
 });

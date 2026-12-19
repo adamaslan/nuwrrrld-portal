@@ -2,7 +2,7 @@
 date: 2026-09-22
 type: concept
 tags: [observability, pipelines, coverage, status]
-sources: [../../lib/shared/run-status.ts, ../../lib/db/schema.sql, ../../lib/pipeline-run-log-db.ts, ../modal-pipeline-status.md, ../pain-points-100-2026-10-13.md, PR#155, PR#284]
+sources: [../../lib/shared/run-status.ts, ../../lib/db/schema.sql, ../../lib/pipeline-run-log-db.ts, ../modal-pipeline-status.md, ../pain-points-100-2026-10-13.md, PR#155, PR#284, PR#470]
 ---
 
 # Concept: Run Coverage Status
@@ -90,6 +90,14 @@ rather than only reachable through a live pipeline run.
   natural per-symbol vendor flakiness) and `paper-portfolios` (8 fixed
   accounts, no such flakiness expected) have very different tolerances for
   what "a few missing" should mean.
+- The inverse false-red (PR #470, open): the hydrate workflow's "wrote no
+  cards" gate failed a run in which every card was **already current**. The
+  upsert's bar-date guard refused each row because a run earlier that evening
+  had stored the same bar date, and the script never surfaced the server's
+  `skipped` counter. "Nothing written" can mean *nothing needed* or *nothing
+  worked*. Only the skipped count tells them apart, so the gate now downgrades
+  to a notice only when `skipped > 0` and no post/calc failures occurred, and
+  it fails closed when the field is absent.
 
 ## Open questions
 

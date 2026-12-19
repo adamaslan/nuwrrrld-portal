@@ -5,8 +5,12 @@
 > (§10 "Build phases"); this doc tracks only what's **done vs. left**, and any
 > open decisions a phase surfaced that the design doc didn't anticipate.
 
-**Status as of 2026-09-15:** Phases 1–6 and 8 merged (#124, #127, #128, #137,
-#138, #140). Phase 7 (API + dashboard) lands with this branch.
+**Status as of 2026-10-21:** Phases 1–8 and policy v4 are reported merged.
+GitHub Actions has recently reported successful workflow runs, but several
+trading slots were skipped as late. The judgment tier verified v4 settle rows
+through 2026-10-20 and current aggregate holdings/orders; invariant checks and
+nonproduction restore testing still need the R02 gate. See the
+[consolidated R04 queue](nwf-consolidated-todo-2026-10-20.md).
 
 ---
 

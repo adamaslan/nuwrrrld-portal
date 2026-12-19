@@ -1,0 +1,165 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NWF Portal: Session and Task Board</title>
+<meta name="description" content="A verified snapshot of the NWF portal work completed, active branches, open PRs, and remaining slot 2 blockers as of October 19, 2026.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+<style>
+  :root {
+    --bg: #f3f0e8; --surface: #fffdf8; --fg: #202923; --muted: #617067; --line: #d8d8cb;
+    --done: #14766c; --done-soft: #dcefe9; --active: #a96a13; --active-soft: #f7ebd4;
+    --gate: #a3463b; --gate-soft: #f5e3df; --neutral: #59677d; --neutral-soft: #e7ebf0;
+    --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --bg:#171c19; --surface:#222a26; --fg:#e7ece8; --muted:#a1aea6; --line:#3c4841; --done:#60c7b4; --done-soft:#193b34; --active:#e8b65e; --active-soft:#3d301a; --gate:#ef9588; --gate-soft:#402723; --neutral:#a9b5ca; --neutral-soft:#2b3441; color-scheme:dark; }
+  }
+  :root[data-theme="dark"] { --bg:#171c19; --surface:#222a26; --fg:#e7ece8; --muted:#a1aea6; --line:#3c4841; --done:#60c7b4; --done-soft:#193b34; --active:#e8b65e; --active-soft:#3d301a; --gate:#ef9588; --gate-soft:#402723; --neutral:#a9b5ca; --neutral-soft:#2b3441; color-scheme:dark; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:30px 16px 56px; background:var(--bg); color:var(--fg); font:15px/1.55 var(--font); }
+  main { max-width:1040px; margin:auto; display:grid; gap:30px; }
+  h1,h2,h3,p { margin:0; } h1 { font-size:clamp(27px,5vw,44px); line-height:1.1; letter-spacing:-.035em; max-width:850px; }
+  h2 { font-size:20px; letter-spacing:-.02em; margin-bottom:5px; } h3 { font-size:15px; }
+  a { color:var(--done); text-decoration-thickness:1px; text-underline-offset:3px; }
+  .eyebrow,.meta,.mono { font-family:var(--mono); } .eyebrow { color:var(--done); font-size:12px; text-transform:uppercase; letter-spacing:.12em; margin-bottom:10px; }
+  .lede { color:var(--muted); font-size:17px; max-width:75ch; margin-top:12px; }
+  .meta { font-size:11px; color:var(--muted); letter-spacing:.04em; margin-top:16px; }
+  .panel { padding:20px; background:var(--surface); border:1px solid var(--line); border-radius:12px; }
+  .summary { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin-top:24px; }
+  .metric { padding:14px; background:var(--surface); border:1px solid var(--line); border-radius:9px; }
+  .metric strong { display:block; font:600 12px var(--mono); color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+  .metric span { display:block; font-weight:600; margin-top:5px; }
+  .section-head { display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin-bottom:12px; }
+  .section-head p,.sub { color:var(--muted); font-size:13px; }
+  .scroll { overflow-x:auto; }
+  svg { display:block; width:100%; height:auto; min-width:650px; }
+  svg text { fill:var(--fg); font:12px var(--mono); } svg .muted { fill:var(--muted); }
+  svg .connector { stroke:var(--line); stroke-width:2; } svg .dash { stroke-dasharray:5 5; }
+  .legend { color:var(--muted); display:flex; gap:8px 18px; flex-wrap:wrap; font-size:12px; margin-top:10px; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; background:var(--done); }
+  .dot.active { background:var(--active); } .dot.gate { background:var(--gate); }
+  .task-table { border-collapse:collapse; width:100%; min-width:780px; font-size:13px; }
+  .task-table th,.task-table td { text-align:left; vertical-align:top; border-bottom:1px solid var(--line); padding:11px 10px; }
+  .task-table th { color:var(--muted); font:500 11px var(--mono); text-transform:uppercase; letter-spacing:.05em; }
+  .task-table tr:last-child td { border-bottom:0; }
+  .status { display:inline-block; border-radius:99px; padding:3px 8px; font:500 10px var(--mono); white-space:nowrap; }
+  .status.done { color:var(--done); background:var(--done-soft); } .status.active { color:var(--active); background:var(--active-soft); }
+  .status.gate { color:var(--gate); background:var(--gate-soft); } .status.neutral { color:var(--neutral); background:var(--neutral-soft); }
+  .cards { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  .card { border:1px solid var(--line); border-radius:9px; padding:15px; background:var(--surface); min-width:0; }
+  .card h3 { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .card p { color:var(--muted); margin-top:8px; font-size:13px; }
+  .card .mono { font-size:11px; overflow-wrap:anywhere; margin-top:10px; color:var(--muted); }
+  ul { margin:10px 0 0; padding-left:20px; } li+li { margin-top:6px; }
+  .callout { border-left:3px solid var(--gate); padding:12px 15px; background:var(--gate-soft); border-radius:0 8px 8px 0; }
+  .callout p { margin-top:4px; }
+  footer { color:var(--muted); border-top:1px solid var(--line); padding-top:14px; font-size:12px; }
+  @media (max-width:650px) { .summary { grid-template-columns:1fr; } .cards { grid-template-columns:1fr; } .panel { padding:15px; } .section-head { display:block; } }
+</style>
+<main>
+  <header>
+    <p class="eyebrow">NuWrrrld Financial · Portal engineering snapshot</p>
+    <h1>Session work, finished work, and the remaining slot 2 queue</h1>
+    <p class="lede">A task-board view of the NWF feature migration: what has code or merged evidence, what remains active in Codex worktrees, and which production gates still need a decision or acceptance run.</p>
+    <p class="meta">SNAPSHOT · 2026-10-19 · SCOPE · NWF PORTAL WEB APP + ITS SLOT 2 BLOCKER TRACKER</p>
+    <div class="summary">
+      <div class="metric"><strong>Feature inventory</strong><span>12 blocker sections reviewed</span></div>
+      <div class="metric"><strong>Portal PR queue</strong><span>5 open at snapshot</span></div>
+      <div class="metric"><strong>Current branch</strong><span class="mono">codex/slot2-signals-read</span></div>
+    </div>
+  </header>
+
+  <section>
+    <div class="section-head"><div><h2>Why implementation is not cutover</h2><p>Hydration code, a reader, and production promotion are separate gates.</p></div></div>
+    <div class="panel scroll">
+      <svg viewBox="0 0 940 205" role="img" aria-label="Data path from Alpaca bars to the portal, with deployment and promotion gates still open">
+        <line x1="205" y1="84" x2="265" y2="84" class="connector"/><line x1="425" y1="84" x2="485" y2="84" class="connector"/>
+        <line x1="645" y1="84" x2="705" y2="84" class="connector dash"/>
+        <rect x="20" y="45" width="185" height="78" rx="10" fill="var(--neutral-soft)" stroke="var(--line)"/>
+        <text x="112" y="74" text-anchor="middle">ALPACA INPUTS</text><text x="112" y="97" text-anchor="middle" class="muted">daily bars / snapshots</text>
+        <rect x="265" y="45" width="160" height="78" rx="10" fill="var(--done-soft)" stroke="var(--done)"/>
+        <text x="345" y="74" text-anchor="middle">SLOT 2 WORKER</text><text x="345" y="97" text-anchor="middle" class="muted">code in PR #296</text>
+        <rect x="485" y="45" width="160" height="78" rx="10" fill="var(--active-soft)" stroke="var(--active)"/>
+        <text x="565" y="74" text-anchor="middle">HYDRATION BRANCH</text><text x="565" y="97" text-anchor="middle" class="muted">credentials / run gate</text>
+        <rect x="705" y="45" width="210" height="78" rx="10" fill="var(--gate-soft)" stroke="var(--gate)"/>
+        <text x="810" y="74" text-anchor="middle">PRODUCTION READERS</text><text x="810" y="97" text-anchor="middle" class="muted">promotion choice pending</text>
+        <text x="675" y="157" text-anchor="middle" class="muted">freshness · branch roles · acceptance · rollback</text>
+        <text x="675" y="179" text-anchor="middle" class="muted">must be agreed and verified before old writers retire</text>
+      </svg>
+      <div class="legend"><span><i class="dot"></i>implemented code evidence</span><span><i class="dot active"></i>active code or deploy work</span><span><i class="dot gate"></i>owner / production acceptance gate</span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><div><h2>All blocker features</h2><p>Summarized from the 12-section NWF feature blocker report; “implemented” means code only where stated.</p></div></div>
+    <div class="panel scroll">
+      <table class="task-table">
+        <thead><tr><th>Section</th><th>State</th><th>Evidence and remaining work</th></tr></thead>
+        <tbody>
+          <tr><td><b>01 · Signals and ticker cards</b></td><td><span class="status active">In progress</span></td><td>Worker implementation is in draft PR #296. A guarded portal hydration reader is being edited in the signals worktree. Independent review, rate-budget runtime, credentials, image/deployment, live acceptance, freshness rules, and production read strategy remain open. Current worktree has no tests or deployment evidence.</td></tr>
+          <tr><td><b>02 · Market brief</b></td><td><span class="status active">Partial implementation</span></td><td>Portal dashboard and brief have an Alpaca snapshot reader in the active market-brief worktree. Feed, market-hours/holiday behavior, stale-data handling, runtime credentials, alerts, and slot 2 acceptance remain to verify.</td></tr>
+          <tr><td><b>03 · Health and alerts</b></td><td><span class="status gate">Open</span></td><td>Still needs a deliberate health probe, freshness watchdog, failure/missing-run alerts, recovery/deduplication checks, and proof that health reflects slot 2 services.</td></tr>
+          <tr><td><b>04 · Portfolio health/suggestions</b></td><td><span class="status active">Code in worktree</span></td><td>Local card-backed handlers and guarded hydration reads are being edited. Production secrets, cutover decision, and empty/partial/stale/upstream failure acceptance remain open.</td></tr>
+          <tr><td><b>05 · Industry intelligence</b></td><td><span class="status active">Code in worktree</span></td><td>Worker bar persistence and portal reader/UI changes are present in the industry worktree. Missing/stale/partial data verification, deployment, and data acceptance remain open.</td></tr>
+          <tr><td><b>06 · Feedback</b></td><td><span class="status active">Portal code in worktree</span></td><td>Portal API delivery and beta-page changes are present. Deployed portal and actual Discord delivery still need verification. Mobile release is outside this web-app report.</td></tr>
+          <tr><td><b>07 · Broker status</b></td><td><span class="status neutral">Out of web scope</span></td><td>The tracked work is mobile Schwab status. The blocker remains open, but it is not a portal web-app implementation task.</td></tr>
+          <tr><td><b>08 · Followed tickers, paper books, arena</b></td><td><span class="status gate">Open</span></td><td>Requires a data/history migration decision, followed-ticker jobs and logs, paper producers/engine/arena port, side-effect audit, and schedule verification.</td></tr>
+          <tr><td><b>09 · Nightly engine and writers</b></td><td><span class="status gate">Open</span></td><td>Decide whether the shadow nightly engine moves or stops; inventory production writers; trace the track-record producer; finish proxy/fallback classification.</td></tr>
+          <tr><td><b>10 · Promotion and rollback</b></td><td><span class="status gate">Owner decision</span></td><td>Existing comparison recommends keeping the old writer during transition and copying validated pipeline tables to main with scoped roles and snapshots. Owner has not chosen; acceptance drill and role proof are also open.</td></tr>
+          <tr><td><b>11 · Slot 1 retirement</b></td><td><span class="status gate">Open</span></td><td>Reconcile callers, migrate portal then mobile, pass end-to-end acceptance, reconcile retirement checklist, then request explicit approval for each scheduler/resource disable.</td></tr>
+          <tr><td><b>12 · Backups and cost</b></td><td><span class="status gate">Open</span></td><td>Choose archive retention; verify Neon snapshots by restore; measure operating costs; decide whether postponed slot 3 resources stay; confirm the Vercel hot-page share before reducing scope.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><div><h2>Active portal worktrees</h2><p>Observed local state; uncommitted code is not a merged or deployed result.</p></div></div>
+    <div class="cards">
+      <article class="card"><h3>Signals read path <span class="status active">Uncommitted</span></h3><p>Optional guarded hydration reader and reader routing for ranked and bipolar ticker cards. The current worktree snapshot contains these changes; per-ticker fallback is still absent from the diff. No tests/deploy.</p><p class="mono">codex/slot2-signals-read · /private/tmp/nuwrrrld-portal-signals-slot2</p></article>
+      <article class="card"><h3>Portfolio health <span class="status active">Uncommitted</span></h3><p>Opt-in hydration reads across health, AI health, and suggestions; route/data-source behavior documented. Production configuration and failure/coverage acceptance remain open.</p><p class="mono">codex/slot2-portfolio-health · /private/tmp/nuwrrrld-portal-portfolio-slot2</p></article>
+      <article class="card"><h3>Market brief <span class="status active">Uncommitted</span></h3><p>Shared Alpaca snapshot reader used by dashboard and brief route. Live runtime, missing/partial providers, market hours, and slot 2 acceptance are unverified.</p><p class="mono">codex/slot2-market-brief · /private/tmp/nuwrrrld-slot2-s2-market-brief</p></article>
+      <article class="card"><h3>Industry intelligence <span class="status active">Uncommitted</span></h3><p>Industry ETF settled-bar persistence and portal reader/UI work. The prior handoff says no tests, deploy, credentials, or production switch occurred.</p><p class="mono">codex/industry-intel-slot2 · ~/.codex/worktrees/industry-intel-worker/nuwrrrld-portal</p></article>
+      <article class="card"><h3>Feedback portal path <span class="status active">Uncommitted</span></h3><p>Portal feedback endpoint and beta-page UI have local edits. Discord delivery and deployment still require live verification.</p><p class="mono">codex/slot2-mobile-feedback · /private/tmp/nuwrrrld-portal-feedback</p></article>
+      <article class="card"><h3>Slot 1 signals assignment <span class="status neutral">No local diff</span></h3><p>The observed worktree is clean at the shared #297 base commit. This is not evidence the tracked task is complete.</p><p class="mono">codex/slot2-s1-signals · /private/tmp/nuwrrrld-slot2-s1-signals</p></article>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><div><h2>Finished work and PR evidence</h2><p>Completion is scoped to the code/change named; broader migration acceptance remains separate.</p></div></div>
+    <div class="panel">
+      <h3>Completed / merged</h3>
+      <ul>
+        <li><b>PR #297 — free-model preflight:</b> merged October 18; rejected-key handling and parallel probes were included.</li>
+        <li><b>PR #295 — preflight follow-up:</b> merged October 17; latest-bar checks, overridable names, and deployment prerequisites.</li>
+        <li><b>PR #293 — schedule consolidation:</b> merged October 17; consolidated New York tracking and paper-portfolio schedules.</li>
+        <li><b>Industry-intelligence inventory:</b> portal contracts, fields, cache behavior, producer, and ownership boundary were documented; subsequent code implementation is still awaiting acceptance.</li>
+        <li><b>Market brief server path:</b> blocker tracker records dashboard and brief use of Alpaca snapshots, preserving the response shape and omitting stale snapshots; live and slot 2 acceptance remain incomplete.</li>
+        <li><b>Portfolio local fallbacks:</b> blocker tracker records local card-backed handlers and existing response contracts; hydration reader work remains in an uncommitted branch and production cutover is open.</li>
+      </ul>
+      <h3 style="margin-top:20px">Open portal PRs observed</h3>
+      <ul>
+        <li><a href="https://github.com/adamaslan/nuwrrrld-portal/pull/300">#300 · model usage report</a></li>
+        <li><a href="https://github.com/adamaslan/nuwrrrld-portal/pull/299">#299 · card freshness check and MCP fallback change</a></li>
+        <li><a href="https://github.com/adamaslan/nuwrrrld-portal/pull/298">#298 · free-model chain refresh</a></li>
+        <li><a href="https://github.com/adamaslan/nuwrrrld-portal/pull/296">#296 · slot 2 hydration worker (draft)</a></li>
+        <li><a href="https://github.com/adamaslan/nuwrrrld-portal/pull/292">#292 · new-slot Terraform foundation (draft)</a></li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head"><div><h2>Decisions and gaps to keep visible</h2><p>These points prevent the report from reading code activity as production readiness.</p></div></div>
+    <div class="callout"><b>Promotion is the central owner gate.</b><p>The blocker document’s top summary still names sections 2 and 4 as its active scope, while its current-scope section says section 10 is active. The latter also says no owner decision has been made. Reconcile that tracker header before using it as the single source of task priority.</p></div>
+    <div class="panel" style="margin-top:12px">
+      <ul>
+        <li>This report covers the NWF portal web-app work and its feature blocker inventory, not every unrelated Codex task across other projects.</li>
+        <li>Open PR state and local worktree state were sampled on 2026-10-19. Branch edits may change after this snapshot.</li>
+        <li>Worker deployment, production secrets, slot 2 live reads, freshness alerts, end-to-end acceptance, and rollback have not been demonstrated by these code edits.</li>
+        <li>The current signals worktree does not contain the per-ticker fallback described earlier in this conversation; treat that part as remaining until it appears in the branch and is verified.</li>
+        <li>Mobile feedback release and broker status remain outside the web-app implementation focus.</li>
+      </ul>
+    </div>
+  </section>
+  <footer>Sources: NWF blocker report updated 2026-10-19; portal `gh pr list` and merge history; six inspected task worktrees; current session diff/status. No tests, builds, production deployments, or credential changes are represented as completed.</footer>
+</main>
