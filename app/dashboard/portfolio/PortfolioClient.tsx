@@ -1,7 +1,8 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { getCsvFileSizeError, getCsvRowCountError, getCsvImportResponseError, prepareCsvSymbolPreview, parseTickerCsvChecked } from "@/lib/watchlist-csv";
 import { isPortfolioHealth, type WatchlistItem, type PortfolioHealth, type OptimizerSuggestion } from "@/lib/portfolio";
+import HoldingsCsvReview from "./HoldingsCsvReview";
 import { consumeSSE } from "@/lib/shared/sse";
 
 interface SectorEntry {
@@ -197,22 +198,28 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
   const [csvBusy, setCsvBusy] = useState(false);
   const [csvMessage, setCsvMessage] = useState("");
 
-  async function postImport(tickers: string[], dryRun: boolean): Promise<ImportSummary | null> {
+  const csvSelection = useRef(0);
+
+  async function postImport(tickers: string[], dryRun: boolean, selection = csvSelection.current): Promise<ImportSummary | null> {
     const res = await fetch("/api/portfolio/watchlist/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ tickers, dryRun }),
     });
     const payload = await res.json().catch(() => null);
+    if (selection !== csvSelection.current) return null;
+    if (!dryRun && res.status >= 500) { setCsvMessage("Import result unknown. The server may have saved these tickers. Reload your watchlist before trying again."); return null; }
     const error = getCsvImportResponseError(res.status, payload?.error);
     if (error) { setCsvMessage(error); return null; }
-    if (!payload) { setCsvMessage("Import returned an unreadable response."); return null; }
+    if (!payload) { setCsvMessage(dryRun ? "Preview returned an unreadable response. Nothing was saved." : "Import result unknown. The server may have saved these tickers. Reload your watchlist before trying again."); return null; }
     return payload as ImportSummary;
   }
 
   async function onCsvSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const selection = ++csvSelection.current;
     const file = e.target.files?.[0];
     e.target.value = "";
+    setCsvBusy(false);
     setCsvPreview(null);
     setCsvUnsupported(null);
     setCsvTickers(null);
@@ -220,7 +227,13 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
     if (!file) return;
     const sizeError = getCsvFileSizeError(file.size);
     if (sizeError) { setCsvMessage(sizeError); return; }
-    const { tickers, error: csvError } = parseTickerCsvChecked(await file.text());
+    let source: string;
+    try { source = await file.text(); } catch {
+      if (selection === csvSelection.current) setCsvMessage("Could not read file. Nothing was saved.");
+      return;
+    }
+    if (selection !== csvSelection.current) return;
+    const { tickers, error: csvError } = parseTickerCsvChecked(source);
     if (csvError) { setCsvMessage(csvError); return; }
     if (tickers.length === 0) { setCsvMessage("No tickers found in that file."); return; }
     const rowError = getCsvRowCountError(tickers.length);
@@ -233,12 +246,13 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
     }
     setCsvBusy(true);
     try {
-      const preview = await postImport(prepared.tickers, true);
+      const preview = await postImport(prepared.tickers, true, selection);
+      if (selection !== csvSelection.current) return;
       if (preview) { setCsvTickers(prepared.tickers); setCsvPreview(preview); }
     } catch {
-      setCsvMessage("Network error — could not read file.");
+      if (selection === csvSelection.current) setCsvMessage("Network error — could not read file.");
     } finally {
-      setCsvBusy(false);
+      if (selection === csvSelection.current) setCsvBusy(false);
     }
   }
 
@@ -255,7 +269,7 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
       setCsvPreview(null);
       setCsvUnsupported(null);
     } catch {
-      setCsvMessage("Network error — import not completed.");
+      setCsvMessage("Import result unknown. The server may have saved these tickers. Reload your watchlist before trying again.");
     } finally {
       setCsvBusy(false);
     }
@@ -359,6 +373,7 @@ export function PortfolioClient({ initialWatchlist, gainers, losers, sectorQuote
 
   return (
     <div className="port-body">
+      <HoldingsCsvReview />
       {/* Watchlist */}
       <div className="port-panel">
         <p className="port-panel-title">Watchlist</p>
