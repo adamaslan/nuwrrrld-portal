@@ -24,6 +24,12 @@ be able to block the default suite.**
 
 ## The pattern
 
+PR#508 adds mocked regression coverage for blank model replies in both the
+refresh probe and live-test harness. Empty strings and whitespace-only output
+must report `empty`; leading whitespace followed by visible text still passes.
+The harness controls run in the default unit project, without live model calls.
+See [[concept-free-tier-resilience]] for the health criterion this protects.
+
 `vitest.config.ts` defines three *projects*, not one suite. The split is
 deliberate — each layer trades speed for realism, and only the fast, hermetic
 layers run by default.

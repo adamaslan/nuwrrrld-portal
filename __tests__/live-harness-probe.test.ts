@@ -55,6 +55,22 @@ describe("live harness probeModel — production-contract health", () => {
     expect(typeof r.latencyMs).toBe("number");
   });
 
+  it.each(["", " ", "\n\t\r "])("rejects blank content %j as empty", async (content) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(sseResponse([contentDelta(content), DONE])));
+    expect(await probeModel(MODEL, KEY, { timeoutMs: 1000 })).toMatchObject({
+      ok: false, status: "empty", detail: { emptyLines: 1, sawDone: true },
+    });
+  });
+
+  it("waits through whitespace for a visible answer", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(sseResponse([
+      contentDelta(" \n"), contentDelta(" OK "), DONE,
+    ])));
+    expect(await probeModel(MODEL, KEY, { timeoutMs: 1000 })).toMatchObject({
+      ok: true, status: 200, detail: { parsedLines: 2, emptyLines: 1 },
+    });
+  });
+
   it("rejects a reasoning-only stream as empty — reasoning is not an answer", async () => {
     vi.stubGlobal(
       "fetch",
