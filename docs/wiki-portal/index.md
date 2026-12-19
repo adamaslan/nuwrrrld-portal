@@ -17,6 +17,10 @@ _Index navigation and recent main changes reviewed December 13, 2026. Linked pag
 
 Open pull requests are not part of the main-branch status above. Older entries below are historical scope notes, not live checks.
 
+- [[decision-control-valuation-inputs]] — PR #514 requires complete valid held-price inputs for control NAV; missing marks remain retryable.
+
+_Last updated: 2026-11-21 (Nulogdash quality evidence reader; historical mobile parity unchanged)_
+
 **PR #415 scope:** Nulogdash now reads a versioned quality artifact separately
 from operational probe results and labels absent numeric evidence as
 unrecorded. This is portal-only admin reporting; it adds no mobile client,

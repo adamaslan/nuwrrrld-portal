@@ -7,6 +7,13 @@ sources: [../../lib, ../../lib/shared, gcp3-mobile/lib, gcp3-mobile/screens, ../
 
 # Concept — What Each Surface Needs to Sync
 
+## Portal PR #514 — control valuation
+
+No mobile port or shared-module synchronization is introduced by the portal's
+held-price validation. Consumers of paper NAV may see no new point when a
+control lacks a valid mark; they must not invent a zero return for that gap.
+See [[decision-control-valuation-inputs]]. Mobile behavior was not inspected.
+
 ## Portal PR #415 — Nulogdash quality evidence
 
 The versioned quality evaluator and report reader are portal admin tooling;
