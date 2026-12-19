@@ -16,7 +16,20 @@ function digest(label: string): DigestPayload {
   return {
     schemaVersion: 1,
     periodLabel: label,
-    signals: [],
+    signals: [
+      {
+        id: "MU-20261007",
+        ticker: "MU",
+        direction: "bullish",
+        timeframe: "short",
+        confidence: "high",
+        title: "MU bullish signal",
+        explanation: "RSI 61.4 (neutral).",
+        indicators: ["RSI"],
+        generatedAt: "2026-10-07T23:27:13.959Z",
+        isStale: false,
+      },
+    ],
     generatedAt: "2026-10-07T23:27:13.959Z",
     sources: ["alpaca-sip-local"],
   };

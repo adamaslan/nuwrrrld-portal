@@ -37,18 +37,35 @@ export const degradedDigestMemo: { digest: DigestPayload | null; expiresAt: numb
   expiresAt: 0,
 };
 
+/**
+ * A digest is only worth serving from a cache or as last-good when it carries
+ * cards. An empty digest never counts: a warm empty copy must not hide older
+ * populated data, and a degraded response must never be an empty card list.
+ */
+function hasCards(digest: DigestPayload | null | undefined): digest is DigestPayload {
+  return !!digest && Array.isArray(digest.signals) && digest.signals.length > 0;
+}
+
 async function lastKnownDurableDigest(): Promise<DigestPayload | null> {
-  if (degradedDigestMemo.digest && degradedDigestMemo.expiresAt > Date.now()) {
+  if (hasCards(degradedDigestMemo.digest) && degradedDigestMemo.expiresAt > Date.now()) {
     return degradedDigestMemo.digest;
   }
+  // getLatestDigestAnyAge already skips empty rows in SQL; hasCards is the guard
+  // for anything else it could return.
   const digest = await getLatestDigestAnyAge();
-  // An empty digest is valid and is still served, but it is not remembered: a
-  // populated row written next must not wait out the memo window.
-  if (digest && Array.isArray(digest.signals) && digest.signals.length > 0) {
-    degradedDigestMemo.digest = digest;
-    degradedDigestMemo.expiresAt = Date.now() + DEGRADED_MEMO_TTL_MS;
-  }
+  if (!hasCards(digest)) return null;
+  degradedDigestMemo.digest = digest;
+  degradedDigestMemo.expiresAt = Date.now() + DEGRADED_MEMO_TTL_MS;
   return digest;
+}
+
+/** Marks a last-good digest for the UI: degraded, and every card flagged stale. */
+function asDegraded(digest: DigestPayload): DigestPayload & { degraded: true } {
+  return {
+    ...digest,
+    degraded: true,
+    signals: digest.signals.map((signal) => ({ ...signal, isStale: true })),
+  };
 }
 
 async function fetchLiveSignals(): Promise<unknown> {
@@ -75,9 +92,11 @@ async function fetchLiveSignals(): Promise<unknown> {
  * previously had their own copy, and the page's copy skipped every caching
  * layer, hitting the live backend on every page load.
  *
- * Order: per-user cache (fresh) -> global cache (fresh) -> live fetch
- * (caches on success) -> global cache (however stale: in-memory, then the newest
- * durable Neon row, which survives cold starts) marked degraded -> null.
+ * Order: per-user cache (fresh, with cards) -> global cache (fresh, with cards)
+ * -> live fetch (caches on success) -> last-good with cards (in-memory, then the
+ * newest populated durable Neon row, which survives cold starts) marked degraded
+ * with every card flagged stale -> null. Empty cache entries are misses, so they
+ * never short-circuit the live fetch or the last-good recovery.
  */
 export async function getOrFetchDigest(
   userId: string | null | undefined,
@@ -85,22 +104,25 @@ export async function getOrFetchDigest(
   // 1. Per-user: L1 in-memory, then durable Neon (survives cold starts).
   if (userId) {
     const cached = userCache.get(userId);
-    if (cached && cached.expiresAt > Date.now()) {
+    if (cached && cached.expiresAt > Date.now() && hasCards(cached.digest)) {
       return cached.digest;
     }
     const dbResult = await getUserDigest(userId);
-    if (dbResult) {
+    if (dbResult && hasCards(dbResult.digest)) {
       userCache.set(userId, { digest: dbResult.digest, expiresAt: dbResult.expiresAt.getTime() });
       return dbResult.digest;
     }
   }
 
   // 2. Global: L1 in-memory, then durable Neon.
-  if (globalDigestCache.digest && Date.now() - globalDigestCache.pushedAt < GLOBAL_CACHE_TTL_MS) {
+  if (
+    hasCards(globalDigestCache.digest) &&
+    Date.now() - globalDigestCache.pushedAt < GLOBAL_CACHE_TTL_MS
+  ) {
     return globalDigestCache.digest;
   }
   const dbGlobal = await getLatestDigest();
-  if (dbGlobal) {
+  if (hasCards(dbGlobal)) {
     globalDigestCache.digest = dbGlobal;
     globalDigestCache.pushedAt = Date.now();
     return dbGlobal;
@@ -127,8 +149,12 @@ export async function getOrFetchDigest(
     }
   }
 
-  // 4. Graceful degradation: last-known global, however stale. The in-memory copy is
-  // empty after a cold start, so fall through to the newest durable row.
-  const lastKnown = globalDigestCache.digest ?? (await lastKnownDurableDigest());
-  return lastKnown ? { ...lastKnown, degraded: true } : null;
+  // 4. Graceful degradation: last-known populated global, however stale. The
+  // in-memory copy is empty after a cold start, so fall through to the newest
+  // populated durable row. Nothing populated means no digest: callers report
+  // signals as unavailable rather than serving an empty degraded card list.
+  const lastKnown = hasCards(globalDigestCache.digest)
+    ? globalDigestCache.digest
+    : await lastKnownDurableDigest();
+  return lastKnown ? asDegraded(lastKnown) : null;
 }

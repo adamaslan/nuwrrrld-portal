@@ -3,12 +3,16 @@ import sql from "@/lib/db";
 
 const CACHE_TTL_MINUTES = 15;
 
+// A row counts only when it carries at least one signal. The filter runs in SQL
+// so the newest *populated* row is returned even when many newer empty pushes
+// sit above it; an empty newest row must never hide older last-good data.
 export async function getLatestDigest(): Promise<DigestPayload | null> {
   try {
     const rows = await sql`
       SELECT payload, generated_at
       FROM signal_digest_cache
       WHERE generated_at > now() - (${CACHE_TTL_MINUTES} || ' minutes')::interval
+        AND (payload -> 'signals' -> 0) IS NOT NULL
       ORDER BY generated_at DESC
       LIMIT 1
     `;
@@ -23,12 +27,17 @@ export async function getLatestDigest(): Promise<DigestPayload | null> {
  * Newest global digest regardless of age. Used only as the last-resort degraded
  * fallback: unlike getLatestDigest (15 min TTL) this survives a cold start while the
  * live backend is down. Callers must mark the result degraded.
+ *
+ * Returns the newest row that has signals. Empty pushes are skipped in SQL, not
+ * after the fact, so a populated last-good row is found however many empty rows
+ * were written after it.
  */
 export async function getLatestDigestAnyAge(): Promise<DigestPayload | null> {
   try {
     const rows = await sql`
       SELECT payload
       FROM signal_digest_cache
+      WHERE (payload -> 'signals' -> 0) IS NOT NULL
       ORDER BY generated_at DESC
       LIMIT 1
     `;
