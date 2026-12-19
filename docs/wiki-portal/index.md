@@ -22,7 +22,7 @@ allocation evidence and corrected dividend/split limitations. Portal-only
 tests and documentation leave the historical parity headline and matrix
 unchanged; see [[concept-mobile-web-parity]] and [[concept-sync-requirements]].
 
-_Last updated: 2026-11-21 (Nulogdash quality evidence reader; historical mobile parity unchanged)_
+_Nulogdash quality evidence reader, 2026-11-21 (historical mobile parity unchanged)_
 
 **PR #415 scope:** Nulogdash now reads a versioned quality artifact separately
 from operational probe results and labels absent numeric evidence as
