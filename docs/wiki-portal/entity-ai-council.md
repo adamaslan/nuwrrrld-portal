@@ -92,7 +92,7 @@ Two things observed live during this work remain open, not yet fixed (see [[enti
 - `app/dashboard/holdfold/HoldFoldClient.tsx` — calls `/api/council` per seat (T1/T2), renders the four-field verdict as a `<dl>`
 - `app/dashboard/signals/SignalsClient.tsx` — calls `/api/council`, renders only the raw answer prose
 - `app/page.tsx` — calls `/api/council/sample` server-side for the public `#council` landing section (see "The landing sample" above)
-- `/api` routes gate `council`/`deliberate` on the `nu_ai` entitlement + a daily quota (`checkAndBumpQuota`); `sample` is an unauthenticated stored read, while `public` has its own quota/caching
+- `/api` routes gate `council`/`deliberate` on the `nu_ai` entitlement + a daily quota (`checkAndBumpQuota`). The charge is taken up front and given back to the booked usage date (`refundQuota(userId, usageDate)`) when the run is refused as no-grounding or when Chair synthesis fails (503). Fail-open admits were never counted and are not refunded; `sample` is an unauthenticated stored read, while `public` has its own quota/caching
 - `lib/eval-judge.ts` grades followed-ticker reasoning against a frozen brief. Its prompt is constructed from the four accepted verdict fields and the exact brief text; `__tests__/nwf-next1000-receipt.test.ts` pins Unicode/exact brief preservation and excludes outcome-only extra fields. This is offline prompt-contract evidence, not a real model run or calibration result.
 
 ## The verdict format
