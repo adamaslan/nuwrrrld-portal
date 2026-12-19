@@ -612,8 +612,8 @@ const OPTIONAL_REASONING_MODELS = new Set<string>([
 ]);
 export interface CouncilAttempt { model: string; status: number | "timeout"; finishReason?: string; reasoningTokens?: number; }
 export class CouncilUnavailableError extends Error {
-  constructor(public readonly code: "council_no_content" | "council_provider_unavailable", seat: CouncilSeat, status: number, public readonly attempts: CouncilAttempt[] = []) {
-    super(`OpenRouter ${status}: council ${seat}: ` + (code === "council_no_content" ? "no usable answer; at least one completion was empty" : "provider chain unavailable"));
+  constructor(public readonly code: "council_no_content" | "council_provider_unavailable" | "council_provider_auth", seat: CouncilSeat, status: number, public readonly attempts: CouncilAttempt[] = []) {
+    super(`OpenRouter ${status}: council ${seat}: ` + (code === "council_no_content" ? "no usable answer; at least one completion was empty" : code === "council_provider_auth" ? "provider rejected the API key" : "provider chain unavailable"));
     this.name = "CouncilUnavailableError";
   }
 }
@@ -738,6 +738,14 @@ async function runSeatWithFallback(
   }
   // anyEmptyModel is not proof every provider was empty: a chain can mix
   // empty200, retired404, rate429 and timeouts. Never claim more than observed.
+  // A 401 is fatal for the whole chain (a property of the key, not the model),
+  // so it ends the walk after one attempt. Name it: an expired or revoked
+  // OPENROUTER_API_KEY otherwise reads as a provider outage and nobody rotates
+  // the key (reproduced 2026-12-11: "API key expired" -> generic 503).
+  if (lastStatus === 401) {
+    console.error(`[openrouter] seat=${seat} OPENROUTER_API_KEY was rejected (401); every model will fail until the key is replaced.`);
+    throw new CouncilUnavailableError("council_provider_auth", seat, lastStatus, attempts);
+  }
   throw new CouncilUnavailableError(anyEmptyModel ? "council_no_content" : "council_provider_unavailable", seat, lastStatus, attempts);
 }
 
