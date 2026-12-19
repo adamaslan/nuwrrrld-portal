@@ -68,7 +68,7 @@ TARGETS: tuple[Target, ...] = (
 # because the Modal backend tables carry user_id as referrer_user_id / referred_user_id, and
 # tag callers as signup_ip_hash / ip_hash / email_hash / stripe_customer_id.
 USER_COLUMN_PATTERN = re.compile(
-    r"(user_id|user_agent|email|clerk|stripe|fingerprint|(^|_)ip(_hash)?($|_))"
+    r"(user_id|user_agent|email|clerk|stripe|fingerprint|requested_by|(^|_)ip(_hash)?($|_))"
 )
 FULL_COPY_EXTRA_EXCLUDE = frozenset({
     "council_messages",    # free text from user sessions (keyed by session_id)
@@ -78,6 +78,10 @@ FULL_COPY_EXTRA_EXCLUDE = frozenset({
     "webhook_events",      # raw Clerk and Stripe payloads (emails, customer ids)
     "rate_limits",         # bucket keys embed user_id or ip_hash
     "referral_clicks",     # ip_hash of visitors
+    "audit_log",           # target holds user ids, detail holds Stripe ids and comp reasons
+    "pending_signals",     # requested_by is a Clerk user id, next to followed tickers
+    "council_consensus",   # per-session council output (keyed by session_id)
+    "council_votes",       # per-session council output (keyed by session_id)
 })
 
 

@@ -175,3 +175,15 @@ def test_full_copy_refuses_to_combine_with_backfill_or_day():
         el.main(["--full-copy", "--backfill"])
     with pytest.raises(SystemExit):
         el.main(["--full-copy", "--day", "2026-12-01"])
+
+
+def test_full_copy_skips_tables_holding_user_ids_under_other_column_names():
+    targets, skipped = el.full_copy_targets({
+        "audit_log": ["id", "actor", "target", "detail"],
+        "pending_signals": ["ticker", "requested_by"],
+        "some_new_queue": ["ticker", "requested_by"],
+        "council_consensus": ["session_id"],
+        "council_votes": ["session_id"],
+    })
+    assert targets == []
+    assert len(skipped) == 5
