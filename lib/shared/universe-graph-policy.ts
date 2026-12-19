@@ -86,9 +86,9 @@ export interface ScoreDistribution {
 
 /**
  * Bucket scores into ten equal bands. A score of exactly 100 lands in the top
- * band rather than an eleventh one, and out-of-range values clamp to the
- * nearest band. A non-finite score is counted in `invalid`: a missing score is
- * a data problem to show, not a zero to hide.
+ * band rather than an eleventh one. A non-finite or out-of-range score is
+ * counted in `invalid`: it is a data problem to show, not a value to hide in
+ * the nearest band.
  */
 export function scoreDistribution(rows: readonly Pick<UniverseGraphRow, "score">[]): ScoreDistribution {
   const buckets: ScoreBucket[] = Array.from({ length: SCORE_BUCKET_COUNT }, (_, i) => ({
@@ -97,11 +97,11 @@ export function scoreDistribution(rows: readonly Pick<UniverseGraphRow, "score">
   }));
   let invalid = 0;
   for (const r of rows) {
-    if (!Number.isFinite(r.score)) {
+    if (!Number.isFinite(r.score) || r.score < 0 || r.score > 100) {
       invalid++;
       continue;
     }
-    const index = Math.min(SCORE_BUCKET_COUNT - 1, Math.max(0, Math.floor(r.score / 10)));
+    const index = Math.min(SCORE_BUCKET_COUNT - 1, Math.floor(r.score / 10));
     buckets[index].count++;
   }
   return { buckets, invalid };
