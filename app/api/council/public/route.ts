@@ -67,6 +67,16 @@ export async function POST(req: NextRequest) {
   const entry = await fetchTickerEntry(ticker);
   const brief = entry ? formatTickerBrief(entry) : null;
 
+  // Do not ask a model to invent a RISK take when the signal source is empty.
+  // This is a transient data failure, so return the quota slot to the caller.
+  if (!brief) {
+    await releaseDemoQuota(ipHash);
+    return NextResponse.json(
+      { error: "signal_data_unavailable", message: `Live signal data for ${ticker} is unavailable. Please try again later.` },
+      { status: 503 },
+    );
+  }
+
   try {
     const result = await callCouncilSeat(DEMO_SEAT, buildDemoPrompt(ticker, brief), apiKey, 220);
     await saveDemoAnswer(ticker, DEMO_SEAT, result.answer, result.model);
