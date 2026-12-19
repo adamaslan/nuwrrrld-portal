@@ -76,7 +76,7 @@ function shortLabel(label: string | undefined, price: number) {
 function isNum(v: unknown): v is number { return typeof v === "number" && isFinite(v); }
 
 function esc(s: unknown) {
-  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 function fmt(v: number) { return v.toFixed(1); }

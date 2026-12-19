@@ -43,10 +43,10 @@ describe("scoreDistribution", () => {
     expect(buckets[9].count).toBe(2);
   });
 
-  it("clamps out-of-range scores to the nearest band", () => {
-    const { buckets } = scoreDistribution([row({ score: -5 }), row({ score: 140 })]);
-    expect(buckets[0].count).toBe(1);
-    expect(buckets[9].count).toBe(1);
+  it("counts out-of-range scores as invalid rather than clamping them", () => {
+    const { buckets, invalid } = scoreDistribution([row({ score: -5 }), row({ score: 140 })]);
+    expect(invalid).toBe(2);
+    expect(buckets.every((b) => b.count === 0)).toBe(true);
   });
 
   it("counts non-finite scores as invalid instead of zero", () => {
