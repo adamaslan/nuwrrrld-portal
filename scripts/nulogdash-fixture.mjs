@@ -26,13 +26,43 @@
  */
 import { createClerkClient } from "@clerk/backend";
 import { neon } from "@neondatabase/serverless";
+import { readFileSync } from "node:fs";
 
 /** Large, liquid, and reliably present in the hydrated universe. Three, not
  *  one, so the diversification factor in the health score has something to
  *  measure instead of scoring a single-position portfolio. */
-const FIXTURE_TICKERS = ["AAPL", "MSFT", "NVDA"];
+const DEFAULT_FIXTURE_TICKERS = ["AAPL", "MSFT", "NVDA"];
 
 const CHECK_ONLY = process.argv.includes("--check");
+
+/** Split one CSV line, honoring quoted fields and doubled quotes. */
+function splitCsvLine(line) {
+  const fields = line.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g) ?? [];
+  return fields.map((f) => f.replace(/,$/, "").trim().replace(/^"(.*)"$/, "$1").replace(/""/g, '"').trim());
+}
+
+/** `--csv <path>` swaps the built-in three tickers for the `ticker` column of a
+ *  CSV (header row required). Same rules apply: only tickers with a t1 card are
+ *  added, and only rows the user does not already have. */
+function loadFixtureTickers() {
+  const flag = process.argv.indexOf("--csv");
+  if (flag === -1) return DEFAULT_FIXTURE_TICKERS;
+  const path = process.argv[flag + 1];
+  if (!path) {
+    console.error("--csv needs a file path");
+    process.exit(1);
+  }
+  const [header, ...rows] = readFileSync(path, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/);
+  const col = splitCsvLine(header).map((h) => h.toLowerCase()).indexOf("ticker");
+  if (col === -1) {
+    console.error(`${path} has no "ticker" column`);
+    process.exit(1);
+  }
+  const tickers = rows.map((r) => splitCsvLine(r)[col]?.toUpperCase()).filter(Boolean);
+  return [...new Set(tickers)];
+}
+
+const FIXTURE_TICKERS = loadFixtureTickers();
 
 function requireEnv(name) {
   const v = process.env[name]?.trim();
