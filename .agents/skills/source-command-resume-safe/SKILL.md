@@ -115,5 +115,5 @@ one window), log a `/friction` line so `/suggest-commands` can see it.
 
 - `docs/wiki-portal/concept-wiki-led-development.md` — the loop the checkpoint rides on
 - `/friction` — log the run if the split itself was friction
-- `~/.Codex/rules/artifact-and-local-html.md` — why the summary is both file + artifact
-- `~/.Codex/rules/context-bloat-warning.md` — the tier signals this command acts on
+- `~/.claude/rules/artifact-and-local-html.md` — why the summary is both file + artifact
+- `~/.claude/rules/context-bloat-warning.md` — the tier signals this command acts on

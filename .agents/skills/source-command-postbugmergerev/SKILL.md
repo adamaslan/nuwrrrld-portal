@@ -58,7 +58,7 @@ so cost savings from Haiku don't quietly become quality debt on `main`.
 
 ```bash
 # Update local main WITHOUT checking it out — checking out main into a tree that
-# holds newer work can clobber it (see ~/.Codex/rules/stay-on-branch-after-merge.md
+# holds newer work can clobber it (see ~/.claude/rules/stay-on-branch-after-merge.md
 # and incident-2026-08-06). Fast-forward the ref only, then branch the review
 # work directly off origin/main. The checkout-guard PreToolUse hook will also
 # warn+back up if a `git checkout main` slips through.
@@ -128,7 +128,7 @@ git commit -m "fix(<scope>): deepen /bugmerge1 review fixes for PR #<n> (<n>…)
 Second-pass review (Opus/Sonnet) of fixes merged by /bugmerge1's Haiku
 plumbing pass. <one line on what got deepened and why>
 
-Co-Authored-By: Codex Opus 4.8 <noreply@anthropic.com>"
+Co-Authored-By: Claude <model name and version> <noreply@anthropic.com>"
 
 git push -u origin HEAD
 ```
@@ -142,7 +142,7 @@ ingest per that folder's `SCHEMA.md`:
 - Append one line to `log.md`:
   `## [{date}] ingest | PR #{number} post-/bugmerge1 review | pages touched: N`
 - If this session changed anything in the mobile↔web parity surface, recompute
-  the parity pages in **both** wikis per `~/.Codex/rules/mobile-web-wiki-sync.md`.
+  the parity pages in **both** wikis per `~/.claude/rules/mobile-web-wiki-sync.md`.
 
 Never write real keys/tokens/URLs into wiki pages — use the SCHEMA placeholders.
 

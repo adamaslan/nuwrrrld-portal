@@ -25,7 +25,7 @@ Read `docs/wiki-portal/START-HERE.md` and its mobile twin
 calls fire the wiki-guard hook, which also checks the parity headline/matrix
 agree across the two wikis — so plan to **ingest into both wikis** (recompute
 `concept-mobile-web-parity` + `concept-sync-requirements`, update `index.md`,
-append a `log.md` line in each) per `~/.Codex/rules/mobile-web-wiki-sync.md`
+append a `log.md` line in each) per `~/.claude/rules/mobile-web-wiki-sync.md`
 before finishing. See `docs/wiki-portal/concept-wiki-led-development.md`.
 
 ## Repos
@@ -68,7 +68,7 @@ Coordination reference: `homebase/dual-pr-howto.md`.
    git -C <repo> diff --cached --name-only       # review before commit
    git -C <repo> commit -m "<type>(<scope>): <description>
 
-   Co-Authored-By: Codex Opus 4.8 <noreply@anthropic.com>"
+   Co-Authored-By: Claude <model name and version> <noreply@anthropic.com>"
    git -C <repo> push -u origin HEAD
    ```
 

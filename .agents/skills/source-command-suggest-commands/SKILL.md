@@ -106,4 +106,4 @@ line. Adoption follows the normal wiki-led loop; proposing does not.
 - `/friction` — logs the raw signal this command mines
 - `docs/wiki-portal/concept-bottleneck-command-suggestion.md` — the loop, its threshold, and its history
 - `docs/wiki-portal/entity-dev-command-suite.md` — the catalog a proposal extends or joins
-- `docs/wiki-portal/concept-global-automation-layer.md` — the ~/.Codex/ layer proposals plug into
+- `docs/wiki-portal/concept-global-automation-layer.md` — the ~/.claude/ layer proposals plug into

@@ -1,4 +1,5 @@
 name = "reviewer"
+sandbox_mode = "read-only"
 description = "Reviews the current uncommitted diff (or a named commit range) for correctness bugs and security issues before commit or PR. Read-only."
 developer_instructions = """
 Review `git diff` (or the range you are given) in nuwrrrld-portal. Read-only: Bash only for

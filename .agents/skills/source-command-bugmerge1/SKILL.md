@@ -16,7 +16,7 @@ comments, fixes the bugs those comments call out, then merges each PR in an
 order and manner that avoids merge conflicts. Use this before opening a *new*
 PR whose changes might collide with work already in flight — clear the queue
 first, then branch the next change off `origin/main` (not a checked-out local
-`main` — see `~/.Codex/rules/stay-on-branch-after-merge.md`).
+`main` — see `~/.claude/rules/stay-on-branch-after-merge.md`).
 
 Web portal only. For a change that also touches the mobile app, coordinate via
 `/sync-pr` after the queue is clear.
@@ -44,22 +44,22 @@ Web portal only. For a change that also touches the mobile app, coordinate via
   tree entirely so no branch operation can touch it —
   ```bash
   BUGMERGE1_BAK=/tmp/bugmerge1.$(date +%s).bak
-  cp .Codex/commands/bugmerge1.md "$BUGMERGE1_BAK"
+  cp .claude/commands/bugmerge1.md "$BUGMERGE1_BAK"
   ```
   Export `BUGMERGE1_BAK` so it is available throughout the session.
 - **Self-integrity check (before step 1 and after every checkout/rebase in
-  step 2)**: verify `.Codex/commands/bugmerge1.md` still exists on disk. This
+  step 2)**: verify `.claude/commands/bugmerge1.md` still exists on disk. This
   file has been lost mid-run before (see
   `docs/wiki-portal/incident-2026-08-06-bugmerge1-command-file-loss.md`) —
   branch checkouts and `git stash -u` can drop it if it was untracked on the
   checked-out branch. If it is missing, attempt restore in order:
   ```bash
-  if ! test -f .Codex/commands/bugmerge1.md; then
-    git show origin/main:.Codex/commands/bugmerge1.md \
-      > .Codex/commands/bugmerge1.md 2>/dev/null \
-    || git show main:.Codex/commands/bugmerge1.md \
-      > .Codex/commands/bugmerge1.md 2>/dev/null \
-    || cp "$BUGMERGE1_BAK" .Codex/commands/bugmerge1.md 2>/dev/null \
+  if ! test -f .claude/commands/bugmerge1.md; then
+    git show origin/main:.claude/commands/bugmerge1.md \
+      > .claude/commands/bugmerge1.md 2>/dev/null \
+    || git show main:.claude/commands/bugmerge1.md \
+      > .claude/commands/bugmerge1.md 2>/dev/null \
+    || cp "$BUGMERGE1_BAK" .claude/commands/bugmerge1.md 2>/dev/null \
     || { echo "❌ FATAL: bugmerge1.md unrecoverable — aborting"; exit 1; }
     echo "✅ bugmerge1.md restored"
   fi
@@ -74,7 +74,7 @@ Web portal only. For a change that also touches the mobile app, coordinate via
   `git checkout main` into a tree with newer work, which can clobber it with an
   older squash-merged version. To advance local `main`, fast-forward the ref
   only: `git fetch origin main:main`. (Global rule:
-  `~/.Codex/rules/stay-on-branch-after-merge.md`; a `checkout-guard` PreToolUse
+  `~/.claude/rules/stay-on-branch-after-merge.md`; a `checkout-guard` PreToolUse
   hook also warns + backs up if a risky checkout slips through.)
 
 ## Execute
@@ -137,7 +137,7 @@ npm run build
 git add <specific files>
 git commit -m "fix(<scope>): address PR #$PR review comments
 
-Co-Authored-By: Codex Opus 4.8 <noreply@anthropic.com>"
+Co-Authored-By: Claude <model name and version> <noreply@anthropic.com>"
 
 # 2g. Push. Because we rebased, this branch needs a lease-guarded force push.
 git push --force-with-lease origin HEAD
@@ -181,7 +181,7 @@ append one `log.md` line per PR) — same rule as `/pr`.
 ## Using smaller models (Haiku) for the git-mechanical steps
 
 Most of this command is deterministic git/gh plumbing, not judgment calls —
-that work is a good fit for a cheaper model like `Codex-haiku-4-5-20251001`.
+that work is a good fit for a cheaper model like `claude-haiku-5-5`.
 Reserve Opus/Sonnet for the steps that require reading and reasoning about
 code. Concretely:
 
@@ -202,6 +202,6 @@ code. Concretely:
   model doesn't trade away quality, and it shortens the window where a
   self-integrity check (above) needs to catch problems.
 - If delegating, have the Haiku sub-task run the self-integrity check
-  (`test -f .Codex/commands/bugmerge1.md`) as its last action before
+  (`test -f .claude/commands/bugmerge1.md`) as its last action before
   returning control, so file loss is caught at the cheapest possible point
   rather than surfacing later on the primary model's turn.
