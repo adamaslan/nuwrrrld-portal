@@ -42,6 +42,23 @@ describe("U9 route latency regressions", () => {
     expect(response.headers.get("Cache-Control")).toBe("public, s-maxage=60");
     expect((await response.json()).mcp.status).toBe("degraded");
   });
+  it("waits out an MCP cold start instead of reporting it unreachable", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) =>
+        url.startsWith("https://mcp.example.test")
+          ? new Promise((resolve, reject) => {
+              setTimeout(() => resolve({ ok: true }), 17_500);
+              init.signal?.addEventListener("abort", () => reject(new DOMException("slow", "AbortError")));
+            })
+          : Promise.resolve({ ok: true })));
+      const pending = GET();
+      await vi.advanceTimersByTimeAsync(17_500);
+      expect((await (await pending).json()).mcp.status).toBe("ok");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("keeps real database failures unhealthy", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }));
     mocks.sql.mockRejectedValue(new Error("database unavailable"));

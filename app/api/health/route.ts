@@ -7,6 +7,11 @@ import { newYorkDate } from "@/scripts/lib/hydrate-indicators.mjs";
 // No default host: slot 1 (gcp3-backend) is being retired, and a hard-coded
 // fallback would keep probing it after cutover. Unset means not_configured.
 const TIMEOUT_MS = 5_000;
+// The MCP backend can cold start (17.5s measured), and the default timeout
+// reported a healthy backend as unreachable. Keep this under the 25s that
+// scripts/nulogdash.mjs waits for this route.
+const MCP_TIMEOUT_MS = 22_000;
+export const maxDuration = 30;
 // Sessions behind today before the card data counts as stale. One session is
 // normal (today's bar lands after the close); two means the writer missed a run.
 const CARDS_STALE_TRADING_DAYS = 2;
@@ -28,9 +33,12 @@ function unreachableStatus(error: unknown): DepStatus {
     : "down";
 }
 
-async function withTimeout<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withTimeout<T>(
+  fn: (signal: AbortSignal) => Promise<T>,
+  timeoutMs = TIMEOUT_MS,
+): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fn(controller.signal);
   } finally {
@@ -43,7 +51,7 @@ async function checkMcp(): Promise<DepResult> {
   if (!mcpUrl) return { status: "not_configured", latencyMs: null, error: "MCP_BACKEND_URL not set" };
   const start = Date.now();
   try {
-    const res = await withTimeout((signal) => fetch(`${mcpUrl}/health`, { signal }));
+    const res = await withTimeout((signal) => fetch(`${mcpUrl}/health`, { signal }), MCP_TIMEOUT_MS);
     return { status: res.ok ? "ok" : "degraded", latencyMs: Date.now() - start };
   } catch (err) {
     return { status: unreachableStatus(err), latencyMs: null, error: "unreachable" };
