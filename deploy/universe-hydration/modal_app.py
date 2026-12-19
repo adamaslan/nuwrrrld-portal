@@ -670,7 +670,7 @@ def _chunks(items: list, size: int):
     schedule=modal.Cron("5 0 * * *"),
     secrets=[_SECRET],
     timeout=3600,
-    retries=modal.Retries(max_retries=1, initial_delay=120.0),
+    retries=modal.Retries(max_retries=1, initial_delay=60.0),
 )
 def hydrate_universe_eod(symbols: list[str] | None = None) -> dict:
     """Walk the universe, compute indicators, post token cards to the portal."""
