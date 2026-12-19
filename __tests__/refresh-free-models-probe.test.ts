@@ -6,7 +6,8 @@
  * invoked by /api/brief: stream: true, max_tokens 350, temperature 0.3, 20s
  * abort. The verdict is the production priming rule — the first visible
  * delta.content token is health; delta.reasoning never counts; [DONE] or
- * stream end without content is "empty". A 1-8 token non-streaming probe was
+ * stream end without content is "empty". Whitespace-only content is also
+ * "empty" here, which is stricter than production on purpose. A 1-8 token non-streaming probe was
  * withdrawn after it falsely reported 0/4 alive while the same models served
  * production seconds later (2026-11-02).
  *

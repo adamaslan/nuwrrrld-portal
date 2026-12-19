@@ -202,3 +202,16 @@ describe("lookup cap", () => {
     expect(res.workflows.filter((w) => !w.latestError)).toHaveLength(24);
   });
 });
+
+describe("null run entries", () => {
+  const workflows = [{ id: 1, name: "w", path: ".github/workflows/w.yml", state: "active" }];
+  const reply = (body: unknown) => ({ ok: true, status: 200, headers: new Headers(), json: async () => body });
+
+  it("skips a null repo-wide run and reports a null targeted run as bad payload", async () => {
+    const res = await getRepoActions("o", "r", async (url: string) =>
+      reply(url.includes("/workflows?") ? { workflows } : { workflow_runs: [null] }),
+    );
+    if (!res.ok) throw new Error(res.detail);
+    expect(res.workflows[0].latestError).toBe("bad_payload");
+  });
+});

@@ -2,7 +2,7 @@
 
 ## Diagnosis
 
-Nov10 production arena and IVV account reads show cash10000, NAV10000, zero positions/orders and no invested performance. `seed-paper-portfolios.mjs` creates accounts/watchlists only. The old engine marks equal/spy but never buys either book, as already documented in paper-trading-v3 F1/D1. The zero is real cash behavior, not evidence of an invested benchmark's return.
+Nov 10 production arena and IVV account reads show cash $10,000, NAV $10,000, zero positions/orders and no invested performance. `seed-paper-portfolios.mjs` creates accounts/watchlists only. The old engine marks equal/spy but never buys either book, as already documented in paper-trading-v3 F1/D1. The zero is real cash behavior, not evidence of an invested benchmark's return.
 
 Read-only sources:
 - https://financial.nuwrrrld.com/api/paper/arena
@@ -10,11 +10,11 @@ Read-only sources:
 
 ## Fix
 
-Cash-only controls display Awaiting first investment - cash only. NAV remains the genuine10000; return/comparison/metrics are unknown, not misleading0. A real invested0% stays0. Cash-only control marks are excluded from their curves and future metric calculations. No historical control prices or returns are invented.
+Cash-only controls display Awaiting first investment - cash only. NAV remains the genuine $10,000; return/comparison/metrics are unknown, not misleading 0. A real invested 0% stays 0. The status console decides this from current open positions, so a control that was invested and later fully liquidated would also read as unknown. Cash-only control marks are excluded from their curves and future metric calculations. No historical control prices or returns are invented.
 
 Initialization is explicitly OFF for every ordinary cron/workflow. Only an approved targeted invocation of the existing authenticated pipeline with `initialize_control=true`, a single `account=equal` or `account=spy`, and a current nonsettle slot enables it. Existing PAPER_CRON_SECRET and production-DB guard are unchanged. No new secret/env/admin/migration needed. Deployment/merge alone must not buy anything. This code is not approval to invoke it.
 
-Before inception, require an active account, pristine starting cash, no positions/orders, exactly the frozen Core50 or IVV watchlist and complete positive fresh prices. Invalid, over30minuteold or over5minutefuture prices deny the entire plan. No partial book. Uses6decimal fractional shares and ordinary slippage inside the10000cash budget. Controls never enter model arbitration, never rebalance and never refill historical/partial books. Fixed Core50 is tested against the canonical seed list.
+Before inception, require an active account, pristine starting cash, no positions/orders, exactly the frozen Core50 or IVV watchlist and complete positive fresh prices. Invalid, over-30-minute-old or over-5-minute-future prices deny the entire plan. No partial book. Uses 6-decimal fractional shares and ordinary slippage inside the $10,000 cash budget. Controls never enter model arbitration, never rebalance and never refill historical/partial books. Fixed Core50 is tested against the canonical seed list.
 
 An account-scoped transaction advisory lock plus guarded run INSERT rechecks no orders/positions and pristine matching cash. Each buy references that new run, so a competing cross-slot inception that loses the guard aborts atomically through FK; same-slot idempotency retains existing behavior. Mocked SQL tests inspect the lock/guard/order construction, but a real PostgreSQL concurrency run has NOT been performed.
 
