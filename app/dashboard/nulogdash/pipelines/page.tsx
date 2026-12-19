@@ -9,6 +9,8 @@ import { RunRow, RunModeBadge, PIPELINE_LABEL } from "./RunComponents";
 import { TriggerControls } from "./_components/TriggerControls";
 import { PaperTradingSection } from "./_components/PaperTradingSection";
 import { ScheduledWorkSection } from "./_components/ScheduledWorkSection";
+import { GcpSection, LiveWorkflowLine } from "./_components/LiveActions";
+import { getRepoActions } from "@/lib/github-actions-status";
 import { listPipelineRuns, type PipelineRunRow } from "@/lib/pipeline-run-log-db";
 import { getPaperAccountStatuses } from "@/lib/paper-status-db";
 import { GITHUB_WORKFLOW_CATALOG, MODAL_APP_CATALOG } from "@/lib/nulogdash-catalog";
@@ -41,6 +43,7 @@ const CATEGORY_LINKS = [
   { href: "#model-pipelines", label: "Model pipelines" },
   { href: "#paper-trading", label: "Paper trading" },
   { href: "#github-actions", label: "GitHub Actions" },
+  { href: "#gcp", label: "GCP" },
   { href: "#modal", label: "Modal" },
   { href: "#recent-runs", label: "Recent runs" },
 ] as const;
@@ -69,9 +72,11 @@ export default async function PipelineRunsPage({
       ? Math.min(parsedLimit, MAX_PAGE_SIZE)
       : DEFAULT_PAGE_SIZE;
 
-  const [runs, paperStatuses] = await Promise.all([
+  const [runs, paperStatuses, portalActions, gcpActions] = await Promise.all([
     listPipelineRuns(limit),
     getPaperAccountStatuses(),
+    getRepoActions("adamaslan", "nuwrrrld-portal"),
+    getRepoActions("adamaslan", "gcp3"),
   ]);
   const latestByPipeline = new Map(
     PIPELINES.map((p) => [p, runs.find((r) => r.pipeline === p) ?? null] as const),
@@ -87,7 +92,7 @@ export default async function PipelineRunsPage({
       <h1>Pipeline runs</h1>
       <NulogdashTabs active="pipelines" />
       <p className="nld-meta">
-        Every scheduled workload and what it last recorded, by category. Model
+        Every scheduled workload and what it last recorded, by category. GitHub Actions and GCP cards also show live run status read from GitHub. Model
         pipelines write <code>pipeline_run_log</code>; paper accounts write{" "}
         <code>paper_runs</code> and <code>paper_nav</code>.{" "}
         {canTrigger
@@ -144,7 +149,12 @@ export default async function PipelineRunsPage({
           description={`${GITHUB_WORKFLOW_CATALOG.length} workflows in .github/workflows. Schedules use UTC unless the workflow declares a timezone; manual runs use workflow_dispatch.`}
           entries={GITHUB_WORKFLOW_CATALOG}
           latestRunFor={latestRunFor}
+          liveLineFor={(entry) => <LiveWorkflowLine result={portalActions} path={entry.source} />}
         />
+      </div>
+
+      <div id="gcp">
+        <GcpSection result={gcpActions} />
       </div>
 
       <div id="modal">
