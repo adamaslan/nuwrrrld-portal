@@ -44,7 +44,7 @@ export interface LiveWorkflow {
   latestError?: RepoActionsFailure;
 }
 
-export type RepoActionsFailure = "rate_limited" | "http_error" | "network" | "bad_payload";
+export type RepoActionsFailure = "rate_limited" | "http_error" | "network" | "bad_payload" | "not_checked";
 
 export type RepoActionsResult =
   | { ok: true; repo: string; fetchedAt: string; workflows: LiveWorkflow[] }
@@ -172,7 +172,10 @@ export async function getRepoActions(
         state: w.state as string,
       }));
 
-    const missing = base_workflows.filter((w) => !latestByPath.has(w.path)).slice(0, MAX_PER_WORKFLOW_LOOKUPS);
+    const unlisted = base_workflows.filter((w) => !latestByPath.has(w.path));
+    const missing = unlisted.slice(0, MAX_PER_WORKFLOW_LOOKUPS);
+    // Past the cap nothing was asked, so these must not read as "no run found".
+    for (const w of unlisted.slice(MAX_PER_WORKFLOW_LOOKUPS)) latestErrorByPath.set(w.path, "not_checked");
     await Promise.all(
       missing.map(async (w) => {
         if (typeof w.id !== "number") {
@@ -250,5 +253,7 @@ export function describeFailure(reason: RepoActionsFailure): string {
       return "Could not reach GitHub.";
     case "bad_payload":
       return "GitHub returned a response this page could not read.";
+    case "not_checked":
+      return "Not checked on this load: the per-workflow lookup limit was reached.";
   }
 }

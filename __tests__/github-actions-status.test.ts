@@ -186,3 +186,19 @@ describe("describeRun", () => {
     }
   });
 });
+
+describe("lookup cap", () => {
+  it("marks workflows past the cap as not checked, never as no run", async () => {
+    const workflows = Array.from({ length: 26 }, (_, i) => ({ id: i + 1, name: `w${i}`, path: `.github/workflows/w${i}.yml`, state: "active" }));
+    const fetchFn = async (url: string) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => (url.includes("/workflows?") ? { workflows } : { workflow_runs: [] }),
+    });
+    const res = await getRepoActions("o", "r", fetchFn);
+    if (!res.ok) throw new Error(res.detail);
+    expect(res.workflows.filter((w) => w.latestError === "not_checked")).toHaveLength(2);
+    expect(res.workflows.filter((w) => !w.latestError)).toHaveLength(24);
+  });
+});
