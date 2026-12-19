@@ -156,7 +156,7 @@ export async function getRepoActions(
     const latestByPath = new Map<string, LiveRun>();
     const latestErrorByPath = new Map<string, RepoActionsFailure>();
     for (const raw of runs) {
-      if (typeof raw.path !== "string") continue;
+      if (!raw || typeof raw.path !== "string") continue;
       // `path` on a run can carry "@refs/heads/main" for reusable workflows.
       const path = raw.path.split("@")[0];
       const run = toRun(raw);
@@ -190,9 +190,10 @@ export async function getRepoActions(
           if (!Array.isArray(one?.workflow_runs)) {
             throw new ApiFailure("bad_payload", "no workflow_runs array");
           }
-          const first = one.workflow_runs[0];
-          if (first) {
-            const run = toRun(first);
+          // Only an empty array is "no run"; a null or malformed entry is a bad payload.
+          if (one.workflow_runs.length > 0) {
+            const first = one.workflow_runs[0];
+            const run = first ? toRun(first) : null;
             if (run) latestByPath.set(w.path, run);
             else latestErrorByPath.set(w.path, "bad_payload");
           }

@@ -262,7 +262,8 @@ export async function probe(apiKey, model, opts = {}) {
       }
       // 200 is not health. Production counts only a visible content token as
       // an answer — a shed free model returns 200 with an empty completion —
-      // so the probe primes the stream and applies the same rule.
+      // so the probe primes the stream and applies a stricter form of that rule
+      // (blank text is not an answer; see contentVerdict).
       const verdict = await contentVerdict(res);
       return { model, latencyMs: Date.now() - started, ...verdict };
     } catch (err) {
@@ -282,8 +283,9 @@ export async function probe(apiKey, model, opts = {}) {
 
 /**
  * Production priming rule on the SSE stream: read until the first visible
- * delta.content token, [DONE], or stream end. Mirrors scanSSEChunk in
- * lib/openrouter.ts: lines not starting with "data: " (control comments such
+ * delta.content token, [DONE], or stream end. One deliberate difference from
+ * scanSSEChunk in lib/openrouter.ts: whitespace-only content counts as empty
+ * here, while production accepts it and does not fall back. Otherwise mirrors it: lines not starting with "data: " (control comments such
  * as ": OPENROUTER PROCESSING") are skipped, malformed JSON lines are
  * skipped, delta.reasoning never counts as an answer, and partial lines are
  * buffered across chunks. Cancels the body as soon as the verdict is decided.

@@ -10,7 +10,7 @@ Read-only sources:
 
 ## Fix
 
-Cash-only controls display Awaiting first investment - cash only. NAV remains the genuine10000; return/comparison/metrics are unknown, not misleading0. A real invested0% stays0. Cash-only control marks are excluded from their curves and future metric calculations. No historical control prices or returns are invented.
+Cash-only controls display Awaiting first investment - cash only. NAV remains the genuine10000; return/comparison/metrics are unknown, not misleading0. A real invested0% stays0. The status console decides this from current open positions, so a control that was invested and later fully liquidated would also read as unknown. Cash-only control marks are excluded from their curves and future metric calculations. No historical control prices or returns are invented.
 
 Initialization is explicitly OFF for every ordinary cron/workflow. Only an approved targeted invocation of the existing authenticated pipeline with `initialize_control=true`, a single `account=equal` or `account=spy`, and a current nonsettle slot enables it. Existing PAPER_CRON_SECRET and production-DB guard are unchanged. No new secret/env/admin/migration needed. Deployment/merge alone must not buy anything. This code is not approval to invoke it.
 
