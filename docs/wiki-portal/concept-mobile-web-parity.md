@@ -7,6 +7,15 @@ sources: [../../lib, ../../lib/shared, ../../app/api, ../../app/dashboard, gcp3-
 
 # Concept — Mobile ⇄ Web Parity (% Synced)
 
+## Portal PR #515 — control accounting evidence, 2026-12-13
+
+Regression tests and corrected corporate-action documentation add no mobile
+feature or shared runtime logic. The historical approximately 62% blended
+headline and existing feature-domain matrix remain unchanged; no new parity
+measurement was performed. The fixed control allocation worksheet is local
+accounting evidence, not a live benchmark certification. See
+[[entity-paper-portfolios]] and [[concept-sync-requirements]].
+
 ## Portal PR #415 — nulogdash quality evidence, 2026-11-21
 
 This adds a versioned evidence reader and quality panel to the portal's

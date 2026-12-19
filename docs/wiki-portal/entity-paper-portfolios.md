@@ -16,6 +16,20 @@ tracks what's actually built against that 8-phase plan.
 
 ## What it is
 
+### Control accounting evidence — PR #515
+
+The synthetic 2026-12-11 worksheet in `../paper-control-inception.md` verifies
+Core 50 and IVV inception shares, residual cash, slippage, and later settle
+returns through mocked engine writes. Equal weights apply at inception only;
+subsequent marks must not generate rebalancing orders. Live funding and real
+PostgreSQL persistence remain unverified.
+
+The design document's prior split-rebasing claim was incorrect: the engine
+keeps quantities fixed and does not credit distributions. These are price-only
+controls, with unresolved corporate-action distortions, not total-return
+benchmarks. This portal-only verification changes no mobile contract; see
+[[concept-mobile-web-parity]] and [[concept-sync-requirements]].
+
 - **Eight accounts**, `paper_accounts.account`: `t1|t2|risk|macro|quant|chair|equal|spy`
   (lowercase — distinct from [[entity-openrouter-client]]'s uppercase
   `CouncilSeat`; `lib/shared/paper-policy.ts`'s `ACCOUNT_SEAT` maps between

@@ -359,10 +359,13 @@ Deliberately pessimistic, because an optimistic simulator is worthless:
   defensive end of the universe, not by going short. (Keeps the accounting, the
   margin model, and the disclaimer story simple; revisit only if the data shows
   RISK is structurally hamstrung.)
-- **Corporate actions:** splits handled by re-basing quantity when the price
-  series jumps against an unchanged position; dividends **ignored** in v1 and
-  called out as a known bias in favor of nothing in particular (it penalizes
-  every account equally except `spy`).
+- **Corporate actions:** dividends are not credited or reinvested. Split
+  quantity/cost-basis adjustments are not implemented in the paper engine;
+  the previous claim of automatic re-basing was incorrect. A raw post-split
+  quote can therefore create a false loss on unchanged shares. These are
+  price-only simulations, not total-return benchmarks; omitted distributions
+  bias accounts differently, including IVV. See the dated hand calculation
+  and limitations in [paper-control-inception.md](paper-control-inception.md).
 - **Delisting/halt:** position marked `void` at last good price, cash returned,
   mirroring the `dropped_at` / `drop_reason` pattern in `followed_ticker_picks`.
 
