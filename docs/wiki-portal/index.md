@@ -17,6 +17,13 @@ _Index navigation and recent main changes reviewed December 13, 2026. Linked pag
 
 Open pull requests are not part of the main-branch status above. Older entries below are historical scope notes, not live checks.
 
+**PR #515, 2026-12-13:** [[entity-paper-portfolios]] records independent control
+allocation evidence and corrected dividend/split limitations. Portal-only
+tests and documentation leave the historical parity headline and matrix
+unchanged; see [[concept-mobile-web-parity]] and [[concept-sync-requirements]].
+
+_Last updated: 2026-11-21 (Nulogdash quality evidence reader; historical mobile parity unchanged)_
+
 **PR #415 scope:** Nulogdash now reads a versioned quality artifact separately
 from operational probe results and labels absent numeric evidence as
 unrecorded. This is portal-only admin reporting; it adds no mobile client,

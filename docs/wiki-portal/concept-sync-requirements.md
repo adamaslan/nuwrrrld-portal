@@ -7,6 +7,14 @@ sources: [../../lib, ../../lib/shared, gcp3-mobile/lib, gcp3-mobile/screens, ../
 
 # Concept — What Each Surface Needs to Sync
 
+## Portal PR #515 — control accounting evidence
+
+No mobile port is owed for the portal's dated synthetic allocation tests.
+Any future consumer of these control returns must preserve the distinction
+between price-only results and total returns: distributions are excluded and
+split reconciliation remains unimplemented. See [[entity-paper-portfolios]]
+and [[concept-mobile-web-parity]]; current parity denominators do not change.
+
 ## Portal PR #415 — Nulogdash quality evidence
 
 The versioned quality evaluator and report reader are portal admin tooling;
