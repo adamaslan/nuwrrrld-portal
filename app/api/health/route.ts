@@ -10,8 +10,8 @@ const TIMEOUT_MS = 5_000;
 // Sessions behind today before the card data counts as stale. One session is
 // normal (today's bar lands after the close); two means the writer missed a run.
 const CARDS_STALE_TRADING_DAYS = 2;
-// Share of tickers whose own newest card must be within a week of the newest
-// card overall. Without it, one fresh card hides a stale universe.
+// Share of active tickers whose own newest card must be within a week of the
+// newest card. Without it, one fresh card hides a stale universe.
 const CARDS_MIN_FRESH_SHARE = 0.8;
 
 type DepStatus = "ok" | "degraded" | "down" | "not_configured";
@@ -66,18 +66,30 @@ async function checkNeon(): Promise<DepResult> {
 async function checkCardFreshness(): Promise<DepResult> {
   const start = Date.now();
   let latest: unknown;
-  let freshShare = 0;
+  let active = 0;
+  let fresh = 0;
   try {
+    // Denominator is the active universe, not the tickers that already have a
+    // card: a registered ticker with no card must count as not fresh.
     const rows = await sql`
-      WITH per_ticker AS (SELECT ticker, MAX(bar_date) AS latest FROM ticker_cards GROUP BY ticker),
+      WITH per_ticker AS (
+             SELECT u.ticker, MAX(c.bar_date) AS latest
+             FROM ticker_universe u LEFT JOIN ticker_cards c ON c.ticker = u.ticker
+             WHERE u.active GROUP BY u.ticker),
            newest AS (SELECT MAX(latest) AS latest FROM per_ticker)
       SELECT newest.latest,
-             COUNT(*) FILTER (WHERE p.latest >= newest.latest - INTERVAL '7 days')::float / COUNT(*) AS fresh_share
-      FROM per_ticker p CROSS JOIN newest GROUP BY newest.latest`;
+             COUNT(p.ticker) AS active,
+             COUNT(*) FILTER (WHERE p.latest >= newest.latest - INTERVAL '7 days') AS fresh
+      FROM newest LEFT JOIN per_ticker p ON TRUE
+      GROUP BY newest.latest`;
     latest = rows[0]?.latest;
-    freshShare = Number(rows[0]?.fresh_share ?? 0);
+    active = Number(rows[0]?.active ?? 0);
+    fresh = Number(rows[0]?.fresh ?? 0);
   } catch {
     return { status: "degraded", latencyMs: null, error: "freshness query failed" };
+  }
+  if (active === 0) {
+    return { status: "degraded", latencyMs: Date.now() - start, error: "no active tickers" };
   }
   if (latest == null) {
     return { status: "degraded", latencyMs: Date.now() - start, error: "ticker_cards is empty" };
@@ -87,11 +99,12 @@ async function checkCardFreshness(): Promise<DepResult> {
     new Date(`${latestIso}T00:00:00Z`),
     new Date(`${newYorkDate(new Date())}T00:00:00Z`),
   );
+  const freshShare = fresh / active;
   const problem =
     staleTradingDays >= CARDS_STALE_TRADING_DAYS
       ? `latest bar ${latestIso} is ${staleTradingDays} trading days old`
       : freshShare < CARDS_MIN_FRESH_SHARE
-        ? `only ${Math.round(freshShare * 100)}% of tickers have a recent card`
+        ? `only ${Math.round(freshShare * 100)}% of active tickers have a recent card`
         : null;
   return {
     status: problem ? "degraded" : "ok",

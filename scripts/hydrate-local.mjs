@@ -235,7 +235,8 @@ async function fetchBarsOnce(symbols, cached = {}) {
           },
           signal: AbortSignal.timeout(ALPACA_REQUEST_TIMEOUT_MS),
         });
-        if (!res.ok) throw new Error(`Alpaca returned ${res.status}: ${await res.text()}`);
+        // A stalled error body must not turn a known HTTP failure into a retry.
+        if (!res.ok) throw new Error(`Alpaca returned ${res.status}: ${await res.text().catch(() => "")}`);
         data = await res.json();
         break;
       } catch (e) {
