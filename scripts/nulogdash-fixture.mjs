@@ -35,6 +35,12 @@ const DEFAULT_FIXTURE_TICKERS = ["AAPL", "MSFT", "NVDA"];
 
 const CHECK_ONLY = process.argv.includes("--check");
 
+/** Split one CSV line, honoring quoted fields and doubled quotes. */
+function splitCsvLine(line) {
+  const fields = line.match(/("(?:[^"]|"")*"|[^,]*)(,|$)/g) ?? [];
+  return fields.map((f) => f.replace(/,$/, "").trim().replace(/^"(.*)"$/, "$1").replace(/""/g, '"').trim());
+}
+
 /** `--csv <path>` swaps the built-in three tickers for the `ticker` column of a
  *  CSV (header row required). Same rules apply: only tickers with a t1 card are
  *  added, and only rows the user does not already have. */
@@ -46,15 +52,13 @@ function loadFixtureTickers() {
     console.error("--csv needs a file path");
     process.exit(1);
   }
-  const [header, ...rows] = readFileSync(path, "utf8").split(/\r?\n/);
-  const col = header.split(",").map((h) => h.trim().toLowerCase()).indexOf("ticker");
+  const [header, ...rows] = readFileSync(path, "utf8").replace(/^\uFEFF/, "").split(/\r?\n/);
+  const col = splitCsvLine(header).map((h) => h.toLowerCase()).indexOf("ticker");
   if (col === -1) {
     console.error(`${path} has no "ticker" column`);
     process.exit(1);
   }
-  const tickers = rows
-    .map((r) => r.split(",")[col]?.trim().toUpperCase())
-    .filter(Boolean);
+  const tickers = rows.map((r) => splitCsvLine(r)[col]?.toUpperCase()).filter(Boolean);
   return [...new Set(tickers)];
 }
 

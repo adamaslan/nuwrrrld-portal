@@ -161,7 +161,7 @@ npm run dev</pre><button class="copy" type="button">Copy</button></div>
   <div class="tbl"><table>
     <thead><tr><th>Status</th><th>Meaning</th><th>First thing to check</th></tr></thead>
     <tbody>
-      <tr><td><code>pass</code></td><td>Called, returned the expected shape.</td><td>Nothing.</td></tr>
+      <tr><td><code>pass</code></td><td>Called, returned an accepted HTTP status. The response body is not checked.</td><td>Nothing.</td></tr>
       <tr><td><code>fail</code></td><td>Called, returned something wrong.</td><td>The redacted reason in the report.</td></tr>
       <tr><td><code>blocked</code></td><td>A precondition was missing.</td><td>Step A1 variables, then A5 server check.</td></tr>
       <tr><td><code>not_run</code></td><td>Excluded on purpose.</td><td>The <code>excluded:</code> prefix on its reason.</td></tr>

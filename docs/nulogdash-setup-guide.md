@@ -25,12 +25,14 @@ Leave it running in its own terminal. Expect `Ready` and `localhost:3000`.
 
 ## Step 3 — set the admin email
 
-This controls who can open `/dashboard/nulogdash`. It edits only the one line,
-and leaves every other value in `.env.local` untouched.
+This controls who can open `/dashboard/nulogdash`. It replaces or appends only
+that one line, using your git email. The address must be the verified primary
+email of the account you sign in with.
 
 ```bash
 cd ~/code/nuwrrrld-portal
-perl -i -pe 's/^NULOGDASH_ADMIN_EMAILS=$/NULOGDASH_ADMIN_EMAILS=chillcoders\@gmail.com/' .env.local
+ADMIN="$(git config user.email)" perl -i -ne 'if (/^NULOGDASH_ADMIN_EMAILS=/) { print "NULOGDASH_ADMIN_EMAILS=$ENV{ADMIN}\n"; $f=1 } else { print } END { exit 0 }' .env.local
+grep -q '^NULOGDASH_ADMIN_EMAILS=' .env.local || printf '\nNULOGDASH_ADMIN_EMAILS=%s\n' "$(git config user.email)" >> .env.local
 ```
 
 Verify:
@@ -39,30 +41,22 @@ Verify:
 grep -E '^NULOGDASH_ADMIN_EMAILS=' .env.local
 ```
 
-Expect `NULOGDASH_ADMIN_EMAILS=chillcoders@gmail.com`.
+Expect one line with your email.
 
-## Step 4 — set the session cookie
+## Step 4 — let the sweep mint its own session
 
-🖱 **Dashboard:** no CLI equivalent. The cookie only exists in a signed-in
-browser.
-
-1. Open http://localhost:3000 and sign in as a dedicated test user.
-2. DevTools → Application → Cookies → `localhost` → copy the value of `__session`.
-3. Put it in `.env.local` without printing it. This reads from the clipboard (macOS):
+The sweep mints and refreshes a session from `CLERK_SECRET_KEY` and
+`E2E_CLERK_TEST_EMAIL` (a dedicated test user). A `NULOGDASH_SESSION_COOKIE`
+value overrides this and is never refreshed, so clear any stale one.
 
 ```bash
 cd ~/code/nuwrrrld-portal
-COOKIE="$(pbpaste)" perl -i -pe 's/^NULOGDASH_SESSION_COOKIE=.*$/"NULOGDASH_SESSION_COOKIE=".$ENV{COOKIE}/e' .env.local
+perl -i -pe 's/^NULOGDASH_SESSION_COOKIE=.*$/NULOGDASH_SESSION_COOKIE=/' .env.local
+grep -cE '^(CLERK_SECRET_KEY|E2E_CLERK_TEST_EMAIL)=.+' .env.local
 ```
 
-Verify (prints only the length, never the value):
-
-```bash
-awk -F= '$1=="NULOGDASH_SESSION_COOKIE"{print length($0)-length($1)-1" chars"}' .env.local
-```
-
-Expect a number well above 0 (a Clerk JWT is several hundred characters).
-The cookie expires quickly, so redo this step if auth features go back to `blocked`.
+Expect `2`. Setting `NULOGDASH_SESSION_COOKIE` by hand (the `__session` cookie
+from a signed-in browser) is only for diagnosing a minting failure.
 
 ## Step 5 — run the sweep
 
