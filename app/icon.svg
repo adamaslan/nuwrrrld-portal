@@ -1,5 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0b1120"/>
-  <text x="32" y="41" font-family="Arial, Helvetica, sans-serif" font-size="24" font-weight="700"
-        fill="#12c8d8" text-anchor="middle">NWF</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<desc>NWF favicon, v5 letters (76.5% of box, W condensed 0.758) in a tile-filling frame. Letters as paths, no font needed.</desc>
+<rect width="64" height="64" fill="#ffffff"/>
+<rect x="2" y="2" width="60" height="60" fill="none" stroke="#111111" stroke-width="4"/>
+<rect x="4" y="36" width="24" height="24" fill="#111111"/>
+<rect x="20" y="24" width="24" height="24" fill="#111111"/>
+<rect x="36" y="12" width="24" height="24" fill="#111111"/>
+<path d="M757 0H504L243 503H239Q241 480 243.0 447.5Q245 415 246.5 382.0Q248 349 248 322V0H77V714H329L589 218H592Q591 241 589.0 272.0Q587 303 586.0 335.0Q585 367 585 391V714H757Z" fill="#ffffff" transform="translate(16.000,48.000) scale(0.02571,-0.02571) translate(-417.000,-357.000)"/>
+<path d="M1024 714 848 0H620L552 311Q550 320 546.0 341.0Q542 362 536.5 389.0Q531 416 527.0 442.0Q523 468 521 486Q519 468 514.5 442.0Q510 416 505.0 389.0Q500 362 495.5 341.0Q491 320 489 311L420 0H192L15 714H201L279 356Q282 343 287.0 318.5Q292 294 297.5 266.0Q303 238 308.0 211.5Q313 185 315 167Q319 197 325.5 236.0Q332 275 340.0 314.5Q348 354 355.5 388.0Q363 422 368 444L431 714H610L671 444Q676 423 683.5 388.5Q691 354 699.0 314.0Q707 274 714.0 235.0Q721 196 724 167Q727 192 734.0 229.0Q741 266 748.0 301.5Q755 337 759 355L838 714Z" fill="#ffffff" transform="translate(32.000,36.000) scale(0.01949,-0.02571) translate(-519.500,-357.000)"/>
+<path d="M267 0H77V714H499V559H267V423H481V268H267Z" fill="#ffffff" transform="translate(48.000,24.000) scale(0.02571,-0.02571) translate(-288.000,-357.000)"/>
 </svg>

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import CookiePreferencesLink from "@/components/CookiePreferencesLink";
@@ -16,7 +17,7 @@ export function PreLoginNav() {
   );
   return (
     <nav className="topbar" aria-label="Primary navigation">
-      <Link className="brand" href="/" aria-label="NuWrrrld Financial home"><span className="brand-mark" aria-hidden="true">NWF</span><span>NuWrrrld Financial</span></Link>
+      <Link className="brand" href="/" aria-label="NuWrrrld Financial home"><Image className="brand-mark" src="/nwf-brand-mark.svg" alt="" width={36} height={36} unoptimized /><span>NuWrrrld Financial</span></Link>
       <div className="navlinks">
         {primary.map(item)}
         <details className="nav-secondary"><summary>Explore</summary><div className="nav-secondary-links">{secondary.map(item)}</div></details>
