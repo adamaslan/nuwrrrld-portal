@@ -2,7 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ auth: vi.fn(), user: vi.fn(), users: vi.fn(), get: vi.fn(), update: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: m.auth, currentUser: m.user, clerkClient: async () => ({ users: { getUserList: m.users, getUser: m.get, updateUserMetadata: m.update } }) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-import { grantBeta, revokePendingBeta } from "@/lib/nulogdash-beta-actions";
+import { grantBeta, renewBeta, revokePendingBeta } from "@/lib/nulogdash-beta-actions";
 import { betaEmailId, BETA_EMAIL_KEY } from "@/lib/beta-email-registry";
 import { buildBetaGrant } from "@/lib/beta-grant-admin";
 import { __resetRateLimitState } from "@/lib/rate-limit";
@@ -60,4 +60,66 @@ describe("verified-email beta enrollment", () => {
  it("preserves configured MFA-off policy", async () => { process.env.NULOGDASH_REQUIRE_MFA="false";m.user.mockResolvedValue({...owner(),twoFactorEnabled:false});expect(await grantBeta(input)).toMatchObject({ok:true}); });
  it("revokes only current admin's hashed private key", async () => { const id=betaEmailId("new@example.com");expect(await revokePendingBeta({emailId:id})).toMatchObject({ok:true});expect(m.update).toHaveBeenCalledWith("user_owner",{privateMetadata:{[BETA_EMAIL_KEY]:{[id]:null}}}); });
  it("rejects forged registry keys", async () => {expect(await revokePendingBeta({emailId:"../other"})).toMatchObject({ok:false});expect(m.update).not.toHaveBeenCalled();});
+});
+
+
+describe("renew an existing direct beta Pro grant", () => {
+ const target = { userId: "user_tester", expectedEmail: "tester@example.com", expectedExpiry: "2026-12-12", expiresAt: "2099-03-01" };
+ const tester = (beta: unknown = { tier: "pro", grantedAt: "2026-10-13", expiresAt: target.expectedExpiry, note: "keep", grantedBy: "invite" }) => ({
+  primaryEmailAddressId: "email_tester",
+  emailAddresses: [{ id: "email_tester", emailAddress: target.expectedEmail, verification: { status: "verified" } }],
+  publicMetadata: { beta, unrelated: "keep" },
+ });
+
+ beforeEach(() => {
+  m.get.mockResolvedValue(tester());
+  m.update.mockResolvedValue(tester({ tier: "pro", expiresAt: target.expiresAt }));
+ });
+
+ it("reactivates an expired grant, patching only its expiry and not sending anything", async () => {
+  expect(await renewBeta(target)).toMatchObject({ ok: true, message: expect.stringContaining(target.expiresAt) });
+  expect(m.get).toHaveBeenCalledWith(target.userId);
+  expect(m.users).not.toHaveBeenCalled();
+  expect(m.update).toHaveBeenCalledExactlyOnceWith(target.userId, { publicMetadata: { beta: { expiresAt: target.expiresAt } } });
+ });
+
+ it("extends but cannot shorten an active grant", async () => {
+  m.get.mockResolvedValue(tester({ tier: "pro", expiresAt: "2099-02-04T00:00:00.000Z" }));
+  const active = { ...target, expectedExpiry: "2099-02-04T00:00:00.000Z" };
+  expect(await renewBeta({ ...active, expiresAt: "2099-02-04" })).toMatchObject({ ok: false });
+  expect(await renewBeta({ ...active, expiresAt: "2099-01-01" })).toMatchObject({ ok: false });
+  expect(m.update).not.toHaveBeenCalled();
+  expect(await renewBeta(active)).toMatchObject({ ok: true });
+ });
+
+ it.each(["", "2026-01-01", "2099-02-29", " 2099-03-01", null, 20990301])("rejects bad expiry %j without a write", async (expiresAt) => {
+  expect(await renewBeta({ ...target, expiresAt } as Parameters<typeof renewBeta>[0])).toMatchObject({ ok: false });
+  expect(m.update).not.toHaveBeenCalled();
+ });
+
+ it.each([null, { tier: "free", expiresAt: target.expectedExpiry }, { tier: "pro", expiresAt: null }, { tier: "pro", expiresAt: "2099-01-01" }])("rejects absent, non-Pro, permanent or stale grants (%j)", async (beta) => {
+  m.get.mockResolvedValue(tester(beta));
+  expect(await renewBeta(target)).toMatchObject({ ok: false });
+  expect(m.update).not.toHaveBeenCalled();
+ });
+
+ it("does not report success if a concurrent revoke leaves only the patched date", async () => {
+  m.update.mockResolvedValue(tester({ expiresAt: target.expiresAt }));
+  expect(await renewBeta(target)).toMatchObject({ ok: false, error: expect.stringContaining("could not be confirmed") });
+ });
+
+ it("does not write if the primary verified email differs from the row", async () => {
+  expect(await renewBeta({ ...target, expectedEmail: "other@example.com" })).toMatchObject({ ok: false });
+  expect(m.update).not.toHaveBeenCalled();
+ });
+
+ it("does not allow forged account IDs, signed-out callers or administrators missing MFA", async () => {
+  expect(await renewBeta({ ...target, userId: "../another-user" })).toMatchObject({ ok: false });
+  m.user.mockResolvedValue({ ...owner(), twoFactorEnabled: false });
+  await expect(renewBeta(target)).rejects.toThrow("configured MFA");
+  m.auth.mockResolvedValue({ userId: null });
+  await expect(renewBeta(target)).rejects.toThrow("Not authenticated");
+  expect(m.get).not.toHaveBeenCalled();
+  expect(m.update).not.toHaveBeenCalled();
+ });
 });
