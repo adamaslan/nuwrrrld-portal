@@ -191,28 +191,59 @@ describe("council-db", () => {
     const second = await mod.checkAndBumpQuota("u1", 5);
     expect(second).toMatchObject({ allowed: true, used: 2, limit: 5, bumped: true });
 
-    // Refund then re-bump lands back on 2.
-    await mod.refundQuota("u1");
+    // Refund (against the date the bump booked) then re-bump lands back on 2.
+    await mod.refundQuota("u1", second.usageDate!);
     expect(await mod.checkAndBumpQuota("u1", 5)).toMatchObject({ allowed: true, used: 2 });
 
     // Refund with no row is a no-op and never drives the count negative.
-    await mod.refundQuota("u2");
-    await mod.refundQuota("u2");
-    await mod.refundQuota("u2");
+    const fixedDate = "2000-01-01";
+    await mod.refundQuota("u2", fixedDate);
+    await mod.refundQuota("u2", fixedDate);
+    await mod.refundQuota("u2", fixedDate);
     expect(await mod.checkAndBumpQuota("u2", 1)).toMatchObject({ allowed: true, used: 1, bumped: true });
     expect(await mod.checkAndBumpQuota("u2", 1)).toMatchObject({ allowed: false, used: 1, bumped: false });
 
     // The floor really bites: an existing row refunded past zero stays at zero
     // (without `deliberations > 0` the second refund would leave -1, and the
     // next bump would report used: 0).
-    expect(await mod.checkAndBumpQuota("u3", 5)).toMatchObject({ allowed: true, used: 1, bumped: true });
-    await mod.refundQuota("u3");
-    await mod.refundQuota("u3");
+    const u3 = await mod.checkAndBumpQuota("u3", 5);
+    expect(u3).toMatchObject({ allowed: true, used: 1, bumped: true });
+    await mod.refundQuota("u3", u3.usageDate!);
+    await mod.refundQuota("u3", u3.usageDate!);
     expect(await mod.checkAndBumpQuota("u3", 5)).toMatchObject({ allowed: true, used: 1, bumped: true });
   };
 
   it("round-trips against SQLite", () => run(loadWithSqlite));
   it.skipIf(!hasNeon)("round-trips against Neon", () => run(loadWithNeon));
+
+  it("refunds the booked usage date, not CURRENT_DATE (SQLite, cross-date)", async () => {
+    // Deterministic: seed a fixed past-day row next to today's real row, then
+    // refund the past day. Only the booked day may move; today must not.
+    vi.resetModules();
+    const db = new DatabaseSync(":memory:");
+    loadSchema(db);
+    vi.doMock("@/lib/db", () => ({ default: createSqliteSql(db) }));
+    try {
+      const mod = await import("@/lib/council-db");
+      const today = await mod.checkAndBumpQuota("u9", 5);
+      expect(today).toMatchObject({ allowed: true, used: 1, bumped: true });
+      db.prepare("INSERT INTO council_usage (user_id, usage_date, deliberations) VALUES (?, ?, ?)")
+        .run("u9", "2000-01-01", 2);
+
+      await mod.refundQuota("u9", "2000-01-01");
+
+      const rows = db
+        .prepare("SELECT usage_date, deliberations FROM council_usage WHERE user_id = ? ORDER BY usage_date")
+        .all("u9");
+      expect(rows).toEqual([
+        { usage_date: "2000-01-01", deliberations: 1 },
+        { usage_date: today.usageDate, deliberations: 1 },
+      ]);
+    } finally {
+      vi.doUnmock("@/lib/db");
+      vi.resetModules();
+    }
+  });
 });
 
 describe("disclaimer-db", () => {
