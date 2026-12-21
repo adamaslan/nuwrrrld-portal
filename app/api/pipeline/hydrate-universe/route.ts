@@ -29,7 +29,7 @@ import sql from "@/lib/db";
 import { ALPACA_FEED, LOOKBACK_DAYS } from "@/lib/shared/hydration-constants";
 import { newYorkDate } from "@/scripts/lib/hydrate-indicators.mjs";
 import { bearerTokenMatches } from "@/lib/http-auth";
-import { buildCard, type CardUniverse, type FrameStats } from "@/lib/shared/card-policy";
+import { buildCard, cardNumerics, type CardUniverse, type FrameStats } from "@/lib/shared/card-policy";
 import { isCryptoShaped, normalizeTicker } from "@/lib/shared/signal-policy";
 import {
   coverageForDate,
@@ -71,6 +71,9 @@ interface HydrateRow {
   volatilityPercentile?: number | null;
   confluenceScore?: number | null;
   direction?: VerdictDirection | null;
+  /** Close of the last bar the indicators were computed from. Optional: an
+   *  older host that omits it stores no price, never a guessed one. */
+  close?: number | null;
   /** Bar-series health measured by the compute host (Phase 3.2). Optional: a
    *  host that omits it makes `dataQuality` fall back to field-completeness. */
   frameStats?: {
@@ -337,9 +340,10 @@ export async function POST(req: NextRequest) {
     };
 
     const frameStats = parseFrameStats(row.frameStats);
+    const numerics = cardNumerics(row);
     for (const horizon of HORIZONS) {
       const card = buildCard(ticker, universe, input, horizon, frameStats);
-      cards.push({ ...card, source, sourceRunId: body.runId ?? null, barDate, isFinal, computedAt: new Date().toISOString(), observedAt });
+      cards.push({ ...card, source, sourceRunId: body.runId ?? null, barDate, isFinal, computedAt: new Date().toISOString(), observedAt, numerics });
     }
   }
 

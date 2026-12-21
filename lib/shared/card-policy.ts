@@ -356,3 +356,45 @@ export function explainCallCount(cardCount: number, batchSize: number): number {
 function clamp(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
+
+/**
+ * Raw measurements behind a card, stored in `ticker_cards.numerics` for audit
+ * and display. The tokens stay the card; these are the numbers the producer
+ * measured on the same bar, so a reader can show "RSI 52.31" instead of a dash
+ * without decoding a token bucket back into a made-up number.
+ *
+ * Every field is optional and `null` means "not measured". `close` is the last
+ * bar's close the indicators were computed from, not a live quote. MACD is
+ * absent on purpose: producers only compute a cross direction, never a value.
+ */
+export interface CardNumerics {
+  rsi?: number | null;
+  adx?: number | null;
+  volatilityPercentile?: number | null;
+  confluenceScore?: number | null;
+  close?: number | null;
+  /** Fib ladder folded in by the engine's live mode (lib/engine-db.ts). */
+  engine_fib?: unknown;
+}
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** Build the numerics a producer stores beside a card. Non-finite values
+ *  become null so NaN or Infinity never reaches the jsonb column. */
+export function cardNumerics(row: {
+  rsi?: unknown;
+  adx?: unknown;
+  volatilityPercentile?: unknown;
+  confluenceScore?: unknown;
+  close?: unknown;
+}): CardNumerics {
+  return {
+    rsi: finiteOrNull(row.rsi),
+    adx: finiteOrNull(row.adx),
+    volatilityPercentile: finiteOrNull(row.volatilityPercentile),
+    confluenceScore: finiteOrNull(row.confluenceScore),
+    close: finiteOrNull(row.close),
+  };
+}
