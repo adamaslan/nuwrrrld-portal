@@ -6,6 +6,7 @@ import {
   saveDigest,
   saveUserDigest,
 } from "@/lib/digest-cache-db";
+import { hydrateReturns } from "@/lib/signal-returns-hydrate";
 
 export const globalDigestCache: { digest: DigestPayload | null; pushedAt: number } = {
   digest: null,
@@ -69,6 +70,14 @@ async function fetchLiveSignals(): Promise<unknown> {
   }
 }
 
+/** The digest from the fallback chain below, with trailing returns filled in. */
+export async function getOrFetchDigest(
+  userId: string | null | undefined,
+): Promise<(DigestPayload & { degraded?: boolean }) | null> {
+  const digest = await resolveDigest(userId);
+  return digest ? hydrateReturns(digest) : null;
+}
+
 /**
  * Single source of truth for the signals-digest fallback chain, shared by
  * the /api/signals/digest route and the server-rendered signals page — both
@@ -79,7 +88,7 @@ async function fetchLiveSignals(): Promise<unknown> {
  * (caches on success) -> global cache (however stale: in-memory, then the newest
  * durable Neon row, which survives cold starts) marked degraded -> null.
  */
-export async function getOrFetchDigest(
+async function resolveDigest(
   userId: string | null | undefined,
 ): Promise<(DigestPayload & { degraded?: boolean }) | null> {
   // 1. Per-user: L1 in-memory, then durable Neon (survives cold starts).
