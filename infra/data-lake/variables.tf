@@ -76,9 +76,9 @@ variable "budget_alert_usd" {
 }
 
 variable "create_external_tables" {
-  description = "Phase 4 switch. Every prefix in gold_tables must already hold at least one Parquet file."
+  description = "Phase 4 switch, applied 2026-12-08. Keep true: false plans the destruction of the live tables."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "gold_tables" {

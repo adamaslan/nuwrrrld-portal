@@ -6,13 +6,19 @@ name: Export to lake
 
 on:
   schedule:
-    - cron: "7 23 * * 1-5"   # after hydrate-universe (22:30 UTC); odd minute avoids top-of-hour delays
+    # Tue-Sat, morning ET: exports the previous weekday, Friday included. Leaves
+    # about 14 hours of GitHub delay before "yesterday" (ET) would change.
+    - cron: "7 14 * * 2-6"
   workflow_dispatch:
     inputs:
       backfill:
         description: "Export all history instead of yesterday"
         type: boolean
         default: false
+      day:
+        description: "Export one day, YYYY-MM-DD (blank = yesterday ET)"
+        type: string
+        default: ""
       full_copy:
         description: "One-off: export every non-user table in full under bronze/full/ (adds a new copy each run)"
         type: boolean
@@ -73,11 +79,14 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.LAKE_EXPORT_DATABASE_URL }}   # read-only role lake_export_ro
           OUT_DIR: out
+          IN_DAY: ${{ inputs.day }}
         run: |
           if [ "${{ inputs.full_copy }}" = "true" ]; then
             python scripts/export_lake.py --full-copy
           elif [ "${{ inputs.backfill }}" = "true" ]; then
             python scripts/export_lake.py --backfill
+          elif [ -n "${IN_DAY}" ]; then
+            python scripts/export_lake.py --day "${IN_DAY}"
           else
             python scripts/export_lake.py
           fi
