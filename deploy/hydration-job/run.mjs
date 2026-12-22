@@ -5,11 +5,11 @@
  * result to CockroachDB as the last step of every scheduled run.
  *
  * Slots are decided from the exchange calendar before anything is fetched
- * (see slotFor). A closed day or a run before the open stops there, unless
- * --force is passed by hand. Scheduled at 9:50, 12:20 and 16:20 New York.
+ * (see slotFor). A closed day or a run before the open stops there.
+ * Scheduled at 9:50, 12:20 and 16:20 New York.
  *
  * - readiness (open to open + SIP delay): no feed prices exist yet, so nothing is
- *   fetched. Only the copy runs.
+ *   fetched. Readiness is a skip, not a successful data run.
  * - intraday (the session, until close + SIP delay; 9:50 and 12:20):
  *   hydrate-local --intraday, then the copy. Partial bars are stored with
  *   is_final=false and are backed up too, because the backup mirrors Neon.
@@ -30,6 +30,7 @@ import { newYorkDate } from "../../scripts/lib/hydrate-indicators.mjs";
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 // Same cap as hydrate-universe.yml: far more than the known dead symbols.
 const MAX_UNSERVABLE = 50;
+const MIN_SESSION_COVERAGE = 0.95;
 // The hydrate and engine scripts talk to the portal, never to a database.
 const DATABASE_ENV = ["SOURCE_DATABASE_URL", "COCKROACH_DATABASE_URL"];
 
@@ -83,6 +84,7 @@ export function slotFor(session, now = new Date()) {
 
 const SKIP_REASON = {
   closed: "exchange closed today (holiday or weekend)",
+  readiness: "the feed is still delayed past the open",
   "before-open": "before the session opens",
 };
 
@@ -91,7 +93,7 @@ export function hydrationProblem(logText) {
   const done = parseDoneLine(logText);
   if (!done) return "hydration printed no single [done] line";
   const n = (key) => Number(done[key] ?? 0);
-  if (done.status === "skipped" && n("total") === 0) return null;
+  if (done.status === "skipped") return "hydration skipped";
   if (done.status === "fail") return "hydration status is fail";
   if (n("total") > 0 && n("written") === 0
       && !(n("skipped") > 0 && n("post-failures") === 0 && n("calc-errors") === 0)) {
@@ -129,6 +131,17 @@ async function latestPortalBarDate(env) {
   return String(latestBarDate).slice(0, 10);
 }
 
+async function sessionCoverage(env, barDate, requireFinal) {
+  const url = new URL("/api/pipeline/hydrate-universe", env.PORTAL_URL);
+  url.search = new URLSearchParams({ meta: "session-coverage", barDate, final: String(requireFinal) });
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${env.PORTAL_PUSH_SECRET}` },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`portal session coverage returned ${response.status}`);
+  return response.json();
+}
+
 async function copy(options) {
   const { copyToCockroach } = await import("./cockroach-copy.mjs");
   return copyToCockroach(options);
@@ -136,7 +149,8 @@ async function copy(options) {
 
 export async function runHydration({
   env = process.env, args = [], now = new Date(),
-  run = runScript, sessionFor = exchangeSession, latestBarDate = latestPortalBarDate, copyStep = copy,
+  run = runScript, sessionFor = exchangeSession, latestBarDate = latestPortalBarDate,
+  coverageForSession = sessionCoverage, copyStep = copy,
 } = {}) {
   // Checked first so a half-configured job stops before it writes anything.
   for (const name of ["PORTAL_URL", "PORTAL_PUSH_SECRET", "ALPACA_API_KEY", "ALPACA_API_SECRET", ...DATABASE_ENV]) {
@@ -144,53 +158,72 @@ export async function runHydration({
   }
   const dryRun = env.ENABLE_HYDRATION_WRITES !== "true";
   const dryFlag = dryRun ? ["--dry-run"] : [];
-  const force = args.includes("--force");
+  const marketDate = newYorkDate(now);
   const slot = slotFor(await sessionFor(env, now), now);
-  console.log(`[job] slot=${slot} dryRun=${dryRun} force=${force}`);
-  // Stops before any fetch or copy, so a closed day or an early run costs nothing.
-  if (!force && (slot === "closed" || slot === "before-open")) {
+  console.log(`[job] slot=${slot} market-date=${marketDate} dry-run=${dryRun}`);
+  if (SKIP_REASON[slot]) {
     console.log(`[job] skip: ${SKIP_REASON[slot]}`);
     return { slot, ran: false };
   }
 
-  // The last step of every run that gets this far.
+  async function proveCards(log, requireFinal) {
+    const receipt = parseDoneLine(log);
+    if (receipt?.status === "skipped") return false;
+    const problem = hydrationProblem(log);
+    if (problem) throw new Error(problem);
+    if (dryRun) {
+      const total = Number(receipt.total);
+      const usable = Number(receipt["session-symbols"]);
+      if (receipt.status !== "dry-run" || receipt["session-date"] !== marketDate ||
+          !Number.isSafeInteger(total) || total <= 0 || !Number.isSafeInteger(usable) ||
+          usable > total || usable / total < MIN_SESSION_COVERAGE) {
+        throw new Error(`dry-run coverage is insufficient for session ${marketDate}`);
+      }
+    } else {
+      if (!["ok", "degraded"].includes(receipt.status)) {
+        throw new Error(`hydration coverage status ${receipt.status} is not usable for ${marketDate}`);
+      }
+      const latest = await latestBarDate(env);
+      if (latest !== marketDate) throw new Error(`stale or unexpected portal bar date: expected ${marketDate}`);
+      const result = await coverageForSession(env, marketDate, requireFinal);
+      if (result.barDate !== marketDate || result.final !== requireFinal ||
+          !Number.isSafeInteger(result.active) || result.active <= 0 || !Number.isSafeInteger(result.covered) ||
+          result.covered > result.active || result.covered / result.active < MIN_SESSION_COVERAGE) {
+        throw new Error(`insufficient portal session coverage for ${marketDate}`);
+      }
+    }
+    return true;
+  }
+
   const copyToBackup = async () => copyStep({
     sourceUrl: env.SOURCE_DATABASE_URL,
     targetUrl: env.COCKROACH_DATABASE_URL,
-    expectedBarDate: await latestBarDate(env),
+    // No current-day rows can be required from a writer-disabled run.
+    expectedBarDate: dryRun ? await latestBarDate(env) : marketDate,
     full: args.includes("--full-copy"),
     dryRun,
   });
 
-  if (!force && slot === "readiness") {
-    console.log("[job] readiness: the feed is still delayed past the open, so nothing is fetched; copying only");
-    await copyToBackup();
-    return { slot, ran: true, mode: "copy-only" };
-  }
-
   const scriptEnv = { ...env, HOST: "gcp" };
   for (const name of DATABASE_ENV) delete scriptEnv[name];
 
-  if (slot === "intraday" || slot === "readiness") {
-    // Partial bars only. The engine reads final data, so it doesn't run here.
-    const log = await run("scripts/hydrate-local.mjs", ["--intraday", ...dryFlag], scriptEnv);
-    const problem = hydrationProblem(log);
-    if (problem) throw new Error(problem);
-    await copyToBackup();
-    console.log("[job] intraday: partial bars stored with is_final=false and copied; engine skipped");
-    return { slot, ran: true, mode: "intraday" };
+  const intraday = slot === "intraday";
+  const log = await run("scripts/hydrate-local.mjs", [...(intraday ? ["--intraday"] : []), ...dryFlag], scriptEnv);
+  if (!(await proveCards(log, !intraday))) {
+    console.log(`[job] skip: hydration worker skipped ${marketDate}; no engine or copy`);
+    return { slot, ran: false };
   }
-
-  const log = await run("scripts/hydrate-local.mjs", dryFlag, scriptEnv);
-  const problem = hydrationProblem(log);
-  if (problem) throw new Error(problem);
-
-  await run("scripts/engine-bars.mjs", dryFlag, scriptEnv);
-  if (!dryRun) await run("scripts/engine-run.mjs", ["--mode=shadow"], scriptEnv);
-
+  if (!intraday) {
+    await run("scripts/engine-bars.mjs", dryFlag, scriptEnv);
+    if (!dryRun) await run("scripts/engine-run.mjs", ["--mode=shadow"], scriptEnv);
+  }
   await copyToBackup();
-  console.log("[job] complete");
-  return { slot, ran: true, mode: "settled" };
+  if (dryRun) {
+    console.log("[job] dry run complete: no Portal or backup writes");
+  } else {
+    console.log(intraday ? "[job] intraday session verified and copied; engine skipped" : "[job] settled session verified and copied");
+  }
+  return { slot, ran: true, mode: intraday ? "intraday" : "settled" };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

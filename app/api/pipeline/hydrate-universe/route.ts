@@ -130,6 +130,21 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ ok: true, latestBarDate, staleTradingDays });
   }
 
+  if (params.get("meta") === "session-coverage") {
+    const barDate = params.get("barDate") ?? "";
+    const final = params.get("final");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(barDate) || (final !== "true" && final !== "false")) {
+      return NextResponse.json({ error: "barDate and final are required" }, { status: 400 });
+    }
+    const rows = await sql`
+      SELECT COUNT(*) AS active, COUNT(*) FILTER (WHERE EXISTS (
+        SELECT 1 FROM ticker_cards c WHERE c.ticker = u.ticker AND c.bar_date = ${barDate}
+          AND (NOT ${final === "true"} OR c.is_final)
+      )) AS covered FROM ticker_universe u WHERE u.active
+    `;
+    return NextResponse.json({ barDate, final: final === "true", active: Number(rows[0]?.active), covered: Number(rows[0]?.covered) });
+  }
+
   if (params.get("meta") === "bars") {
     const symbols = (params.get("symbols") ?? "").split(",").map(normalizeTicker);
     if (!symbols.length || symbols.length > 150 || symbols.some((s) => !s)) {

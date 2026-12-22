@@ -12,8 +12,12 @@ import {
   copyBetween,
   selectSql,
   upsertSql,
+  readbackSql,
+  writeVerifiedBatch,
 } from "@/deploy/hydration-job/cockroach-copy.mjs";
 
+const DRY = "[done] status=dry-run written=100 skipped=0 calc-errors=0 post-failures=0 unservable=0 total=100 session-date=2026-12-21 session-symbols=97\n";
+const SKIPPED = "[done] status=skipped written=0 calc-errors=0 post-failures=0 unservable=0 total=0\n";
 const GOOD = "[done] status=ok written=2000 skipped=0 calc-errors=0 post-failures=0 unservable=25 total=1033\n";
 const ENV = {
   NODE_ENV: "test" as const,
@@ -35,7 +39,7 @@ function harness(overrides: Record<string, unknown> = {}) {
   const run = vi.fn(async (script: string, args: string[], env: Record<string, string>) => {
     calls.push([script, ...args].join(" "));
     childEnvs.push(env);
-    return GOOD;
+    return args.includes("--dry-run") ? DRY : GOOD;
   });
   const options = {
     env: { ...ENV, ENABLE_HYDRATION_WRITES: "true" },
@@ -43,6 +47,7 @@ function harness(overrides: Record<string, unknown> = {}) {
     run,
     sessionFor: async () => REGULAR,
     latestBarDate: async () => "2026-12-21",
+    coverageForSession: async (_env: unknown, barDate: string, final: boolean) => ({ barDate, final, active: 100, covered: 97 }),
     copyStep,
     ...overrides,
   };
@@ -150,10 +155,10 @@ describe("slotFor and the three weekday slots", () => {
     expect(h.copyStep).not.toHaveBeenCalled();
   });
 
-  it("fetches nothing at 9:35 and only copies", async () => {
+  it("reports a no-write skip at 9:35 rather than copying yesterday", async () => {
     const h = harness({ now: new Date("2026-12-21T14:35:00Z") });
-    expect(await runHydration(h.options)).toEqual({ slot: "readiness", ran: true, mode: "copy-only" });
-    expect(h.calls).toEqual(["copy"]);
+    expect(await runHydration(h.options)).toEqual({ slot: "readiness", ran: false });
+    expect(h.calls).toEqual([]);
   });
 
   it("skips a run before the open", async () => {
@@ -189,6 +194,34 @@ describe("slotFor and the three weekday slots", () => {
     expect(h.copyStep).not.toHaveBeenCalled();
   });
 
+  it.each([MIDDAY, EVENING])("does not continue after a skipped child at %s", async (now) => {
+    const run = vi.fn(async () => SKIPPED);
+    const h = harness({ run, now });
+    expect(await runHydration(h.options)).toEqual({ slot: now === MIDDAY ? "intraday" : "after-session", ran: false });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(h.copyStep).not.toHaveBeenCalled();
+  });
+
+  it("stops the close chain when the child succeeded using stale data", async () => {
+    const h = harness({ latestBarDate: async () => "2026-12-18" });
+    await expect(runHydration(h.options)).rejects.toThrow("stale");
+    expect(h.calls).toEqual(["scripts/hydrate-local.mjs"]);
+  });
+
+  it("stops the close chain before engine/copy if final session coverage is thin", async () => {
+    const coverageForSession = vi.fn(async (_env, barDate, final) => ({ barDate, final, active: 100, covered: 90 }));
+    const h = harness({ coverageForSession });
+    await expect(runHydration(h.options)).rejects.toThrow("insufficient portal session coverage");
+    expect(coverageForSession.mock.calls[0].slice(1)).toEqual(["2026-12-21", true]);
+    expect(h.calls).toEqual(["scripts/hydrate-local.mjs"]);
+  });
+
+  it("does not call an outdated dry-run receipt successful", async () => {
+    const h = harness({ env: { ...ENV, ENABLE_HYDRATION_WRITES: "false" }, run: async () => DRY.replace("2026-12-21", "2026-12-18") });
+    await expect(runHydration(h.options)).rejects.toThrow("dry-run coverage");
+    expect(h.copyStep).not.toHaveBeenCalled();
+  });
+
   it("passes --dry-run to the intraday fetch while writes are off", async () => {
     const h = harness({ now: MIDDAY, env: { ...ENV, ENABLE_HYDRATION_WRITES: "false" } });
     await runHydration(h.options);
@@ -211,7 +244,7 @@ describe("hydrationProblem", () => {
   const line = (fields: string) => `[done] ${fields}\n`;
   it.each([
     ["a good run", GOOD, null],
-    ["a closed session", line("status=skipped written=0 calc-errors=0 post-failures=0 unservable=0 total=0"), null],
+    ["a closed session", SKIPPED, "hydration skipped"],
     ["cards already current", line("status=ok written=0 skipped=2000 calc-errors=0 post-failures=0 unservable=0 total=1000"), null],
     ["no result line", "started\n", "[done]"],
     ["a failed status", line("status=fail written=10 skipped=0 calc-errors=0 post-failures=90 unservable=0 total=100"), "status is fail"],
@@ -254,7 +287,21 @@ describe("Cockroach copy", () => {
     const sql = upsertSql(cards, ["ticker", "horizon", "score", "computed_at"], 2);
     expect(sql).toContain("($1, $2, $3, $4), ($5, $6, $7, $8)");
     expect(sql).toContain('"ticker_cards"."score" IS DISTINCT FROM excluded."score"');
-    expect(sql).toContain('"ticker_cards"."computed_at" <= excluded."computed_at"');
+    expect(sql).toContain('"ticker_cards"."computed_at" < excluded."computed_at"');
+  });
+
+  it("reads the exact keys and verifies contents or a strictly newer backup row", () => {
+    const query = readbackSql(cards, ["ticker", "horizon", "computed_at", "price"], 1);
+    expect(query).toContain('stored."ticker" = $1 AND stored."horizon" = $2');
+    expect(query).toContain('stored."computed_at" > $3');
+    expect(query).toContain('stored."price" IS NOT DISTINCT FROM $4');
+  });
+
+  it("rolls back a batch on readback mismatch instead of committing partial truth", async () => {
+    const query = vi.fn(async (sql: string) => ({ rows: sql.startsWith("SELECT") ? [{ matched: 0 }] : [], rowCount: 1 }));
+    const row = { ticker: "AAA", horizon: "daily", computed_at: "2026-12-21T21:00:00Z", price: "90" };
+    await expect(writeVerifiedBatch({ query }, cards, Object.keys(row), [row])).rejects.toThrow("batch rolled back");
+    expect(query.mock.calls.map(([sql]) => sql.split(" ")[0])).toEqual(["BEGIN", "INSERT", "SELECT", "ROLLBACK"]);
   });
 
   it.each([
@@ -316,5 +363,10 @@ describe("GitHub cron switch", () => {
   it("skips only scheduled runs, and only after the switch is flipped", () => {
     const workflow = readFileSync(".github/workflows/hydrate-universe.yml", "utf8");
     expect(workflow).toContain("if: github.event_name != 'schedule' || vars.HYDRATION_HOST != 'cloud-run'");
+    const engine = readFileSync(".github/workflows/engine-nightly.yml", "utf8");
+    expect(engine).toContain("github.event_name == 'workflow_dispatch' || (vars.HYDRATION_HOST != 'cloud-run' && github.event.workflow_run.conclusion == 'success')");
+    const terraform = readFileSync("infra/slots/new-pipeline/hydration.tf", "utf8");
+    expect(terraform).toContain('value = tostring(var.hydration_live)');
+    expect(terraform).toContain('paused    = !(var.hydration_live && var.hydration_schedules_active)');
   });
 });

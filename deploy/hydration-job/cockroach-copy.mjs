@@ -1,12 +1,13 @@
 /**
  * Copy what hydration writes from production Neon to the CockroachDB backup.
  *
- * Newest wins: a backup row is replaced only by a source row at least as new,
+ * Newest wins: a backup row is replaced only by a strictly newer source row,
  * and the copy refuses to start if the source is behind the portal or behind
  * the backup (which is what an old or wrong database looks like).
  *
  * Neon is read in one read-only snapshot. The backup is upsert-only: nothing
- * is created, dropped or deleted. Tables come from the one-off backup script.
+ * is created, dropped or deleted. Confirm each batch by primary key in the same
+ * target transaction before commit. Equal-version content conflicts fail closed.
  * User data is not in this list and is not copied.
  */
 
@@ -19,8 +20,10 @@ export const TABLES = [
   { name: "daily_bars", key: ["ticker", "feed", "bar_date"], newest: "fetched_at" },
   { name: "engine_runs", key: ["id"], newest: "updated_at" },
   { name: "engine_structure", key: ["ticker", "bar_date", "code_version"], newest: "computed_at" },
-  // Re-runs update a hit without touching created_at, so go by bar date.
-  { name: "engine_detector_hits", key: ["ticker", "bar_date", "detector", "signal", "code_version"], newest: "bar_date" },
+  // Hits lack a finer row version. Preserve original provenance on equivalent
+  // replay; divergent same-date hit content needs explicit reconciliation.
+  { name: "engine_detector_hits", key: ["ticker", "bar_date", "detector", "signal", "code_version"],
+    newest: "bar_date", replayMetadata: ["run_id"] },
   { name: "engine_forward_returns", key: ["hit_id", "horizon_days"], newest: "labeled_at" },
   { name: "pipeline_run_log", key: ["id"], newest: "run_at", where: "pipeline = 'hydrate-universe'" },
 ];
@@ -28,7 +31,7 @@ export const TABLES = [
 // Re-read this much behind the backup's newest row, for rows that were still
 // uncommitted, or updated in place, when the last copy ran.
 const OVERLAP = "2 days";
-const BATCH_ROWS = 500;
+const BATCH_ROWS = 200;
 const TARGET_DATABASE = "nwf_backup";
 
 const q = (name) => `"${name}"`;
@@ -53,11 +56,11 @@ export function assertEndpoints(sourceUrl, targetUrl) {
   }
 }
 
-export function selectSql(table, columns, since) {
-  const where = [
-    table.where,
-    since && `${q(table.newest)} >= $1::timestamptz - interval '${OVERLAP}'`,
-  ].filter(Boolean);
+export function selectSql(table, columns, since, expectedBarDate) {
+  const incremental = since && `${q(table.newest)} >= $1::timestamptz - interval '${OVERLAP}'`;
+  const scope = since && expectedBarDate && table.name === "ticker_cards"
+    ? `(${incremental} OR "bar_date" = $2::date)` : incremental;
+  const where = [table.where, scope].filter(Boolean);
   return `SELECT ${columns.map((c) => `${q(c)}::text AS ${q(c)}`).join(", ")} FROM ${q(table.name)}`
     + (where.length ? ` WHERE ${where.join(" AND ")}` : "")
     // Oldest first, so an interrupted copy resumes from where it stopped.
@@ -73,10 +76,48 @@ export function upsertSql(table, columns, rowCount) {
   const incoming = (c) => `excluded.${q(c)}`;
   // Write only rows that differ, and never an older version over a newer one.
   const changed = `(${rest.map((c) => `${stored(c)} IS DISTINCT FROM ${incoming(c)}`).join(" OR ")})`;
-  const notOlder = table.newest ? ` AND ${stored(table.newest)} <= ${incoming(table.newest)}` : "";
+  const strictlyNewer = table.newest ? ` AND ${stored(table.newest)} < ${incoming(table.newest)}` : "";
   return `INSERT INTO ${q(table.name)} (${columns.map(q).join(", ")}) VALUES ${values}`
     + ` ON CONFLICT (${table.key.map(q).join(", ")}) DO UPDATE SET ${rest.map((c) => `${q(c)} = ${incoming(c)}`).join(", ")}`
-    + ` WHERE ${changed}${notOlder}`;
+    + ` WHERE ${changed}${strictlyNewer}`;
+}
+
+/** Verify the values actually written, or a strictly newer target at the same key.
+ * Comparison runs in target SQL using native typed equality (not string formatting
+ * across databases). Equal-version metadata-only replays retain existing provenance.
+ */
+const readbackColumns = (table, columns) => columns.filter(c => !table.replayMetadata?.includes(c));
+
+export function readbackSql(table, allColumns, rowCount) {
+  const columns = readbackColumns(table, allColumns);
+  const stored = (c) => `stored.${q(c)}`;
+  const comparable = columns.filter(c => !table.key.includes(c));
+  const predicates = Array.from({ length: rowCount }, (_, r) => {
+    const slot = c => `$${r * columns.length + columns.indexOf(c) + 1}`;
+    const key = table.key.map(c => `${stored(c)} = ${slot(c)}`).join(" AND ");
+    const same = comparable.map(c => `${stored(c)} IS NOT DISTINCT FROM ${slot(c)}`).join(" AND ") || "TRUE";
+    const accepted = table.newest ? `(${stored(table.newest)} > ${slot(table.newest)} OR (${same}))` : `(${same})`;
+    return `(${key} AND ${accepted})`;
+  });
+  return `SELECT count(*)::int AS matched FROM ${q(table.name)} AS stored WHERE (${predicates.join(" OR ")})`;
+}
+
+export async function writeVerifiedBatch(target, table, columns, rows) {
+  const values = rows.flatMap(row => columns.map(c => row[c]));
+  await target.query("BEGIN");
+  try {
+    const result = await target.query(upsertSql(table, columns, rows.length), values);
+    const verifyValues = rows.flatMap(row => readbackColumns(table, columns).map(c => row[c]));
+    const check = await target.query(readbackSql(table, columns, rows.length), verifyValues);
+    if (Number(check.rows[0]?.matched) !== rows.length) {
+      throw new Error(`${table.name}: backup readback mismatch or equal-version content conflict; batch rolled back`);
+    }
+    await target.query("COMMIT");
+    return result.rowCount ?? 0;
+  } catch (err) {
+    await target.query("ROLLBACK");
+    throw err;
+  }
 }
 
 async function columnsOf(client, name) {
@@ -111,7 +152,7 @@ async function assertReadOnlyRole(source) {
   if (rows[0]?.writable !== false) throw new Error("SOURCE_DATABASE_URL must use a read-only role");
 }
 
-async function copyTable(source, target, table, { full, dryRun }) {
+async function copyTable(source, target, table, { full, dryRun, expectedBarDate }) {
   const columns = await columnsOf(source, table.name);
   const present = await columnsOf(target, table.name);
   const missing = columns.filter((c) => !present.includes(c));
@@ -119,7 +160,9 @@ async function copyTable(source, target, table, { full, dryRun }) {
   if (missing.length) throw new Error(`${table.name}: backup lacks ${present.length ? `columns ${missing.join(", ")}` : "the table"}`);
 
   const since = full ? null : await newestIn(target, table);
-  await source.query(`DECLARE copy_rows NO SCROLL CURSOR FOR ${selectSql(table, columns, since)}`, since ? [since] : []);
+  const scopedDate = since && table.name === "ticker_cards" ? expectedBarDate : null;
+  await source.query(`DECLARE copy_rows NO SCROLL CURSOR FOR ${selectSql(table, columns, since, scopedDate)}`,
+    scopedDate ? [since, scopedDate] : since ? [since] : []);
   let read = 0;
   let written = 0;
   for (;;) {
@@ -127,14 +170,10 @@ async function copyTable(source, target, table, { full, dryRun }) {
     if (!rows.length) break;
     read += rows.length;
     if (dryRun) continue;
-    const result = await target.query(
-      upsertSql(table, columns, rows.length),
-      rows.flatMap((row) => columns.map((c) => row[c])),
-    );
-    written += result.rowCount ?? 0;
+    written += await writeVerifiedBatch(target, table, columns, rows);
   }
   await source.query("CLOSE copy_rows");
-  console.log(`[copy] ${table.name} read=${read} written=${written}`);
+  console.log(`[copy] ${table.name} read=${read} written=${written} verified=${dryRun ? 0 : read}`);
 }
 
 export async function copyBetween(source, target, { expectedBarDate, full = false, dryRun = false }) {
@@ -142,7 +181,7 @@ export async function copyBetween(source, target, { expectedBarDate, full = fals
   try {
     await assertReadOnlyRole(source);
     assertSourceIsNewest(await latestCardDate(source), await latestCardDate(target), expectedBarDate);
-    for (const table of TABLES) await copyTable(source, target, table, { full, dryRun });
+    for (const table of TABLES) await copyTable(source, target, table, { full, dryRun, expectedBarDate });
   } finally {
     await source.query("ROLLBACK");
   }

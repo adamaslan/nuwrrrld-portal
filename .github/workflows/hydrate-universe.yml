@@ -105,8 +105,8 @@ jobs:
   hydrate:
     # Cutover switch. Set the repo variable HYDRATION_HOST=cloud-run once the
     # nwf-hydration Cloud Run job is live, and these crons stop. That job also
-    # runs the engine steps, so engine-nightly correctly stays idle: it needs a
-    # successful run here, and a skipped one is not. Manual runs always work.
+    # runs the engine steps; engine-nightly.yml fences its own automatic trigger.
+    # Manual runs always work for rollback.
     if: github.event_name != 'schedule' || vars.HYDRATION_HOST != 'cloud-run'
     runs-on: ubuntu-latest
     # ~930 symbols in chunks of 10 is ~93 sequential Alpaca calls. Generous

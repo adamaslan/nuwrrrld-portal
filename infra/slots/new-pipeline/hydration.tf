@@ -117,7 +117,7 @@ resource "google_cloud_run_v2_job_iam_member" "scheduler_invoker" {
 # 12:20 (intraday partial bars, is_final=false), and 16:20 (full chain: cards,
 # bars, engine). Every run ends with the CockroachDB copy. Holidays skip before
 # any fetch (run.mjs slotFor).
-# Paused until hydration_live is true.
+# Paused until both manual writes and automatic scheduling are enabled.
 resource "google_cloud_scheduler_job" "hydration" {
   for_each = local.hydration_enabled == 1 ? toset(["morning", "midday", "close"]) : toset([])
 
@@ -126,7 +126,7 @@ resource "google_cloud_scheduler_job" "hydration" {
   name      = "nwf-hydration-${each.key}"
   time_zone = "America/New_York"
   schedule  = var.hydration_schedules[each.key]
-  paused    = !var.hydration_live
+  paused    = !(var.hydration_live && var.hydration_schedules_active)
 
   http_target {
     http_method = "POST"

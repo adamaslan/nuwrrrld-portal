@@ -61,7 +61,13 @@ variable "hydration_image_name" {
 }
 
 variable "hydration_live" {
-  description = "Master switch. False: the job only does dry runs and its schedules stay paused. True: it writes production and runs on schedule. Set the GitHub variable HYDRATION_HOST=cloud-run at the same time so the GitHub crons stop."
+  description = "Allow production writes, initially only from a manually triggered canary. Does not unpause schedules."
+  type        = bool
+  default     = false
+}
+
+variable "hydration_schedules_active" {
+  description = "Unpause the three automatic schedules only after the write canary and GitHub cutover. Also requires hydration_live."
   type        = bool
   default     = false
 }

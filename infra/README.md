@@ -123,10 +123,15 @@ Copy the five numbers into `hydration_secret_versions` in the ignored
 `terraform.tfvars`, then set `hydration_secrets_ready = true` alongside the
 image digest.
 
-`hydration_live = false` (the default) makes the job a dry run and keeps its
-schedules paused. To cut over, set it to true and set the GitHub variable
-`HYDRATION_HOST=cloud-run` at the same time. Schedules (New York, weekdays):
-9:50, 12:20 and 16:20.
+Keep `hydration_live = false` and `hydration_schedules_active = false` for the
+first manual dry run. Verify the image digest, intended market session, coverage,
+and zero writes. Enable `hydration_live` separately for a manual write canary
+with all schedules paused, outside the old writer's execution window. Verify
+Neon and backup readback. When ready for cutover, set `HYDRATION_HOST=cloud-run`
+to fence both automatic GitHub workflows, confirm no old run is in progress, then
+set `hydration_schedules_active = true`. Schedules are 9:50, 12:20 and 16:20
+New York on exchange weekdays. On rollback, pause schedules, stop Cloud Run
+writes, then restore the GitHub variable. Do not overlap writers.
 
 The script requires an explicit slot, checks for existing enabled versions,
 and does not print credential values. It writes only the secrets each slot

@@ -482,6 +482,7 @@ async function main() {
   // Collapsing these made a fully-failed chunk report written=10 failed=10.
   const runItems = [];
   const runBarDates = new Set();
+  const currentSessionSymbols = new Set();
   let skipped = 0;
   let written = 0,
     unservable = 0,
@@ -579,6 +580,7 @@ async function main() {
 
           for (const row of rows) {
             if (row.status === "ok") {
+              if (row.barDate === barDate) currentSessionSymbols.add(row.ticker);
               console.log(
                 `  ${row.ticker}: score=${row.confluenceScore} direction=${row.direction}`
               );
@@ -651,7 +653,8 @@ async function main() {
   console.log(`[usage] alpaca_requests=${alpacaRequests}`);
   console.log(
     `\n[done] status=${runStatus} written=${written} skipped=${skipped} calc-errors=${calcErrors} ` +
-      `post-failures=${postFailures} unservable=${unservable} total=${total}`
+      `post-failures=${postFailures} unservable=${unservable} total=${total} ` +
+      `session-date=${barDate} session-symbols=${currentSessionSymbols.size}`
   );
 }
 
