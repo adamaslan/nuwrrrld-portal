@@ -7,6 +7,10 @@ resource "google_bigquery_table" "gold" {
   table_id            = each.key
   deletion_protection = true
 
+  lifecycle {
+    prevent_destroy = true # fail at plan time, before deletion_protection has to
+  }
+
   external_data_configuration {
     autodetect    = true
     source_format = "PARQUET"
