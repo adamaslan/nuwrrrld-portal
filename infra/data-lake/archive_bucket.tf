@@ -15,7 +15,9 @@ resource "google_storage_bucket" "archive" {
   public_access_prevention    = "enforced"
   force_destroy               = false
 
-  # Overwritten or deleted objects stay recoverable for 7 days.
+  # Overwritten or deleted objects are kept as noncurrent versions until they
+  # are explicitly deleted or removed by a lifecycle rule. No lifecycle rule
+  # is configured here, so there is no automatic expiry.
   versioning {
     enabled = true
   }
