@@ -143,16 +143,18 @@ async function fetchBars(symbols, start) {
   return {};
 }
 
-async function post(rows) {
+async function post(rows, observedAt) {
   const res = await portal("/api/pipeline/daily-bars", {
     method: "POST",
-    body: JSON.stringify({ feed: FEED, adjustment: ALPACA_ADJUSTMENT, source: "alpaca", rows }),
+    body: JSON.stringify({ feed: FEED, adjustment: ALPACA_ADJUSTMENT, source: "alpaca", observedAt, rows }),
   });
   if (!res.ok) throw new Error(`daily-bars POST failed: ${res.status} ${await res.text()}`);
   return res.json();
 }
 
 async function main() {
+  // Before any fetch, so the portal can refuse to overwrite bars a later run stored.
+  const observedAt = new Date().toISOString();
   const start = await startDate();
   let targets = SYMBOLS ?? (await activeTickers());
   if (LIMIT) targets = targets.slice(0, LIMIT);
@@ -167,7 +169,7 @@ async function main() {
   const flush = async () => {
     if (!DRY_RUN) {
       for (let j = 0; j < buffer.length; j += POST_BATCH_ROWS) {
-        const out = await post(buffer.slice(j, j + POST_BATCH_ROWS));
+        const out = await post(buffer.slice(j, j + POST_BATCH_ROWS), observedAt);
         written += out.written;
         rejected += out.rejectedCount ?? 0;
       }

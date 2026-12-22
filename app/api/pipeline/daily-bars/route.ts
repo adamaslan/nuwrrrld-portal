@@ -32,6 +32,8 @@ export async function POST(req: NextRequest) {
     feed?: string;
     adjustment?: string;
     source?: string;
+    /** When the caller started fetching. Rows stored since then are not replaced. */
+    observedAt?: string;
     rows?: unknown[];
   };
   const feed = BAR_FEEDS.find((f) => f === body.feed) as BarFeed | undefined;
@@ -40,6 +42,11 @@ export async function POST(req: NextRequest) {
   if (!feed) return NextResponse.json({ error: "feed must be iex or sip" }, { status: 400 });
   if (!adjustment) return NextResponse.json({ error: "adjustment must be split, all or raw" }, { status: 400 });
   if (!source) return NextResponse.json({ error: "source is required" }, { status: 400 });
+
+  const observedAt = body.observedAt ?? null;
+  if (observedAt !== null && (typeof observedAt !== "string" || Number.isNaN(Date.parse(observedAt)))) {
+    return NextResponse.json({ error: "observedAt must be an ISO timestamp" }, { status: 400 });
+  }
 
   const raw = Array.isArray(body.rows) ? body.rows : [];
   if (raw.length > MAX_BARS_PER_CALL) {
@@ -56,7 +63,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const written = await upsertBars(rows, { feed, adjustment, source });
+    const written = await upsertBars(rows, { feed, adjustment, source, observedAt });
     return NextResponse.json({ ok: true, written, rejected: rejected.slice(0, 25), rejectedCount: rejected.length });
   } catch (err) {
     console.error(`[daily-bars] write failed: ${err instanceof Error ? err.message : String(err)}`);

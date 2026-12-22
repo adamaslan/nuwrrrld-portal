@@ -1,14 +1,20 @@
 locals {
   hydration_job_name = "nwf-hydration"
-  # Created only once a tested image digest, the Neon endpoint ID, and all four
-  # verified secret versions are configured. The explicit versions prevent a
+  # Created only once a tested image digest and every verified secret version
+  # are configured. The explicit versions prevent a
   # disabled `latest` version from breaking scheduled job startup.
   hydration_enabled = (
     var.hydration_image_digest != "" &&
-    var.hydration_neon_endpoint_id != "" &&
     var.hydration_secrets_ready &&
     alltrue([for version in values(var.hydration_secret_versions) : version != ""])
   ) ? 1 : 0
+  hydration_secret_env = {
+    PORTAL_PUSH_SECRET     = "portal_push_secret"
+    ALPACA_API_KEY         = "alpaca_api_key"
+    ALPACA_API_SECRET      = "alpaca_api_secret"
+    SOURCE_DATABASE_URL    = "source_database_url"
+    COCKROACH_DATABASE_URL = "cockroach_database_url"
+  }
 }
 
 resource "google_project_service" "run" {
@@ -38,6 +44,9 @@ resource "google_service_account" "hydration_scheduler" {
   }
 }
 
+# Hydrates production through the portal, runs the shadow engine, then copies the
+# result to CockroachDB (deploy/hydration-job/run.mjs). It replaces the GitHub
+# crons in hydrate-universe.yml; see infra/README.md for the cutover.
 resource "google_cloud_run_v2_job" "hydration" {
   count = local.hydration_enabled
 
@@ -65,53 +74,25 @@ resource "google_cloud_run_v2_job" "hydration" {
         }
 
         env {
-          name = "SOURCE_DATABASE_URL"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.slot["hydration/source_database_url"].secret_id
-              version = var.hydration_secret_versions.source_database_url
-            }
-          }
+          name  = "PORTAL_URL"
+          value = var.hydration_portal_url
         }
 
+        # Anything but "true" makes the job a dry run.
         env {
-          name = "HYDRATION_DATABASE_URL"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.slot["hydration/hydration_database_url"].secret_id
-              version = var.hydration_secret_versions.hydration_database_url
-            }
-          }
+          name  = "ENABLE_HYDRATION_WRITES"
+          value = tostring(var.hydration_live)
         }
 
-        # Guards that the worker checks before any write. Writes stay off
-        # (ENABLE_HYDRATION_WRITES is not set) until acceptance is approved.
-        env {
-          name  = "HYDRATION_NEON_BRANCH_NAME"
-          value = "nwf-hydration"
-        }
-
-        env {
-          name  = "HYDRATION_NEON_ENDPOINT_ID"
-          value = var.hydration_neon_endpoint_id
-        }
-
-        env {
-          name = "ALPACA_API_KEY"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.slot["hydration/alpaca_api_key"].secret_id
-              version = var.hydration_secret_versions.alpaca_api_key
-            }
-          }
-        }
-
-        env {
-          name = "ALPACA_API_SECRET"
-          value_source {
-            secret_key_ref {
-              secret  = google_secret_manager_secret.slot["hydration/alpaca_api_secret"].secret_id
-              version = var.hydration_secret_versions.alpaca_api_secret
+        dynamic "env" {
+          for_each = local.hydration_secret_env
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = google_secret_manager_secret.slot["hydration/${env.value}"].secret_id
+                version = var.hydration_secret_versions[env.value]
+              }
             }
           }
         }
@@ -119,7 +100,7 @@ resource "google_cloud_run_v2_job" "hydration" {
     }
   }
 
-  depends_on = [google_project_service.run]
+  depends_on = [google_project_service.run, google_secret_manager_secret_iam_member.runtime_access]
 }
 
 resource "google_cloud_run_v2_job_iam_member" "scheduler_invoker" {
@@ -132,17 +113,20 @@ resource "google_cloud_run_v2_job_iam_member" "scheduler_invoker" {
   member   = "serviceAccount:${google_service_account.hydration_scheduler.email}"
 }
 
-# Three weekday runs in Eastern time (America/New_York follows DST, so the
-# times hold in both seasons): after the open, midday, and after the close.
-# Mid-day and early runs store partial bars; the after-close run replaces them.
+# Three weekday runs in Eastern time (America/New_York follows DST): 9:50 and
+# 12:20 (intraday partial bars, is_final=false), and 16:20 (full chain: cards,
+# bars, engine). Every run ends with the CockroachDB copy. Holidays skip before
+# any fetch (run.mjs slotFor).
+# Paused until hydration_live is true.
 resource "google_cloud_scheduler_job" "hydration" {
-  for_each = local.hydration_enabled == 1 ? toset(["open", "midday", "close"]) : toset([])
+  for_each = local.hydration_enabled == 1 ? toset(["morning", "midday", "close"]) : toset([])
 
   project   = var.slot_project_id
   region    = var.region
   name      = "nwf-hydration-${each.key}"
   time_zone = "America/New_York"
   schedule  = var.hydration_schedules[each.key]
+  paused    = !var.hydration_live
 
   http_target {
     http_method = "POST"

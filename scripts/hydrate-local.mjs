@@ -149,8 +149,8 @@ const hostFlag = process.argv.find(a => a.startsWith("--host="));
 let HOST = hostFlag
   ? hostFlag.slice("--host=".length).trim().toLowerCase()
   : (process.env.HOST ?? env.HOST ?? (process.env.GITHUB_ACTIONS === "true" ? "gha" : "local"));
-if (HOST !== "gha" && HOST !== "modal" && HOST !== "local") {
-  fail("--host (or HOST) must be 'gha', 'modal', or 'local'");
+if (!["gha", "modal", "gcp", "local"].includes(HOST)) {
+  fail("--host (or HOST) must be 'gha', 'modal', 'gcp', or 'local'");
 }
 
 // ── guards ────────────────────────────────────────────────────────────────

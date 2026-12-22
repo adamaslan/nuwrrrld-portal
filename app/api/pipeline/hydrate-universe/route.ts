@@ -48,7 +48,7 @@ import { computeBatchCoverage, computeRunStatus, deriveRunStatus, finalizedHydra
 /** Which compute host actually ran the batch. Optional: an older caller that
  *  omits it logs `host: null` rather than failing the request — this is
  *  observability, not a contract the ingest path should enforce. */
-type HydrateHost = "gha" | "modal" | "local";
+type HydrateHost = "gha" | "modal" | "gcp" | "local";
 
 export const maxDuration = 300;
 

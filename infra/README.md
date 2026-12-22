@@ -100,35 +100,33 @@ node infra/sync-shadow-secrets.mjs .env.local ttb-lang1 hydration
 node infra/sync-shadow-secrets.mjs .env.local ttb-lang1 core
 ```
 
-Sync populates only the provider credentials; it does **not** provision the
-two hydration database URLs. Before setting `hydration_image_digest`, load
-each URL into its container and verify an enabled version exists. Copy the
-URL to the clipboard first (it is never printed). Replace the clipboard
-contents with the hydration database URL before running the second command:
+Sync populates only the provider credentials. The hydration job also needs
+`nwf-hydration-source-database-url` (a read-only Neon role),
+`nwf-hydration-portal-push-secret` and `nwf-hydration-cockroach-database-url`
+(a writer for the `nwf_backup` database only). Before setting
+`hydration_image_digest`, add each one from the clipboard so it is never printed:
 
 ```bash
-pbpaste | gcloud secrets versions add nwf-hydration-source-database-url --project=ttb-lang1 --data-file=-
-# Replace the clipboard contents with HYDRATION_DATABASE_URL before this command.
-pbpaste | gcloud secrets versions add nwf-hydration-hydration-database-url --project=ttb-lang1 --data-file=-
-for s in nwf-hydration-source-database-url nwf-hydration-hydration-database-url; do
-  gcloud secrets versions list "$s" --project=ttb-lang1 --filter='state=ENABLED' --format='value(name)' | head -1
-done
+pbpaste | gcloud secrets versions add SECRET_NAME --project=ttb-lang1 --data-file=-
 ```
-Sync populates the Alpaca secrets, while the two commands above populate the
-database secrets. For each of those four secrets, record an enabled version
-number (not `latest`) using:
+
+Record an enabled version number (not `latest`) for each of the five secrets:
 
 ```bash
-for s in nwf-hydration-alpaca-api-key nwf-hydration-alpaca-api-secret nwf-hydration-source-database-url nwf-hydration-hydration-database-url; do
+for s in alpaca-api-key alpaca-api-secret source-database-url portal-push-secret cockroach-database-url; do
   printf '%s=' "$s"
-  gcloud secrets versions list "$s" --project=ttb-lang1 --filter='state=ENABLED' --format='value(name)' | head -1 | sed 's#.*/##'
+  gcloud secrets versions list "nwf-hydration-$s" --project=ttb-lang1 --filter='state=ENABLED' --format='value(name)' | head -1 | sed 's#.*/##'
 done
 ```
 
-Copy those four version numbers into `hydration_secret_versions` in the ignored
-`terraform.tfvars`. Only then set `hydration_secrets_ready = true` alongside
-the image digest and endpoint ID. The job pins these exact versions, so a
-disabled `latest` version cannot break scheduled startup.
+Copy the five numbers into `hydration_secret_versions` in the ignored
+`terraform.tfvars`, then set `hydration_secrets_ready = true` alongside the
+image digest.
+
+`hydration_live = false` (the default) makes the job a dry run and keeps its
+schedules paused. To cut over, set it to true and set the GitHub variable
+`HYDRATION_HOST=cloud-run` at the same time. Schedules (New York, weekdays):
+9:50, 12:20 and 16:20.
 
 The script requires an explicit slot, checks for existing enabled versions,
 and does not print credential values. It writes only the secrets each slot

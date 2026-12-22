@@ -179,7 +179,13 @@ export async function upsertCards(
                              OR EXCLUDED.observed_at > ticker_cards.observed_at
                            ))
                      ))
-               ))
+               )
+               -- and never an older observation over a newer one, whatever its
+               -- quality. A settled close still replaces any partial.
+               AND ((EXCLUDED.is_final AND NOT ticker_cards.is_final)
+                    OR EXCLUDED.observed_at IS NULL
+                    OR ticker_cards.observed_at IS NULL
+                    OR EXCLUDED.observed_at >= ticker_cards.observed_at))
         RETURNING ticker
       `;
       // No returned row means the WHERE guard refused the update — the stored

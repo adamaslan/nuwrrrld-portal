@@ -18,12 +18,15 @@ export interface StoredSeries {
 /**
  * Inserts new bars and rewrites a stored bar only when its values changed, so
  * `fetched_at` is the time the row's content last changed. engine-bars refetches
- * a trailing overlap every run; an unchanged refetch is not a change. Returns the
- * number of rows accepted, changed or not.
+ * a trailing overlap every run; an unchanged refetch is not a change.
+ *
+ * `observedAt` is when the caller started fetching. A row stored after that may
+ * hold a later fetch, so it is kept: a slow run cannot undo a newer one. Returns
+ * the number of rows accepted, changed or not.
  */
 export async function upsertBars(
   rows: readonly BarRow[],
-  meta: { feed: BarFeed; adjustment: BarAdjustment; source: string },
+  meta: { feed: BarFeed; adjustment: BarAdjustment; source: string; observedAt?: string | null },
 ): Promise<number> {
   if (rows.length === 0) return 0;
   // SET LOCAL caps this one statement (observed runs take seconds) and ends with
@@ -47,6 +50,7 @@ export async function upsertBars(
            daily_bars.adjustment, daily_bars.source)
       IS DISTINCT FROM (EXCLUDED.open, EXCLUDED.high, EXCLUDED.low, EXCLUDED.close, EXCLUDED.volume,
                         EXCLUDED.adjustment, EXCLUDED.source)
+      AND daily_bars.fetched_at <= COALESCE(${meta.observedAt ?? null}::timestamptz, now())
   `,
   ]);
   return rows.length;

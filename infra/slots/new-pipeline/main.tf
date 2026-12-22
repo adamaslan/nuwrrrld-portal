@@ -3,7 +3,7 @@ locals {
   # and is deliberately absent: no Terraform manages it.
   slots = {
     hydration = {
-      secrets = ["alpaca_api_key", "alpaca_api_secret", "openrouter_api_key", "source_database_url", "hydration_database_url"]
+      secrets = ["alpaca_api_key", "alpaca_api_secret", "openrouter_api_key", "source_database_url", "hydration_database_url", "portal_push_secret", "cockroach_database_url"]
     }
     core = {
       secrets = ["alpaca_api_key", "alpaca_api_secret"]
@@ -19,6 +19,9 @@ locals {
     # by hand through the approved secret path, never through Terraform.
     source_database_url    = "source-database-url"
     hydration_database_url = "hydration-database-url"
+    portal_push_secret     = "portal-push-secret"
+    # Writer for the nwf_backup database only.
+    cockroach_database_url = "cockroach-database-url"
   }
 
   slot_secrets = merge([
