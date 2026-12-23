@@ -170,7 +170,7 @@ function VerdictDetail({ v, onClose }: { v: HoldFoldVerdict; onClose: () => void
         <div className="hf-ind-cell"><span className="hf-ind-label">RSI</span><span className="hf-ind-val">{fmt(v.rsi)}</span></div>
         <div className="hf-ind-cell"><span className="hf-ind-label">MACD</span><span className="hf-ind-val">{fmt(v.macd)}</span></div>
         <div className="hf-ind-cell"><span className="hf-ind-label">ADX</span><span className="hf-ind-val">{fmt(v.adx)}</span></div>
-        <div className="hf-ind-cell"><span className="hf-ind-label">PRICE</span><span className="hf-ind-val">{v.price > 0 ? `$${v.price.toFixed(2)}` : "—"}</span></div>
+        <div className="hf-ind-cell"><span className="hf-ind-label">{v.outlookSource === "stored-card" ? "BAR CLOSE" : "PRICE"}</span><span className="hf-ind-val">{v.price > 0 ? `$${v.price.toFixed(2)}` : "—"}</span></div>
       </div>
 
       {v.signals.length > 0 && (

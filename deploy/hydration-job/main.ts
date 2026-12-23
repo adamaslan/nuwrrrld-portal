@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
-import { buildCard } from "@/lib/shared/card-policy";
+import { buildCard, cardNumerics, type CardNumerics } from "@/lib/shared/card-policy";
 import {
   ALPACA_ADJUSTMENT,
   ALPACA_FEED,
@@ -76,6 +76,7 @@ interface ComputedRow {
   volatilityPercentile: number | null;
   confluenceScore: number | null;
   direction: "bullish" | "bearish" | "neutral" | null;
+  close: number | null;
   frameStats: {
     barCount: number;
     nanRatio: number;
@@ -101,7 +102,7 @@ interface CardWrite {
   score_version: string;
   action: "BUY" | "HOLD" | "SELL";
   tokens: object;
-  numerics: Record<string, never>;
+  numerics: CardNumerics;
   data_quality: number;
   missing_fields: string[];
   source: string;
@@ -210,6 +211,7 @@ function computeRow(ticker: string, universe: "stock" | "etf", bars: AlpacaBar[]
     volatilityPercentile: volatilityValue,
     confluenceScore: combined.score,
     direction,
+    close: Number.isFinite(close.at(-1)) ? close.at(-1)! : null,
     frameStats: frameStatsFor(sorted),
   };
   if (macdValue !== "missing") row.macdCross = macdValue;
@@ -547,7 +549,7 @@ async function main(): Promise<void> {
             score_version: card.scoreVersion,
             action: card.action,
             tokens: card.tokens,
-            numerics: {},
+            numerics: cardNumerics(row),
             data_quality: card.dataQuality,
             missing_fields: card.missingFields,
             source: HYDRATION_SOURCE,

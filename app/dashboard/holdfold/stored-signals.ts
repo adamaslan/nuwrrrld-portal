@@ -8,10 +8,17 @@ import { latestComputedAt, tokenStrength, type OutlookSource } from "@/lib/share
 export const SIGNALS_PER_SIDE = 24;
 
 /** One stored card in the `/signals` entry shape `mapAvailableVerdict` reads.
- *  Tokens are regimes, never numeric quotes. Shared by the index feed and the
- *  per-ticker fallback so both render the same card the same way. */
-function cardToEntry(card: StoredCard): Record<string, unknown> {
+ *  Tokens are regimes, never numeric quotes. The RSI, ADX and price shown come
+ *  only from the raw measurements the producer stored with this same bar
+ *  (`ticker_cards.numerics`); a card stored without them keeps its dashes.
+ *  Shared by the index feed and the per-ticker fallback so both render the
+ *  same card the same way. */
+export function cardToEntry(card: StoredCard): Record<string, unknown> {
   const tokens = Object.entries(card.tokens).filter(([key]) => key !== "horizon");
+  const numerics = card.numerics ?? {};
+  const rsi = finite(numerics.rsi);
+  const adx = finite(numerics.adx);
+  const close = finite(numerics.close);
   return {
     symbol: card.ticker,
     ai_action: card.action,
@@ -23,6 +30,10 @@ function cardToEntry(card: StoredCard): Record<string, unknown> {
     bar_date: card.barDate,
     confluence_score: card.score,
     engine_version: card.scoreVersion,
+    // Only measurements that were stored are emitted; MACD is never one of
+    // them, because producers store a cross direction, not a MACD value.
+    ...(rsi != null || adx != null ? { indicators: { rsi, macd: null, adx } } : {}),
+    ...(close != null ? { price: close } : {}),
   };
 }
 

@@ -17,6 +17,7 @@
 import sql from "@/lib/db";
 import {
   shouldReplaceCard,
+  type CardNumerics,
   type CardUniverse,
   type TickerCard,
 } from "@/lib/shared/card-policy";
@@ -35,6 +36,9 @@ export interface StoredCard extends TickerCard {
    *  `shouldReplaceCard`'s partial-vs-partial tie-break. Null for callers
    *  that don't send it. */
   observedAt?: string | null;
+  /** Raw measurements behind the tokens (`ticker_cards.numerics`). Absent or
+   *  empty for cards written before producers sent them. */
+  numerics?: CardNumerics;
 }
 
 export interface UpsertOutcome {
@@ -133,7 +137,7 @@ export async function upsertCards(
         ) VALUES (
           ${card.ticker}, ${card.horizon}, ${card.universe}, ${card.stateKey},
           ${card.taxonomyVersion}, ${card.score}, ${card.scoreVersion}, ${card.action},
-          ${JSON.stringify(card.tokens)}::jsonb, ${JSON.stringify({})}::jsonb,
+          ${JSON.stringify(card.tokens)}::jsonb, ${JSON.stringify(card.numerics ?? {})}::jsonb,
           ${card.dataQuality}, ${card.missingFields}, ${card.source},
           ${card.sourceRunId}, ${card.barDate}, ${card.isFinal ?? true},
           ${card.observedAt ?? null}
@@ -146,6 +150,10 @@ export async function upsertCards(
           score_version    = EXCLUDED.score_version,
           action           = EXCLUDED.action,
           tokens           = EXCLUDED.tokens,
+          -- Numerics belong to the bar they were measured on, so a replacing
+          -- card replaces them too; keeping the old ones would pair a new
+          -- bar_date with a previous bar's RSI and close.
+          numerics         = EXCLUDED.numerics,
           data_quality     = EXCLUDED.data_quality,
           missing_fields   = EXCLUDED.missing_fields,
           source           = EXCLUDED.source,
@@ -407,7 +415,17 @@ function rowToStored(row: Record<string, unknown>): StoredCard {
     computedAt: String(row.computed_at),
     isFinal: (row.is_final as boolean | null | undefined) ?? true,
     observedAt: row.observed_at == null ? null : String(row.observed_at),
+    numerics: parseNumerics(row.numerics),
   };
+}
+
+/** jsonb arrives as an object from Neon and as text from the SQLite mirror. */
+function parseNumerics(value: unknown): CardNumerics {
+  let parsed = value;
+  if (typeof value === "string") {
+    try { parsed = JSON.parse(value); } catch { return {}; }
+  }
+  return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as CardNumerics : {};
 }
 
 function rowToRanked(row: Record<string, unknown>): RankedCard {

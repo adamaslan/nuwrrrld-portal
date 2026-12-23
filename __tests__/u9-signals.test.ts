@@ -23,6 +23,22 @@ describe("bounded page signal reads", () => {
     expect(Number.isNaN(verdicts[0].price)).toBe(true);
     expect(Number.isNaN(verdicts[0].confidence)).toBe(true);
   });
+  it("shows RSI, ADX and bar close only when the producer stored them with the card", async () => {
+    bipolarCards.mockResolvedValue([{ ...card, numerics: { rsi: 52.314, adx: 27.9, close: 3422.42, volatilityPercentile: 18, confluenceScore: 0.4 } }]);
+    const { verdicts } = await getStoredHoldFold();
+    expect(verdicts[0]).toMatchObject({ rsi: 52.314, adx: 27.9, macd: null, price: 3422.42 });
+    // Confidence is a percentage from the live engine; a stored card has none.
+    expect(Number.isNaN(verdicts[0].confidence)).toBe(true);
+  });
+  it("keeps dashes for non-finite or partial stored numerics", async () => {
+    bipolarCards.mockResolvedValue([{ ...card, numerics: { rsi: null, adx: Number.NaN, close: null } }]);
+    const raw = await getStoredSignals();
+    expect(raw.symbols.TEST).not.toHaveProperty("price");
+    expect(raw.symbols.TEST).not.toHaveProperty("indicators");
+    const { verdicts } = await getStoredHoldFold();
+    expect(verdicts[0]).toMatchObject({ rsi: null, macd: null, adx: null });
+    expect(Number.isNaN(verdicts[0].price)).toBe(true);
+  });
   it("looks up only the selected ticker and retains real numeric measurements", async () => {
     fetchTickerEntry.mockResolvedValue({ ai_action: "BUY", price: 123.45, indicators: { rsi: 27 }, updated: card.computedAt });
     expect(await getTickerVerdict(" test ")).toMatchObject({ ticker: "TEST", price: 123.45, rsi: 27 });

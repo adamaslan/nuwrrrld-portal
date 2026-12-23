@@ -47,6 +47,9 @@ describe('honest labeling stays in place', () => {
     expect(index).toContain('Signals computed {formatComputedAt(data.updatedAt)}');
     expect(index).not.toContain('Updated {formatComputedAt(data.updatedAt)}');
   });
+  it('a stored card labels its price as the bar close, not a live quote', () => {
+    expect(client).toContain('v.outlookSource === "stored-card" ? "BAR CLOSE" : "PRICE"');
+  });
   it('per-card dates show market bar and calculation, marked unknown when absent', () => {
     expect(client).toContain('Market bar {v.barDate ?? "unknown"}');
   });

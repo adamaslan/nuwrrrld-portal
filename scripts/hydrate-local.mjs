@@ -400,6 +400,9 @@ function rowFor(symbol, barData) {
       volatilityPercentile: volVal,
       confluenceScore: score,
       direction,
+      // Last bar's close, stored beside the card so Hold/Fold can show the
+      // price the indicators were measured on (ticker_cards.numerics).
+      close: Number.isFinite(close.at(-1)) ? close.at(-1) : null,
       frameStats: frameStatsFor(sorted),
     };
     if (macdVal !== "missing") row.macdCross = macdVal;
