@@ -9,6 +9,7 @@ import {
   TABLES,
   assertEndpoints,
   assertSourceIsNewest,
+  assertSourceSessionCoverage,
   copyBetween,
   selectSql,
   upsertSql,
@@ -208,6 +209,13 @@ describe("slotFor and the three weekday slots", () => {
     expect(h.calls).toEqual(["scripts/hydrate-local.mjs"]);
   });
 
+  it("lets a partial live receipt reach date and session coverage checks", async () => {
+    const partial = "[done] status=partial written=97 skipped=3 calc-errors=0 post-failures=0 unservable=0 total=100\n";
+    const h = harness({ run: async () => partial });
+    await expect(runHydration(h.options)).resolves.toMatchObject({ ran: true, mode: "settled" });
+    expect(h.calls).toEqual(["scripts/hydrate-local.mjs", "scripts/engine-bars.mjs", "scripts/engine-run.mjs --mode=shadow", "copy"]);
+  });
+
   it("stops the close chain before engine/copy if final session coverage is thin", async () => {
     const coverageForSession = vi.fn(async (_env, barDate, final) => ({ barDate, final, active: 100, covered: 90 }));
     const h = harness({ coverageForSession });
@@ -310,6 +318,11 @@ describe("Cockroach copy", () => {
     ["empty", null, null, "no cards"],
   ])("refuses a source that is %s", (_label, source, target, message) => {
     expect(() => assertSourceIsNewest(source, target, "2026-12-18")).toThrow(message);
+  });
+
+  it("refuses a thin current-session source snapshot", () => {
+    expect(() => assertSourceSessionCoverage(100, 94, "2026-12-18")).toThrow("source session coverage");
+    expect(() => assertSourceSessionCoverage(100, 95, "2026-12-18")).not.toThrow();
   });
 
   it("refuses a role that can write production", async () => {

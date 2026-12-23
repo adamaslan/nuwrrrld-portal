@@ -180,7 +180,7 @@ export async function runHydration({
         throw new Error(`dry-run coverage is insufficient for session ${marketDate}`);
       }
     } else {
-      if (!["ok", "degraded"].includes(receipt.status)) {
+      if (!["ok", "degraded", "partial"].includes(receipt.status)) {
         throw new Error(`hydration coverage status ${receipt.status} is not usable for ${marketDate}`);
       }
       const latest = await latestBarDate(env);

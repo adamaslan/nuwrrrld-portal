@@ -145,6 +145,22 @@ export function assertSourceIsNewest(source, target, expected) {
   if (target && target > source) throw new Error(`backup (${target}) is newer than the source (${source}); refusing to copy`);
 }
 
+/** Require the current-session snapshot to cover nearly all active symbols. */
+export function assertSourceSessionCoverage(active, covered, expectedBarDate) {
+  if (!Number.isSafeInteger(active) || active <= 0 || !Number.isSafeInteger(covered) ||
+      covered < 0 || covered > active || covered / active < 0.95) {
+    throw new Error(`source session coverage is insufficient for ${expectedBarDate}`);
+  }
+}
+
+async function sourceSessionCoverage(source, expectedBarDate) {
+  const { rows } = await source.query(`
+    SELECT COUNT(*)::int AS active, COUNT(*) FILTER (WHERE EXISTS (
+      SELECT 1 FROM ticker_cards c WHERE c.ticker = u.ticker AND c.bar_date = $1::date
+    ))::int AS covered FROM ticker_universe u WHERE u.active`, [expectedBarDate]);
+  assertSourceSessionCoverage(Number(rows[0]?.active), Number(rows[0]?.covered), expectedBarDate);
+}
+
 /** The job needs a role that cannot write production, not just a promise not to. */
 async function assertReadOnlyRole(source) {
   const { rows } = await source.query(
@@ -181,6 +197,7 @@ export async function copyBetween(source, target, { expectedBarDate, full = fals
   try {
     await assertReadOnlyRole(source);
     assertSourceIsNewest(await latestCardDate(source), await latestCardDate(target), expectedBarDate);
+    await sourceSessionCoverage(source, expectedBarDate);
     for (const table of TABLES) await copyTable(source, target, table, { full, dryRun, expectedBarDate });
   } finally {
     await source.query("ROLLBACK");
