@@ -35,6 +35,26 @@ export function returnRanking(signals: SignalPayload[], sort: SortKey) {
   const flat = usable.filter(s => s.returns![period].value === 0).length;
   return {period, eligible: mixed ? 0 : usable.length-flat, flat, withheld: mixed ? signals.length : signals.length-usable.length, mixed, interval: intervals.size === 1 ? [...intervals][0] : null};
 }
+export type DigestOrder = { signals: SignalPayload[]; fallback: string | null };
+
+/**
+ * What the digest shows for a sort. A return ranking can be withheld (mixed
+ * intervals) or have no qualifying signals; the list must not go blank then.
+ * Those cases fall back to confidence order with a reason, so every signal
+ * stays visible. The ranking itself still never mixes intervals (sortSignals).
+ */
+export function digestOrder(signals: SignalPayload[], requested: SortKey): DigestOrder {
+  const sort = normalizeSort(requested);
+  if (sort === 'confidence' || sort === 'ticker') return { signals: sortSignals(signals, sort), fallback: null };
+  const ranked = sortSignals(signals, sort);
+  if (ranked.length > 0) return { signals: ranked, fallback: null };
+  const ranking = returnRanking(signals, sort);
+  const fallback = ranking.mixed
+    ? 'Mixed return intervals: ranking withheld. Showing confidence order.'
+    : 'No signals qualify for this ranking yet. Showing confidence order.';
+  return { signals: sortSignals(signals, 'confidence'), fallback };
+}
+
 export function sortSignals(signals: SignalPayload[], requested: SortKey): SignalPayload[] {
   const sort = normalizeSort(requested);
   const tie = (a: SignalPayload,b: SignalPayload) => a.ticker.localeCompare(b.ticker) || a.id.localeCompare(b.id);
