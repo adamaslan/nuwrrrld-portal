@@ -72,6 +72,18 @@ variable "hydration_schedules_active" {
   default     = false
 }
 
+variable "backup_live" {
+  description = "Let the independent nwf-backup job write to CockroachDB, and unpause its schedule."
+  type        = bool
+  default     = false
+}
+
+variable "backup_schedule" {
+  description = "Cron time (America/New_York) for the independent backup, after the close run and its retry."
+  type        = string
+  default     = "30 17 * * 1-5"
+}
+
 variable "hydration_portal_url" {
   description = "Portal that hydration posts to."
   type        = string
@@ -95,14 +107,14 @@ variable "hydration_secret_versions" {
     alpaca_api_key         = string
     alpaca_api_secret      = string
     source_database_url    = string
-    portal_push_secret     = string
+    hydration_push_secret  = string
     cockroach_database_url = string
   })
   default = {
     alpaca_api_key         = ""
     alpaca_api_secret      = ""
     source_database_url    = ""
-    portal_push_secret     = ""
+    hydration_push_secret  = ""
     cockroach_database_url = ""
   }
 

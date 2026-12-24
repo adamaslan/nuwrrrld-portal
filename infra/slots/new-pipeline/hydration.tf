@@ -9,7 +9,7 @@ locals {
     alltrue([for version in values(var.hydration_secret_versions) : version != ""])
   ) ? 1 : 0
   hydration_secret_env = {
-    PORTAL_PUSH_SECRET     = "portal_push_secret"
+    HYDRATION_PUSH_SECRET  = "hydration_push_secret"
     ALPACA_API_KEY         = "alpaca_api_key"
     ALPACA_API_SECRET      = "alpaca_api_secret"
     SOURCE_DATABASE_URL    = "source_database_url"

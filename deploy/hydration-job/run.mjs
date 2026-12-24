@@ -17,6 +17,13 @@
  * - after-session (16:20): the full chain (cards, bars, engine), then the copy.
  *   A step runs only if the one before it succeeded.
  *
+ * The copy does not depend on the hydration: it runs after a skip or a failure
+ * too, and `--backup-only` (the nwf-backup job) runs it with no portal, feed or
+ * push credential at all.
+ *
+ * Before the first write the portal must confirm, read-only, that it speaks
+ * this job's contract and accepts its hydration-only credential.
+ *
  * Dry run unless ENABLE_HYDRATION_WRITES=true: bars are fetched and computed,
  * nothing is posted, the engine is skipped, and the copy only reads.
  */
@@ -31,6 +38,8 @@ const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 // Same cap as hydrate-universe.yml: far more than the known dead symbols.
 const MAX_UNSERVABLE = 50;
 const MIN_SESSION_COVERAGE = 0.95;
+// Matches HYDRATION_CONTRACT in app/api/pipeline/hydrate-universe/route.ts.
+const HYDRATION_CONTRACT = 1;
 // The hydrate and engine scripts talk to the portal, never to a database.
 const DATABASE_ENV = ["SOURCE_DATABASE_URL", "COCKROACH_DATABASE_URL"];
 
@@ -119,10 +128,27 @@ function runScript(script, args, env) {
   });
 }
 
+/** Read-only. Throws unless this portal can take this job's writes. */
+async function checkPortalContract(env) {
+  const url = new URL("/api/pipeline/hydrate-universe?meta=contract", env.PORTAL_URL);
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${env.HYDRATION_PUSH_SECRET}` },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`portal contract check returned ${response.status}; nothing was written`);
+  const body = await response.json();
+  if (body.hydrationContract !== HYDRATION_CONTRACT) {
+    throw new Error(`portal does not support hydration contract ${HYDRATION_CONTRACT}; nothing was written`);
+  }
+  if (body.caller !== "hydration") {
+    throw new Error("HYDRATION_PUSH_SECRET must be a separate hydration-only credential; nothing was written");
+  }
+}
+
 async function latestPortalBarDate(env) {
   const url = new URL("/api/pipeline/hydrate-universe?meta=freshness", env.PORTAL_URL);
   const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${env.PORTAL_PUSH_SECRET}` },
+    headers: { Authorization: `Bearer ${env.HYDRATION_PUSH_SECRET}` },
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`portal freshness returned ${response.status}`);
@@ -135,7 +161,7 @@ async function sessionCoverage(env, barDate, requireFinal) {
   const url = new URL("/api/pipeline/hydrate-universe", env.PORTAL_URL);
   url.search = new URLSearchParams({ meta: "session-coverage", barDate, final: String(requireFinal) });
   const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${env.PORTAL_PUSH_SECRET}` },
+    headers: { Authorization: `Bearer ${env.HYDRATION_PUSH_SECRET}` },
     signal: AbortSignal.timeout(30_000),
   });
   if (!response.ok) throw new Error(`portal session coverage returned ${response.status}`);
@@ -147,24 +173,39 @@ async function copy(options) {
   return copyToCockroach(options);
 }
 
+function requireSettings(env, names) {
+  for (const name of names) {
+    if (!env[name]?.trim()) throw new Error(`${name} is not set`);
+  }
+}
+
 export async function runHydration({
   env = process.env, args = [], now = new Date(),
   run = runScript, sessionFor = exchangeSession, latestBarDate = latestPortalBarDate,
-  coverageForSession = sessionCoverage, copyStep = copy,
+  coverageForSession = sessionCoverage, checkPortal = checkPortalContract, copyStep = copy,
 } = {}) {
-  // Checked first so a half-configured job stops before it writes anything.
-  for (const name of ["PORTAL_URL", "PORTAL_PUSH_SECRET", "ALPACA_API_KEY", "ALPACA_API_SECRET", ...DATABASE_ENV]) {
-    if (!env[name]?.trim()) throw new Error(`${name} is not set`);
+  const backup = (dryRun) => copyStep({
+    sourceUrl: env.SOURCE_DATABASE_URL,
+    targetUrl: env.COCKROACH_DATABASE_URL,
+    full: args.includes("--full-copy"),
+    dryRun,
+  });
+
+  if (args.includes("--backup-only")) {
+    requireSettings(env, DATABASE_ENV);
+    const dryRun = env.ENABLE_BACKUP_WRITES !== "true";
+    await backup(dryRun);
+    console.log(dryRun ? "[job] backup dry run complete: nothing written" : "[job] backup copied and verified");
+    return { ran: true, mode: "backup-only" };
   }
+
+  // Checked first so a half-configured job stops before it writes anything.
+  requireSettings(env, ["PORTAL_URL", "HYDRATION_PUSH_SECRET", "ALPACA_API_KEY", "ALPACA_API_SECRET", ...DATABASE_ENV]);
   const dryRun = env.ENABLE_HYDRATION_WRITES !== "true";
   const dryFlag = dryRun ? ["--dry-run"] : [];
   const marketDate = newYorkDate(now);
-  const slot = slotFor(await sessionFor(env, now), now);
-  console.log(`[job] slot=${slot} market-date=${marketDate} dry-run=${dryRun}`);
-  if (SKIP_REASON[slot]) {
-    console.log(`[job] skip: ${SKIP_REASON[slot]}`);
-    return { slot, ran: false };
-  }
+  // Set when a settled run stored most cards but not all the expected ones.
+  let incomplete = null;
 
   async function proveCards(log, requireFinal) {
     const receipt = parseDoneLine(log);
@@ -191,39 +232,61 @@ export async function runHydration({
           result.covered > result.active || result.covered / result.active < MIN_SESSION_COVERAGE) {
         throw new Error(`insufficient portal session coverage for ${marketDate}`);
       }
+      if (requireFinal) {
+        // Every active symbol owes a final card per horizon, except those the
+        // feed cannot serve.
+        const missing = result.active - result.complete;
+        const allowed = Number(receipt.unservable ?? 0);
+        if (!Number.isSafeInteger(result.complete) || missing > allowed) {
+          incomplete = `${Number.isSafeInteger(missing) ? missing : "unknown"} active symbols lack final cards for `
+            + `${marketDate} (${allowed} unservable)`;
+        }
+      }
     }
     return true;
   }
 
-  const copyToBackup = async () => copyStep({
-    sourceUrl: env.SOURCE_DATABASE_URL,
-    targetUrl: env.COCKROACH_DATABASE_URL,
-    // No current-day rows can be required from a writer-disabled run.
-    expectedBarDate: dryRun ? await latestBarDate(env) : marketDate,
-    full: args.includes("--full-copy"),
-    dryRun,
-  });
+  async function hydrate() {
+    const slot = slotFor(await sessionFor(env, now), now);
+    console.log(`[job] slot=${slot} market-date=${marketDate} dry-run=${dryRun}`);
+    if (SKIP_REASON[slot]) {
+      console.log(`[job] skip: ${SKIP_REASON[slot]}`);
+      return { slot, ran: false };
+    }
+    await checkPortal(env);
 
-  const scriptEnv = { ...env, HOST: "gcp" };
-  for (const name of DATABASE_ENV) delete scriptEnv[name];
+    const scriptEnv = { ...env, HOST: "gcp", PORTAL_PUSH_SECRET: env.HYDRATION_PUSH_SECRET };
+    for (const name of [...DATABASE_ENV, "HYDRATION_PUSH_SECRET"]) delete scriptEnv[name];
 
-  const intraday = slot === "intraday";
-  const log = await run("scripts/hydrate-local.mjs", [...(intraday ? ["--intraday"] : []), ...dryFlag], scriptEnv);
-  if (!(await proveCards(log, !intraday))) {
-    console.log(`[job] skip: hydration worker skipped ${marketDate}; no engine or copy`);
-    return { slot, ran: false };
+    const intraday = slot === "intraday";
+    const log = await run("scripts/hydrate-local.mjs", [...(intraday ? ["--intraday"] : []), ...dryFlag], scriptEnv);
+    if (!(await proveCards(log, !intraday))) {
+      console.log(`[job] skip: hydration worker skipped ${marketDate}; no engine`);
+      return { slot, ran: false };
+    }
+    if (!intraday) {
+      await run("scripts/engine-bars.mjs", dryFlag, scriptEnv);
+      if (!dryRun) await run("scripts/engine-run.mjs", ["--mode=shadow"], scriptEnv);
+    }
+    return { slot, ran: true, mode: intraday ? "intraday" : "settled" };
   }
-  if (!intraday) {
-    await run("scripts/engine-bars.mjs", dryFlag, scriptEnv);
-    if (!dryRun) await run("scripts/engine-run.mjs", ["--mode=shadow"], scriptEnv);
+
+  let result;
+  const failures = [];
+  try {
+    result = await hydrate();
+  } catch (error) {
+    failures.push(error);
   }
-  await copyToBackup();
-  if (dryRun) {
-    console.log("[job] dry run complete: no Portal or backup writes");
-  } else {
-    console.log(intraday ? "[job] intraday session verified and copied; engine skipped" : "[job] settled session verified and copied");
+  try {
+    await backup(dryRun);
+  } catch (error) {
+    failures.push(new Error(`backup copy failed: ${error.message}`));
   }
-  return { slot, ran: true, mode: intraday ? "intraday" : "settled" };
+  if (incomplete) failures.push(new Error(incomplete));
+  if (failures.length) throw new Error(failures.map((e) => e.message).join("; "));
+  console.log(dryRun ? "[job] dry run complete: no Portal or backup writes" : "[job] backup copied and verified");
+  return result;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

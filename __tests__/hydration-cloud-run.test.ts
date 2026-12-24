@@ -9,7 +9,7 @@ import {
   TABLES,
   assertEndpoints,
   assertSourceIsNewest,
-  assertSourceSessionCoverage,
+  assertRestorable,
   copyBetween,
   selectSql,
   upsertSql,
@@ -20,10 +20,11 @@ import {
 const DRY = "[done] status=dry-run written=100 skipped=0 calc-errors=0 post-failures=0 unservable=0 total=100 session-date=2026-12-21 session-symbols=97\n";
 const SKIPPED = "[done] status=skipped written=0 calc-errors=0 post-failures=0 unservable=0 total=0\n";
 const GOOD = "[done] status=ok written=2000 skipped=0 calc-errors=0 post-failures=0 unservable=25 total=1033\n";
+// The harness portal has 100 active symbols and 97 complete ones.
 const ENV = {
   NODE_ENV: "test" as const,
   PORTAL_URL: "https://portal.example",
-  PORTAL_PUSH_SECRET: "push",
+  HYDRATION_PUSH_SECRET: "hydrate-only",
   ALPACA_API_KEY: "key",
   ALPACA_API_SECRET: "secret",
   SOURCE_DATABASE_URL: "source",
@@ -48,7 +49,8 @@ function harness(overrides: Record<string, unknown> = {}) {
     run,
     sessionFor: async () => REGULAR,
     latestBarDate: async () => "2026-12-21",
-    coverageForSession: async (_env: unknown, barDate: string, final: boolean) => ({ barDate, final, active: 100, covered: 97 }),
+    coverageForSession: async (_env: unknown, barDate: string, final: boolean) => ({ barDate, final, active: 100, covered: 97, complete: 97 }),
+    checkPortal: async () => {},
     copyStep,
     ...overrides,
   };
@@ -65,7 +67,7 @@ describe("runHydration", () => {
       "scripts/engine-run.mjs --mode=shadow",
       "copy",
     ]);
-    expect(h.copyStep).toHaveBeenCalledWith(expect.objectContaining({ expectedBarDate: "2026-12-21", dryRun: false, full: false }));
+    expect(h.copyStep).toHaveBeenCalledWith(expect.objectContaining({ dryRun: false, full: false }));
   });
 
   it("asks for the partial bar while the session is open", async () => {
@@ -86,7 +88,7 @@ describe("runHydration", () => {
     });
     await expect(runHydration({ ...h.options, run })).rejects.toThrow("boom");
     expect(run).toHaveBeenCalledTimes(stepsStarted);
-    expect(h.copyStep).not.toHaveBeenCalled();
+    expect(h.copyStep).toHaveBeenCalledTimes(1);
   });
 
   it("fails the job when the copy fails", async () => {
@@ -109,6 +111,8 @@ describe("runHydration", () => {
       expect(env.HOST).toBe("gcp");
       expect(env).not.toHaveProperty("SOURCE_DATABASE_URL");
       expect(env).not.toHaveProperty("COCKROACH_DATABASE_URL");
+      expect(env).not.toHaveProperty("HYDRATION_PUSH_SECRET");
+      expect(env.PORTAL_PUSH_SECRET).toBe("hydrate-only");
     }
   });
 
@@ -152,20 +156,19 @@ describe("slotFor and the three weekday slots", () => {
   it("skips a holiday before anything is fetched", async () => {
     const h = harness({ now: new Date("2026-12-25T17:05:00Z"), sessionFor: async () => null });
     expect(await runHydration(h.options)).toEqual({ slot: "closed", ran: false });
-    expect(h.calls).toEqual([]);
-    expect(h.copyStep).not.toHaveBeenCalled();
+    expect(h.calls).toEqual(["copy"]);
   });
 
   it("reports a no-write skip at 9:35 rather than copying yesterday", async () => {
     const h = harness({ now: new Date("2026-12-21T14:35:00Z") });
     expect(await runHydration(h.options)).toEqual({ slot: "readiness", ran: false });
-    expect(h.calls).toEqual([]);
+    expect(h.calls).toEqual(["copy"]);
   });
 
   it("skips a run before the open", async () => {
     const before = harness({ now: new Date("2026-12-21T14:00:00Z") });
     await runHydration(before.options);
-    expect(before.calls).toEqual([]);
+    expect(before.calls).toEqual(["copy"]);
   });
 
   it("at 16:20 runs the full chain and copies last", async () => {
@@ -188,11 +191,11 @@ describe("slotFor and the three weekday slots", () => {
     expect(h.calls).toEqual(["scripts/hydrate-local.mjs --intraday", "copy"]);
   });
 
-  it("does not copy when the intraday fetch fails", async () => {
+  it("still copies when the intraday fetch fails", async () => {
     const h = harness({ now: MIDDAY });
     const run = async () => { throw new Error("boom"); };
     await expect(runHydration({ ...h.options, run })).rejects.toThrow("boom");
-    expect(h.copyStep).not.toHaveBeenCalled();
+    expect(h.copyStep).toHaveBeenCalledTimes(1);
   });
 
   it.each([MIDDAY, EVENING])("does not continue after a skipped child at %s", async (now) => {
@@ -200,34 +203,36 @@ describe("slotFor and the three weekday slots", () => {
     const h = harness({ run, now });
     expect(await runHydration(h.options)).toEqual({ slot: now === MIDDAY ? "intraday" : "after-session", ran: false });
     expect(run).toHaveBeenCalledTimes(1);
-    expect(h.copyStep).not.toHaveBeenCalled();
+    expect(h.copyStep).toHaveBeenCalledTimes(1);
   });
 
   it("stops the close chain when the child succeeded using stale data", async () => {
     const h = harness({ latestBarDate: async () => "2026-12-18" });
     await expect(runHydration(h.options)).rejects.toThrow("stale");
-    expect(h.calls).toEqual(["scripts/hydrate-local.mjs"]);
+    expect(h.calls).toEqual(["scripts/hydrate-local.mjs", "copy"]);
   });
 
   it("lets a partial live receipt reach date and session coverage checks", async () => {
     const partial = "[done] status=partial written=97 skipped=3 calc-errors=0 post-failures=0 unservable=0 total=100\n";
-    const h = harness({ run: async () => partial });
+    const run = vi.fn(async () => partial);
+    const h = harness({ run, coverageForSession: async (_env: unknown, barDate: string, final: boolean) => ({ barDate, final, active: 100, covered: 100, complete: 100 }) });
     await expect(runHydration(h.options)).resolves.toMatchObject({ ran: true, mode: "settled" });
-    expect(h.calls).toEqual(["scripts/hydrate-local.mjs", "scripts/engine-bars.mjs", "scripts/engine-run.mjs --mode=shadow", "copy"]);
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(h.copyStep).toHaveBeenCalledTimes(1);
   });
 
-  it("stops the close chain before engine/copy if final session coverage is thin", async () => {
+  it("stops the close chain before the engine if final session coverage is thin", async () => {
     const coverageForSession = vi.fn(async (_env, barDate, final) => ({ barDate, final, active: 100, covered: 90 }));
     const h = harness({ coverageForSession });
     await expect(runHydration(h.options)).rejects.toThrow("insufficient portal session coverage");
     expect(coverageForSession.mock.calls[0].slice(1)).toEqual(["2026-12-21", true]);
-    expect(h.calls).toEqual(["scripts/hydrate-local.mjs"]);
+    expect(h.calls).toEqual(["scripts/hydrate-local.mjs", "copy"]);
   });
 
   it("does not call an outdated dry-run receipt successful", async () => {
     const h = harness({ env: { ...ENV, ENABLE_HYDRATION_WRITES: "false" }, run: async () => DRY.replace("2026-12-21", "2026-12-18") });
     await expect(runHydration(h.options)).rejects.toThrow("dry-run coverage");
-    expect(h.copyStep).not.toHaveBeenCalled();
+    expect(h.copyStep).toHaveBeenCalledWith(expect.objectContaining({ dryRun: true }));
   });
 
   it("passes --dry-run to the intraday fetch while writes are off", async () => {
@@ -313,23 +318,31 @@ describe("Cockroach copy", () => {
   });
 
   it.each([
-    ["behind the portal", "2026-12-04", null, "wrong database"],
     ["behind the backup", "2026-12-18", "2026-12-21", "newer than the source"],
     ["empty", null, null, "no cards"],
   ])("refuses a source that is %s", (_label, source, target, message) => {
-    expect(() => assertSourceIsNewest(source, target, "2026-12-18")).toThrow(message);
+    expect(() => assertSourceIsNewest(source, target)).toThrow(message);
   });
 
-  it("refuses a thin current-session source snapshot", () => {
-    expect(() => assertSourceSessionCoverage(100, 94, "2026-12-18")).toThrow("source session coverage");
-    expect(() => assertSourceSessionCoverage(100, 95, "2026-12-18")).not.toThrow();
+  it("accepts backup rows only when they restore to the source values", async () => {
+    const row = { ticker: "AAA", horizon: "t1", computed_at: "2026-12-21T21:00:00Z", score: "9" };
+    const columns = Object.keys(row);
+    const sourceSql: string[] = [];
+    const answer = (matched: number) => ({ query: async (sql: string) => { sourceSql.push(sql); return { rows: [{ matched }] }; } });
+    const target = { query: async () => ({ rows: [row] }) };
+    await expect(assertRestorable(answer(1), target, cards, columns, [row])).resolves.toBeUndefined();
+    // Exact equality: a "newer" value does not count as restorable.
+    expect(sourceSql[0]).not.toContain('stored."computed_at" >');
+    await expect(assertRestorable(answer(0), target, cards, columns, [row])).rejects.toThrow("would not restore");
+    await expect(assertRestorable(answer(1), { query: async () => ({ rows: [] }) }, cards, columns, [row]))
+      .rejects.toThrow("would not restore");
   });
 
   it("refuses a role that can write production", async () => {
     const queries: string[] = [];
     const source = { query: async (sql: string) => { queries.push(sql); return { rows: [{ writable: true }] }; } };
     const target = { query: vi.fn() };
-    await expect(copyBetween(source, target, { expectedBarDate: "2026-12-18" })).rejects.toThrow("read-only role");
+    await expect(copyBetween(source, target)).rejects.toThrow("read-only role");
     expect(target.query).not.toHaveBeenCalled();
     expect(queries.at(-1)).toBe("ROLLBACK");
   });
@@ -381,5 +394,67 @@ describe("GitHub cron switch", () => {
     const terraform = readFileSync("infra/slots/new-pipeline/hydration.tf", "utf8");
     expect(terraform).toContain('value = tostring(var.hydration_live)');
     expect(terraform).toContain('paused    = !(var.hydration_live && var.hydration_schedules_active)');
+  });
+});
+
+describe("the copy does not depend on hydration", () => {
+  const LIVE = { ...ENV, ENABLE_HYDRATION_WRITES: "true" };
+
+  it.each([
+    ["the calendar is down", { sessionFor: async () => { throw new Error("calendar down"); } }, "calendar down"],
+    ["the portal check fails", { checkPortal: async () => { throw new Error("rolled back"); } }, "rolled back"],
+  ])("copies and writes nothing else when %s", async (_label, override, message) => {
+    const h = harness(override);
+    await expect(runHydration(h.options)).rejects.toThrow(message);
+    expect(h.calls).toEqual(["copy"]);
+  });
+
+  it("reports both failures", async () => {
+    const h = harness({ run: async () => { throw new Error("boom"); }, copyStep: async () => { throw new Error("no route"); } });
+    await expect(runHydration(h.options)).rejects.toThrow("boom; backup copy failed: no route");
+  });
+
+  it("backs up with only the two database URLs", async () => {
+    const env = { NODE_ENV: "test" as const, SOURCE_DATABASE_URL: "source", COCKROACH_DATABASE_URL: "target", ENABLE_BACKUP_WRITES: "true" };
+    const h = harness({ env, args: ["--backup-only", "--full-copy"] });
+    await expect(runHydration(h.options)).resolves.toEqual({ ran: true, mode: "backup-only" });
+    expect(h.calls).toEqual(["copy"]);
+    expect(h.copyStep).toHaveBeenCalledWith(expect.objectContaining({ dryRun: false, full: true }));
+  });
+
+  it("fails a settled run that is missing expected final cards, after engine and copy", async () => {
+    const h = harness({
+      env: LIVE,
+      coverageForSession: async (_env: unknown, barDate: string, final: boolean) =>
+        ({ barDate, final, active: 1000, covered: 999, complete: 970 }),
+    });
+    await expect(runHydration(h.options)).rejects.toThrow("30 active symbols lack final cards");
+    expect(h.calls).toEqual(["scripts/hydrate-local.mjs", "scripts/engine-bars.mjs", "scripts/engine-run.mjs --mode=shadow", "copy"]);
+  });
+
+  it("fails when the portal does not report completeness", async () => {
+    const h = harness({ coverageForSession: async (_env: unknown, barDate: string, final: boolean) => ({ barDate, final, active: 100, covered: 100 }) });
+    await expect(runHydration(h.options)).rejects.toThrow("unknown active symbols lack final cards");
+  });
+});
+
+describe("portal compatibility check", () => {
+  const answer = (status: number, body: unknown) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
+
+  it.each([
+    ["rejects the credential", 401, {}, "returned 401"],
+    ["is an older version", 200, { ok: true, tickers: [] }, "does not support hydration contract"],
+    ["was given the full push secret", 200, { hydrationContract: 1, caller: "push" }, "separate hydration-only"],
+  ])("stops before any script when the portal %s", async (_label, status, body, message) => {
+    const request = answer(status, body);
+    vi.stubGlobal("fetch", request);
+    try {
+      const h = harness({ checkPortal: undefined });
+      await expect(runHydration(h.options)).rejects.toThrow(message);
+      expect(h.calls).toEqual(["copy"]);
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -1,12 +1,12 @@
 /**
  * POST /api/pipeline/engine-label — write forward-return labels for hits whose
  * horizon has passed. Batched: call until `remaining` is 0.
- * Auth: Bearer PORTAL_PUSH_SECRET.
+ * Auth: Bearer PORTAL_PUSH_SECRET or HYDRATION_PUSH_SECRET.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { DEFAULT_HORIZON_DAYS, labelHit, type HitLabel } from "@/lib/engine";
 import { barsAfter, labelDiagnostics, pendingHits, writeLabels } from "@/lib/engine-db";
-import { requirePushSecret } from "@/lib/pipeline-auth";
+import { requireHydrationAccess } from "@/lib/pipeline-auth";
 
 export const maxDuration = 300;
 
@@ -14,7 +14,7 @@ const DEFAULT_BATCH = 200;
 const MAX_BATCH = 500;
 
 export async function POST(req: NextRequest) {
-  const denied = requirePushSecret(req, "engine-label");
+  const denied = requireHydrationAccess(req, "engine-label");
   if (denied) return denied;
 
   const body = (await req.json().catch(() => ({}))) as { horizonDays?: number; limit?: number };

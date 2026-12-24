@@ -1,11 +1,11 @@
 /**
  * POST /api/pipeline/daily-bars — store daily OHLCV instead of discarding it.
  * GET returns the latest stored bar date per feed so the fetcher can be incremental.
- * Auth: Bearer PORTAL_PUSH_SECRET. Never calls a model.
+ * Auth: Bearer PORTAL_PUSH_SECRET or HYDRATION_PUSH_SECRET. Never calls a model.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { latestBarDates, upsertBars } from "@/lib/engine-db";
-import { requirePushSecret } from "@/lib/pipeline-auth";
+import { requireHydrationAccess } from "@/lib/pipeline-auth";
 import {
   BAR_ADJUSTMENTS,
   BAR_FEEDS,
@@ -19,13 +19,13 @@ import {
 export const maxDuration = 120;
 
 export async function GET(req: NextRequest) {
-  const denied = requirePushSecret(req, "daily-bars");
+  const denied = requireHydrationAccess(req, "daily-bars");
   if (denied) return denied;
   return NextResponse.json({ ok: true, latest: await latestBarDates() });
 }
 
 export async function POST(req: NextRequest) {
-  const denied = requirePushSecret(req, "daily-bars");
+  const denied = requireHydrationAccess(req, "daily-bars");
   if (denied) return denied;
 
   const body = (await req.json().catch(() => ({}))) as {

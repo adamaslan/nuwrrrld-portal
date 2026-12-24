@@ -2,8 +2,13 @@
  * Copy what hydration writes from production Neon to the CockroachDB backup.
  *
  * Newest wins: a backup row is replaced only by a strictly newer source row,
- * and the copy refuses to start if the source is behind the portal or behind
- * the backup (which is what an old or wrong database looks like).
+ * and the copy refuses to start if the source is behind the backup (which is
+ * what an old or wrong database looks like). It does not require today's
+ * hydration to have run or succeeded: whatever Neon holds is backed up.
+ *
+ * Cards and the universe are compared whole on every run, and read back from
+ * the backup into Neon's column types, so they are known to be restorable.
+ * Other tables are copied incrementally and row counts are checked.
  *
  * Neon is read in one read-only snapshot. The backup is upsert-only: nothing
  * is created, dropped or deleted. Confirm each batch by primary key in the same
@@ -14,9 +19,9 @@
 // Parents first: ticker_cards references ticker_universe.
 // `newest` orders versions of a row and marks how far the backup has got.
 export const TABLES = [
-  { name: "ticker_universe", key: ["ticker"] }, // no timestamp and small: always whole
+  { name: "ticker_universe", key: ["ticker"], restore: true }, // no timestamp and small: always whole
   // Partial (is_final=false) cards are copied too: the backup mirrors Neon.
-  { name: "ticker_cards", key: ["ticker", "horizon"], newest: "computed_at" },
+  { name: "ticker_cards", key: ["ticker", "horizon"], newest: "computed_at", whole: true, restore: true },
   { name: "daily_bars", key: ["ticker", "feed", "bar_date"], newest: "fetched_at" },
   { name: "engine_runs", key: ["id"], newest: "updated_at" },
   { name: "engine_structure", key: ["ticker", "bar_date", "code_version"], newest: "computed_at" },
@@ -56,11 +61,9 @@ export function assertEndpoints(sourceUrl, targetUrl) {
   }
 }
 
-export function selectSql(table, columns, since, expectedBarDate) {
+export function selectSql(table, columns, since) {
   const incremental = since && `${q(table.newest)} >= $1::timestamptz - interval '${OVERLAP}'`;
-  const scope = since && expectedBarDate && table.name === "ticker_cards"
-    ? `(${incremental} OR "bar_date" = $2::date)` : incremental;
-  const where = [table.where, scope].filter(Boolean);
+  const where = [table.where, incremental].filter(Boolean);
   return `SELECT ${columns.map((c) => `${q(c)}::text AS ${q(c)}`).join(", ")} FROM ${q(table.name)}`
     + (where.length ? ` WHERE ${where.join(" AND ")}` : "")
     // Oldest first, so an interrupted copy resumes from where it stopped.
@@ -120,6 +123,31 @@ export async function writeVerifiedBatch(target, table, columns, rows) {
   }
 }
 
+/**
+ * Prove a restore of these rows would give Neon's values back: read them from
+ * the backup, then compare them inside Neon, in Neon's own column types. Reads
+ * only on the source.
+ */
+export async function assertRestorable(source, target, table, columns, rows) {
+  const where = Array.from({ length: rows.length }, (_, r) =>
+    `(${table.key.map((k, i) => `${q(k)} = $${r * table.key.length + i + 1}`).join(" AND ")})`).join(" OR ");
+  const back = await target.query(
+    `SELECT ${columns.map((c) => `${q(c)}::text AS ${q(c)}`).join(", ")} FROM ${q(table.name)} WHERE ${where}`,
+    rows.flatMap((row) => table.key.map((k) => row[k])));
+  const exact = { ...table, newest: undefined, replayMetadata: undefined };
+  const check = back.rows.length === rows.length && await source.query(
+    readbackSql(exact, columns, rows.length), back.rows.flatMap((row) => columns.map((c) => row[c])));
+  if (!check || Number(check.rows[0]?.matched) !== rows.length) {
+    throw new Error(`${table.name}: the backup would not restore to the source values`);
+  }
+}
+
+async function countIn(client, table) {
+  const where = table.where ? ` WHERE ${table.where}` : "";
+  const { rows } = await client.query(`SELECT count(*)::int AS n FROM ${q(table.name)}${where}`);
+  return Number(rows[0]?.n);
+}
+
 async function columnsOf(client, name) {
   const { rows } = await client.query(
     `SELECT column_name AS name FROM information_schema.columns
@@ -139,26 +167,9 @@ async function latestCardDate(client) {
   return rows[0]?.latest?.slice(0, 10) ?? null;
 }
 
-export function assertSourceIsNewest(source, target, expected) {
+export function assertSourceIsNewest(source, target) {
   if (!source) throw new Error("source has no cards; refusing to copy");
-  if (source < expected) throw new Error(`source cards stop at ${source} but the portal serves ${expected}: wrong database?`);
   if (target && target > source) throw new Error(`backup (${target}) is newer than the source (${source}); refusing to copy`);
-}
-
-/** Require the current-session snapshot to cover nearly all active symbols. */
-export function assertSourceSessionCoverage(active, covered, expectedBarDate) {
-  if (!Number.isSafeInteger(active) || active <= 0 || !Number.isSafeInteger(covered) ||
-      covered < 0 || covered > active || covered / active < 0.95) {
-    throw new Error(`source session coverage is insufficient for ${expectedBarDate}`);
-  }
-}
-
-async function sourceSessionCoverage(source, expectedBarDate) {
-  const { rows } = await source.query(`
-    SELECT COUNT(*)::int AS active, COUNT(*) FILTER (WHERE EXISTS (
-      SELECT 1 FROM ticker_cards c WHERE c.ticker = u.ticker AND c.bar_date = $1::date
-    ))::int AS covered FROM ticker_universe u WHERE u.active`, [expectedBarDate]);
-  assertSourceSessionCoverage(Number(rows[0]?.active), Number(rows[0]?.covered), expectedBarDate);
 }
 
 /** The job needs a role that cannot write production, not just a promise not to. */
@@ -168,17 +179,16 @@ async function assertReadOnlyRole(source) {
   if (rows[0]?.writable !== false) throw new Error("SOURCE_DATABASE_URL must use a read-only role");
 }
 
-async function copyTable(source, target, table, { full, dryRun, expectedBarDate }) {
+async function copyTable(source, target, table, { full, dryRun }) {
   const columns = await columnsOf(source, table.name);
   const present = await columnsOf(target, table.name);
   const missing = columns.filter((c) => !present.includes(c));
   if (!columns.length) throw new Error(`${table.name}: not found in the source`);
   if (missing.length) throw new Error(`${table.name}: backup lacks ${present.length ? `columns ${missing.join(", ")}` : "the table"}`);
 
-  const since = full ? null : await newestIn(target, table);
-  const scopedDate = since && table.name === "ticker_cards" ? expectedBarDate : null;
-  await source.query(`DECLARE copy_rows NO SCROLL CURSOR FOR ${selectSql(table, columns, since, scopedDate)}`,
-    scopedDate ? [since, scopedDate] : since ? [since] : []);
+  const since = full || table.whole ? null : await newestIn(target, table);
+  await source.query(`DECLARE copy_rows NO SCROLL CURSOR FOR ${selectSql(table, columns, since)}`,
+    since ? [since] : []);
   let read = 0;
   let written = 0;
   for (;;) {
@@ -187,18 +197,26 @@ async function copyTable(source, target, table, { full, dryRun, expectedBarDate 
     read += rows.length;
     if (dryRun) continue;
     written += await writeVerifiedBatch(target, table, columns, rows);
+    if (table.restore) await assertRestorable(source, target, table, columns, rows);
   }
   await source.query("CLOSE copy_rows");
   console.log(`[copy] ${table.name} read=${read} written=${written} verified=${dryRun ? 0 : read}`);
+
+  // An incremental read can miss a row backdated past the overlap.
+  if (dryRun || (await countIn(target, table)) >= (await countIn(source, table))) return;
+  if (since) {
+    console.log(`[copy] ${table.name}: backup has fewer rows than the source; copying the whole table`);
+    return copyTable(source, target, table, { full: true, dryRun });
+  }
+  throw new Error(`${table.name}: backup has fewer rows than the source`);
 }
 
-export async function copyBetween(source, target, { expectedBarDate, full = false, dryRun = false }) {
+export async function copyBetween(source, target, { full = false, dryRun = false } = {}) {
   await source.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   try {
     await assertReadOnlyRole(source);
-    assertSourceIsNewest(await latestCardDate(source), await latestCardDate(target), expectedBarDate);
-    await sourceSessionCoverage(source, expectedBarDate);
-    for (const table of TABLES) await copyTable(source, target, table, { full, dryRun, expectedBarDate });
+    assertSourceIsNewest(await latestCardDate(source), await latestCardDate(target));
+    for (const table of TABLES) await copyTable(source, target, table, { full, dryRun });
   } finally {
     await source.query("ROLLBACK");
   }

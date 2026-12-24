@@ -102,7 +102,7 @@ node infra/sync-shadow-secrets.mjs .env.local ttb-lang1 core
 
 Sync populates only the provider credentials. The hydration job also needs
 `nwf-hydration-source-database-url` (a read-only Neon role),
-`nwf-hydration-portal-push-secret` and `nwf-hydration-cockroach-database-url`
+`nwf-hydration-hydration-push-secret` and `nwf-hydration-cockroach-database-url`
 (a writer for the `nwf_backup` database only). Before setting
 `hydration_image_digest`, add each one from the clipboard so it is never printed:
 
@@ -113,7 +113,7 @@ pbpaste | gcloud secrets versions add SECRET_NAME --project=ttb-lang1 --data-fil
 Record an enabled version number (not `latest`) for each of the five secrets:
 
 ```bash
-for s in alpaca-api-key alpaca-api-secret source-database-url portal-push-secret cockroach-database-url; do
+for s in alpaca-api-key alpaca-api-secret source-database-url hydration-push-secret cockroach-database-url; do
   printf '%s=' "$s"
   gcloud secrets versions list "nwf-hydration-$s" --project=ttb-lang1 --filter='state=ENABLED' --format='value(name)' | head -1 | sed 's#.*/##'
 done
@@ -122,6 +122,29 @@ done
 Copy the five numbers into `hydration_secret_versions` in the ignored
 `terraform.tfvars`, then set `hydration_secrets_ready = true` alongside the
 image digest.
+
+The push credential is the job's own: a new random value, set as
+`HYDRATION_PUSH_SECRET` on the portal and in
+`nwf-hydration-hydration-push-secret`. It opens only `hydrate-universe` (GET,
+POST), `daily-bars`, `engine-run` (shadow) and `engine-label`. Deploy the
+portal with it first; until then the job stops before writing anything. Never
+reuse `PORTAL_PUSH_SECRET`, which also signs account-erasure tokens. The old
+`nwf-hydration-portal-push-secret` still holds that value: disable its version
+after the apply.
+
+```bash
+S="$(openssl rand -hex 32)"
+printf '%s' "$S" | vercel env add HYDRATION_PUSH_SECRET production
+printf '%s' "$S" | gcloud secrets versions add nwf-hydration-hydration-push-secret --project=ttb-lang1 --data-file=-
+unset S
+```
+
+The secret container must exist before a version can be added: on the first
+apply, target it with
+`terraform apply -target='google_secret_manager_secret.slot["hydration/hydration_push_secret"]'`.
+
+`nwf-backup` copies Neon to CockroachDB at 17:30 New York whether or not
+hydration ran. Enable it with `backup_live = true`; it needs no cutover.
 
 Keep `hydration_live = false` and `hydration_schedules_active = false` for the
 first manual dry run. Verify the image digest, intended market session, coverage,
