@@ -3,12 +3,13 @@
  *
  * Newest wins: a backup row is replaced only by a strictly newer source row,
  * and the copy refuses to start if the source's cards are behind the backup's
- * (which is what an old or wrong database looks like). Two tables have no row
- * version, the universe and detector hits; there the source always wins.
+ * (which is what an old or wrong database looks like). Three tables have no
+ * row version (universe, detector hits, run log); there the source always wins.
  * It does not require today's hydration to have run or succeeded: whatever Neon
  * holds is backed up.
  *
- * Cards and the universe are compared whole on every run, and read back from
+ * Those three and the cards are compared whole on every run. Cards and the
+ * universe are also read back from
  * the backup into Neon's column types, so they are known to be restorable.
  * Other tables are copied incrementally and row counts are checked.
  *
@@ -20,6 +21,8 @@
 
 // Parents first: ticker_cards references ticker_universe.
 // `newest` orders versions of a row and marks how far the backup has got.
+// `sourceWins`: rows are revised in place without `newest` changing, so it can
+// neither order two versions nor find a revised row. Copied whole, source's version.
 export const TABLES = [
   { name: "ticker_universe", key: ["ticker"], restore: true }, // no timestamp and small: always whole
   // Partial (is_final=false) cards are copied too: the backup mirrors Neon.
@@ -27,12 +30,11 @@ export const TABLES = [
   { name: "daily_bars", key: ["ticker", "feed", "bar_date"], newest: "fetched_at" },
   { name: "engine_runs", key: ["id"], newest: "updated_at" },
   { name: "engine_structure", key: ["ticker", "bar_date", "code_version"], newest: "computed_at" },
-  // An engine rerun revises a hit in place and bar_date is part of the key, so
-  // it cannot order two versions of a row: the source's version is taken.
   { name: "engine_detector_hits", key: ["ticker", "bar_date", "detector", "signal", "code_version"],
-    newest: "bar_date", sourceWins: true },
+    newest: "bar_date", whole: true, sourceWins: true },
   { name: "engine_forward_returns", key: ["hit_id", "horizon_days"], newest: "labeled_at" },
-  { name: "pipeline_run_log", key: ["id"], newest: "run_at", where: "pipeline = 'hydrate-universe'" },
+  { name: "pipeline_run_log", key: ["id"], newest: "run_at", where: "pipeline = 'hydrate-universe'",
+    whole: true, sourceWins: true },
 ];
 
 // Re-read this much behind the backup's newest row, for rows that were still

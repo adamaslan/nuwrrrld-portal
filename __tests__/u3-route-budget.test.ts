@@ -55,6 +55,16 @@ describe("hydration final run protocol", () => {
   });
 });
 
+describe("universe membership", () => {
+  it.each([["test-only-push-secret", 1], ["test-only-hydration-secret", 0]])("%s registers tickers %i time(s)", async (secret, times) => {
+    vi.stubEnv("HYDRATION_PUSH_SECRET", "test-only-hydration-secret");
+    const req = request("", { source: "alpaca", barDate: "2026-10-12", deferRunLog: true, rows: [{ ticker: "AAPL", rsi: 50 }] });
+    req.headers.set("authorization", `Bearer ${secret}`);
+    expect(await (await POST(req)).json()).toMatchObject({ ok: true, written: 2 });
+    expect(mocks.universe).toHaveBeenCalledTimes(times);
+  });
+});
+
 describe("hydration metadata", () => {
   it("returns split-adjusted SIP history and bounds requests at 150 symbols", async () => {
     mocks.sql.mockResolvedValue([{ ticker: "AAPL", bar_date: "2026-10-12", open: 1, high: 2, low: 1, close: 2, volume: 10 }]);

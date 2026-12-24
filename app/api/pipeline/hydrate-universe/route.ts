@@ -363,9 +363,11 @@ export async function POST(req: NextRequest) {
 
   // Register every ticker we are about to card. `ticker_cards` has a foreign
   // key onto `ticker_universe`, so a symbol seen for the first time must be
-  // admitted before its card can land.
+  // admitted before its card can land. The hydration credential may not change
+  // membership (nor may it PUT): its job only sends tickers that are already
+  // active, and a card for an unknown one fails on that key.
   const seen = [...new Set(cards.map((c) => c.ticker))];
-  await upsertUniverse(seen.map((ticker) => ({ ticker, universe })));
+  if (!isHydrationCaller(req)) await upsertUniverse(seen.map((ticker) => ({ ticker, universe })));
 
   const outcomes = await upsertCards(cards);
   const written = outcomes.filter((o) => o.outcome === "written").length;

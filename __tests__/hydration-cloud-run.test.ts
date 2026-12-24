@@ -334,11 +334,12 @@ describe("Cockroach copy", () => {
     await expect(assertSourceIsCurrent(db(false, null), db(true, null))).resolves.toBeUndefined();
   });
 
-  it("takes the source's version of a detector hit revised in place", () => {
-    const hits = TABLES.find((table) => table.name === "engine_detector_hits")!;
-    const columns = [...hits.key, "features", "run_id"];
-    expect(upsertSql(hits, columns, 1)).not.toContain('"bar_date" <');
-    expect(readbackSql(hits, columns, 1)).not.toContain('"bar_date" >');
+  it.each(["engine_detector_hits", "pipeline_run_log"])("takes the source's version of a %s row revised in place", (name) => {
+    const table = TABLES.find((t) => t.name === name)!;
+    const columns = [...new Set([...table.key, table.newest!, "content"])];
+    expect(table.whole).toBe(true);
+    expect(upsertSql(table, columns, 1)).not.toContain(`"${table.newest}" <`);
+    expect(readbackSql(table, columns, 1)).not.toContain(`"${table.newest}" >`);
   });
 
   it("accepts backup rows only when they restore to the source values", async () => {
