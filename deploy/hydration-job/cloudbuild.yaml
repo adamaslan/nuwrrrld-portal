@@ -1,0 +1,5 @@
+# build-image.sh supplies the explicit file list; the repo is never uploaded.
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: ['build', '-f', 'deploy/hydration-job/Dockerfile', '-t', '${_IMAGE}', '.']
+images: ['${_IMAGE}']

@@ -13,6 +13,8 @@
  *
  * Auth: Bearer PORTAL_PUSH_SECRET — server-to-server, same contract as
  * /api/pipeline/precompute-ai and /api/signals/drain. Never user-facing.
+ * GET and POST also take HYDRATION_PUSH_SECRET, the hydration job's own
+ * credential. PUT (universe membership) does not.
  *
  * The batch contract is deliberately per-symbol rather than all-or-nothing: a
  * delisted ticker or a vendor miss arrives as `status: "error"` and is counted,
@@ -28,7 +30,7 @@ import { NextRequest, NextResponse } from "next/server";
 import sql from "@/lib/db";
 import { ALPACA_FEED, LOOKBACK_DAYS } from "@/lib/shared/hydration-constants";
 import { newYorkDate } from "@/scripts/lib/hydrate-indicators.mjs";
-import { bearerTokenMatches } from "@/lib/http-auth";
+import { isHydrationCaller, requireHydrationAccess, requirePushSecret } from "@/lib/pipeline-auth";
 import { buildCard, type CardUniverse, type FrameStats } from "@/lib/shared/card-policy";
 import { isCryptoShaped, normalizeTicker } from "@/lib/shared/signal-policy";
 import {
@@ -48,9 +50,14 @@ import { computeBatchCoverage, computeRunStatus, deriveRunStatus, finalizedHydra
 /** Which compute host actually ran the batch. Optional: an older caller that
  *  omits it logs `host: null` rather than failing the request — this is
  *  observability, not a contract the ingest path should enforce. */
-type HydrateHost = "gha" | "modal" | "local";
+type HydrateHost = "gha" | "modal" | "gcp" | "local";
 
 export const maxDuration = 300;
+
+const TAG = "hydrate-universe";
+/** Raise when the job needs something from this route that older portals lack.
+ *  Keep in step with deploy/hydration-job/run.mjs. */
+const HYDRATION_CONTRACT = 1;
 
 /** Both horizons are computed for every row: the taxonomy produces a distinct
  *  state per horizon, and neither costs anything, so storing one would be an
@@ -116,10 +123,19 @@ interface HydrateBody {
  * the same reason writes go through this route. Same bearer contract as POST.
  */
 export async function GET(req: NextRequest) {
-  const auth = requirePushSecret(req);
+  const auth = requireHydrationAccess(req, TAG);
   if (auth) return auth;
 
   const params = new URL(req.url).searchParams;
+
+  // ?meta=contract — read-only. The hydration job asks before its first write,
+  // so a portal that was rolled back is found while nothing has changed.
+  if (params.get("meta") === "contract") {
+    return NextResponse.json({
+      hydrationContract: HYDRATION_CONTRACT,
+      caller: isHydrationCaller(req) ? "hydration" : "push",
+    });
+  }
 
   // ?meta=freshness — the newest bar_date in ticker_cards and how many trading
   // days stale it is. Read from outside the write path so a broken writer is
@@ -128,6 +144,24 @@ export async function GET(req: NextRequest) {
     const latestBarDate = await latestCardBarDate();
     const staleTradingDays = latestBarDate ? tradingDaysBetween(latestBarDate, todayIso()) : null;
     return NextResponse.json({ ok: true, latestBarDate, staleTradingDays });
+  }
+
+  if (params.get("meta") === "session-coverage") {
+    const barDate = params.get("barDate") ?? "";
+    const final = params.get("final");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(barDate) || (final !== "true" && final !== "false")) {
+      return NextResponse.json({ error: "barDate and final are required" }, { status: 400 });
+    }
+    const rows = await sql`
+      SELECT COUNT(*) AS active, COUNT(*) FILTER (WHERE EXISTS (
+        SELECT 1 FROM ticker_cards c WHERE c.ticker = u.ticker AND c.bar_date = ${barDate}
+          AND (NOT ${final === "true"} OR c.is_final)
+      )) AS covered, COUNT(*) FILTER (WHERE (
+        SELECT COUNT(*) FROM ticker_cards c WHERE c.ticker = u.ticker AND c.bar_date = ${barDate}
+          AND (NOT ${final === "true"} OR c.is_final)
+      ) >= ${HORIZONS.length}) AS complete FROM ticker_universe u WHERE u.active
+    `;
+    return NextResponse.json({ barDate, final: final === "true", active: Number(rows[0]?.active), covered: Number(rows[0]?.covered), complete: Number(rows[0]?.complete) });
   }
 
   if (params.get("meta") === "bars") {
@@ -172,7 +206,7 @@ const MAX_UNIVERSE_ENTRIES_PER_CALL = 1000;
  * calls, and what a future index-rebalance job would call too.
  */
 export async function PUT(req: NextRequest) {
-  const auth = requirePushSecret(req);
+  const auth = requirePushSecret(req, TAG);
   if (auth) return auth;
 
   const body = (await req.json().catch(() => ({}))) as {
@@ -214,29 +248,8 @@ export async function PUT(req: NextRequest) {
   return NextResponse.json({ ok: true, registered, rejected: rejected.slice(0, 25) });
 }
 
-/**
- * Server-to-server bearer guard. Returns a response to send, or null to
- * continue. A missing secret is a 503 CONFIG_ERROR rather than a 401: the
- * caller is not unauthorized, the deployment is unconfigured, and conflating
- * the two sends whoever is debugging it looking for the wrong problem.
- */
-function requirePushSecret(req: NextRequest): NextResponse | null {
-  const secret = process.env.PORTAL_PUSH_SECRET;
-  if (!secret) {
-    console.error(
-      "[hydrate-universe] CONFIG_ERROR: PORTAL_PUSH_SECRET is not set — this endpoint " +
-        "rejects all requests until it is configured (Vercel project env vars).",
-    );
-    return NextResponse.json({ error: "PORTAL_PUSH_SECRET not configured" }, { status: 503 });
-  }
-  if (!bearerTokenMatches(req.headers.get("authorization"), secret)) {
-    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  }
-  return null;
-}
-
 export async function POST(req: NextRequest) {
-  const auth = requirePushSecret(req);
+  const auth = requireHydrationAccess(req, TAG);
   if (auth) return auth;
 
   const body = (await req.json().catch(() => ({}))) as HydrateBody;
@@ -350,9 +363,11 @@ export async function POST(req: NextRequest) {
 
   // Register every ticker we are about to card. `ticker_cards` has a foreign
   // key onto `ticker_universe`, so a symbol seen for the first time must be
-  // admitted before its card can land.
+  // admitted before its card can land. The hydration credential may not change
+  // membership (nor may it PUT): its job only sends tickers that are already
+  // active, and a card for an unknown one fails on that key.
   const seen = [...new Set(cards.map((c) => c.ticker))];
-  await upsertUniverse(seen.map((ticker) => ({ ticker, universe })));
+  if (!isHydrationCaller(req)) await upsertUniverse(seen.map((ticker) => ({ ticker, universe })));
 
   const outcomes = await upsertCards(cards);
   const written = outcomes.filter((o) => o.outcome === "written").length;

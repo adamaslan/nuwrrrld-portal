@@ -6,7 +6,7 @@ after a dedicated project's billing link hit quota. `slots/new-pipeline` is
 the Terraform root for separately named slot identity, image, artifact, and
 empty credential containers in `ttb-lang1`. It also defines the slot 2
 hydration Cloud Run job, its scheduler and monitoring, but those are gated
-off until a tested image digest and Neon endpoint ID are supplied. It does
+off until a tested image digest and pinned secret versions are supplied. It does
 not manage existing `gcp3-backend` resources, publish data, change slot 1
 schedules, or route production traffic. This is resource-level separation,
 not project-level isolation.
@@ -100,35 +100,63 @@ node infra/sync-shadow-secrets.mjs .env.local ttb-lang1 hydration
 node infra/sync-shadow-secrets.mjs .env.local ttb-lang1 core
 ```
 
-Sync populates only the provider credentials; it does **not** provision the
-two hydration database URLs. Before setting `hydration_image_digest`, load
-each URL into its container and verify an enabled version exists. Copy the
-URL to the clipboard first (it is never printed). Replace the clipboard
-contents with the hydration database URL before running the second command:
+Sync populates only the provider credentials. The hydration job also needs
+`nwf-hydration-source-database-url` (a read-only Neon role),
+`nwf-hydration-hydration-push-secret` and `nwf-hydration-cockroach-database-url`
+(a writer for the `nwf_backup` database only). Before setting
+`hydration_image_digest`, add each one from the clipboard so it is never printed:
 
 ```bash
-pbpaste | gcloud secrets versions add nwf-hydration-source-database-url --project=ttb-lang1 --data-file=-
-# Replace the clipboard contents with HYDRATION_DATABASE_URL before this command.
-pbpaste | gcloud secrets versions add nwf-hydration-hydration-database-url --project=ttb-lang1 --data-file=-
-for s in nwf-hydration-source-database-url nwf-hydration-hydration-database-url; do
-  gcloud secrets versions list "$s" --project=ttb-lang1 --filter='state=ENABLED' --format='value(name)' | head -1
-done
+pbpaste | gcloud secrets versions add SECRET_NAME --project=ttb-lang1 --data-file=-
 ```
-Sync populates the Alpaca secrets, while the two commands above populate the
-database secrets. For each of those four secrets, record an enabled version
-number (not `latest`) using:
+
+Record an enabled version number (not `latest`) for each of the five secrets:
 
 ```bash
-for s in nwf-hydration-alpaca-api-key nwf-hydration-alpaca-api-secret nwf-hydration-source-database-url nwf-hydration-hydration-database-url; do
+for s in alpaca-api-key alpaca-api-secret source-database-url hydration-push-secret cockroach-database-url; do
   printf '%s=' "$s"
-  gcloud secrets versions list "$s" --project=ttb-lang1 --filter='state=ENABLED' --format='value(name)' | head -1 | sed 's#.*/##'
+  gcloud secrets versions list "nwf-hydration-$s" --project=ttb-lang1 --filter='state=ENABLED' --format='value(name)' | head -1 | sed 's#.*/##'
 done
 ```
 
-Copy those four version numbers into `hydration_secret_versions` in the ignored
-`terraform.tfvars`. Only then set `hydration_secrets_ready = true` alongside
-the image digest and endpoint ID. The job pins these exact versions, so a
-disabled `latest` version cannot break scheduled startup.
+Copy the five numbers into `hydration_secret_versions` in the ignored
+`terraform.tfvars`, then set `hydration_secrets_ready = true` alongside the
+image digest.
+
+The push credential is the job's own: a new random value, set as
+`HYDRATION_PUSH_SECRET` on the portal and in
+`nwf-hydration-hydration-push-secret`. It opens only `hydrate-universe` (GET,
+POST), `daily-bars`, `engine-run` (shadow) and `engine-label`. Deploy the
+portal with it first; until then the job stops before writing anything. Never
+reuse `PORTAL_PUSH_SECRET`, which also signs account-erasure tokens. The old
+`nwf-hydration-portal-push-secret` still holds that value: disable its version
+after the apply.
+
+```bash
+S="$(openssl rand -hex 32)"
+printf '%s' "$S" | vercel env add HYDRATION_PUSH_SECRET production
+printf '%s' "$S" | gcloud secrets versions add nwf-hydration-hydration-push-secret --project=ttb-lang1 --data-file=-
+unset S
+```
+
+The secret container must exist before a version can be added: on the first
+apply, target it, with `hydration_push_secret = ""` in the tfvars. Fill in the
+version before any untargeted plan: while it is empty Terraform plans to
+**remove** the existing `nwf-hydration` job and its schedules. Target it with
+`terraform apply -target='google_secret_manager_secret.slot["hydration/hydration_push_secret"]'`.
+
+`nwf-backup` copies Neon to CockroachDB at 17:30 New York whether or not
+hydration ran. Enable it with `backup_live = true`; it needs no cutover.
+
+Keep `hydration_live = false` and `hydration_schedules_active = false` for the
+first manual dry run. Verify the image digest, intended market session, coverage,
+and zero writes. Enable `hydration_live` separately for a manual write canary
+with all schedules paused, outside the old writer's execution window. Verify
+Neon and backup readback. When ready for cutover, set `HYDRATION_HOST=cloud-run`
+to fence both automatic GitHub workflows, confirm no old run is in progress, then
+set `hydration_schedules_active = true`. Schedules are 9:50, 12:20 and 16:20
+New York on exchange weekdays. On rollback, pause schedules, stop Cloud Run
+writes, then restore the GitHub variable. Do not overlap writers.
 
 The script requires an explicit slot, checks for existing enabled versions,
 and does not print credential values. It writes only the secrets each slot
@@ -173,14 +201,17 @@ secret containers exist.
 The foundation grants GitHub's trusted numeric repository ID on the chosen
 branch permission to impersonate only that slot's deploy service account. Each
 deploy service account can write only its slot's image repository. Each
-runtime identity can read only its own slot's secret containers: five for
-`hydration` (Alpaca key and secret, OpenRouter key, and the source and
-hydration database URLs), two for `core`. No identity receives a
+runtime identity can read only its own slot's secret containers: seven for
+`hydration` (Alpaca key and secret, OpenRouter key, the source, hydration and
+CockroachDB database URLs, and the hydration push secret; five of them are
+injected into the job), two for `core`. The backup identity can read only the
+source and CockroachDB URLs. No identity receives a
 role on an existing `gcp3-backend` resource. All grants are within the shared
 project and apply to newly named resources. Project administrators and shared
 quotas remain common to both slots. The hydration job and its three schedulers
-are created only when `hydration_image_digest`, `hydration_neon_endpoint_id`,
-`hydration_secrets_ready`, and all four pinned secret versions are set.
+are created only when `hydration_image_digest`, `hydration_secrets_ready`, and
+all five pinned secret versions are set. `nwf-backup` needs only the image and
+its two database versions.
 Terraform creates alert email notification channels, but this PR does not
 create alert policies or a watchdog. Firestore and the remaining slot 2
 features are not yet connected.
@@ -210,3 +241,5 @@ The [NWF health baseline, homebase #82](https://github.com/adamaslan/homebase/pu
 Owner clarification on November 9: #309 is unapplied. Treat older apply/foundation statements above as dated historical claims, not current cloud inventory or permission. No real plan refresh, state mutation, IAM grant, secret operation or infrastructure apply was performed for the health work. Eleven isolated mocked-provider plan tests passed, exercising default-off and missing-prerequisite gates, full-input job/scheduler counts, wrong-project refusal and pinned-version validation. These do not prove current cloud permissions, enabled secrets, quota, image startup or deployed state.
 
 [Homebase #57](https://github.com/adamaslan/homebase/pull/57) stays status/tracking; [#81](https://github.com/adamaslan/homebase/pull/81) is the calendar/run-ledger/cutover design proposal. Inventory actual triggers and writers before enabling another scheduler or Modal adapter. Keep this as the single implementation PR; merging code does not authorize applying it. Inspect convenience-command effects: local-check and nulogdash can include schema/data writes and are not automatically read-only checks.
+
+<!-- model-stamp: Claude Opus 5.6 (claude-opus-5-6) | session 01Sh4FFX | 2026-12-23 | editor -->

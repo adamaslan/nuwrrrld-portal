@@ -3,7 +3,7 @@ locals {
   # and is deliberately absent: no Terraform manages it.
   slots = {
     hydration = {
-      secrets = ["alpaca_api_key", "alpaca_api_secret", "openrouter_api_key", "source_database_url", "hydration_database_url"]
+      secrets = ["alpaca_api_key", "alpaca_api_secret", "openrouter_api_key", "source_database_url", "hydration_database_url", "portal_push_secret", "hydration_push_secret", "cockroach_database_url"]
     }
     core = {
       secrets = ["alpaca_api_key", "alpaca_api_secret"]
@@ -19,6 +19,13 @@ locals {
     # by hand through the approved secret path, never through Terraform.
     source_database_url    = "source-database-url"
     hydration_database_url = "hydration-database-url"
+    # Retired: holds the full push secret, so no identity may read it. The
+    # container stays because secrets are protected against destroy.
+    portal_push_secret = "portal-push-secret"
+    # The hydration job's own credential (HYDRATION_PUSH_SECRET on the portal).
+    hydration_push_secret = "hydration-push-secret"
+    # Writer for the nwf_backup database only.
+    cockroach_database_url = "cockroach-database-url"
   }
 
   slot_secrets = merge([
@@ -181,7 +188,7 @@ resource "google_secret_manager_secret" "slot" {
 }
 
 resource "google_secret_manager_secret_iam_member" "runtime_access" {
-  for_each = local.slot_secrets
+  for_each = { for key, value in local.slot_secrets : key => value if key != "hydration/portal_push_secret" }
 
   project   = var.slot_project_id
   secret_id = google_secret_manager_secret.slot[each.key].id

@@ -149,8 +149,8 @@ const hostFlag = process.argv.find(a => a.startsWith("--host="));
 let HOST = hostFlag
   ? hostFlag.slice("--host=".length).trim().toLowerCase()
   : (process.env.HOST ?? env.HOST ?? (process.env.GITHUB_ACTIONS === "true" ? "gha" : "local"));
-if (HOST !== "gha" && HOST !== "modal" && HOST !== "local") {
-  fail("--host (or HOST) must be 'gha', 'modal', or 'local'");
+if (!["gha", "modal", "gcp", "local"].includes(HOST)) {
+  fail("--host (or HOST) must be 'gha', 'modal', 'gcp', or 'local'");
 }
 
 // ── guards ────────────────────────────────────────────────────────────────
@@ -482,6 +482,10 @@ async function main() {
   // Collapsing these made a fully-failed chunk report written=10 failed=10.
   const runItems = [];
   const runBarDates = new Set();
+  const currentSessionSymbols = new Set();
+  // Computed, but the feed's newest bar is from an earlier session (halted,
+  // delisted or untraded symbols), so no card for this session is possible.
+  let staleSymbols = 0;
   let skipped = 0;
   let written = 0,
     unservable = 0,
@@ -579,6 +583,8 @@ async function main() {
 
           for (const row of rows) {
             if (row.status === "ok") {
+              if (row.barDate === barDate) currentSessionSymbols.add(row.ticker);
+              else staleSymbols++;
               console.log(
                 `  ${row.ticker}: score=${row.confluenceScore} direction=${row.direction}`
               );
@@ -651,7 +657,8 @@ async function main() {
   console.log(`[usage] alpaca_requests=${alpacaRequests}`);
   console.log(
     `\n[done] status=${runStatus} written=${written} skipped=${skipped} calc-errors=${calcErrors} ` +
-      `post-failures=${postFailures} unservable=${unservable} total=${total}`
+      `post-failures=${postFailures} unservable=${unservable} total=${total} ` +
+      `session-date=${barDate} session-symbols=${currentSessionSymbols.size} stale-symbols=${staleSymbols}`
   );
 }
 

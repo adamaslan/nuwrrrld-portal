@@ -42,7 +42,7 @@ jobs:
   engine:
     # A failed hydration run still leaves usable bars from the last night, but
     # running the engine on a red hydration would hide that it is stale.
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: github.event_name == 'workflow_dispatch' || (vars.HYDRATION_HOST != 'cloud-run' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

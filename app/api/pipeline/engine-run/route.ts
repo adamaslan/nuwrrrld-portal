@@ -6,7 +6,7 @@
  * mode=shadow (default) writes only engine_* tables. mode=live also folds the
  * fib ladder into ticker_cards.numerics and is refused (403) unless
  * ENGINE_LIVE_ENABLED=true. Never calls a model.
- * Auth: Bearer PORTAL_PUSH_SECRET.
+ * Auth: Bearer PORTAL_PUSH_SECRET, or HYDRATION_PUSH_SECRET for shadow mode only.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { buildFrame, ENGINE_CODE_VERSION } from "@/lib/engine";
@@ -23,7 +23,7 @@ import {
   type HitWrite,
   type SnapshotWrite,
 } from "@/lib/engine-db";
-import { requirePushSecret } from "@/lib/pipeline-auth";
+import { isHydrationCaller, requireHydrationAccess } from "@/lib/pipeline-auth";
 import { BAR_FEEDS, isIsoDate, type BarFeed } from "@/lib/shared/engine-bars";
 import { engineLiveEnabled } from "@/lib/shared/engine-ladder";
 
@@ -39,7 +39,7 @@ const MAX_STALE_DAYS = 6;
 const daysBetween = (a: string, b: string): number => (Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000;
 
 export async function POST(req: NextRequest) {
-  const denied = requirePushSecret(req, "engine-run");
+  const denied = requireHydrationAccess(req, "engine-run");
   if (denied) return denied;
 
   const body = (await req.json().catch(() => ({}))) as {
@@ -54,6 +54,9 @@ export async function POST(req: NextRequest) {
   // promotion checklist is approved. Separate from ENGINE_LADDER_ENABLED.
   if (body.mode === "live" && !engineLiveEnabled()) {
     return NextResponse.json({ error: "live mode is not enabled" }, { status: 403 });
+  }
+  if (body.mode === "live" && isHydrationCaller(req)) {
+    return NextResponse.json({ error: "the hydration credential is limited to shadow mode" }, { status: 403 });
   }
   const mode = body.mode === "live" ? "live" : "shadow";
   const feed = (BAR_FEEDS.find((f) => f === body.feed) ?? "iex") as BarFeed;

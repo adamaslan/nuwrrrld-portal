@@ -60,31 +60,62 @@ variable "hydration_image_name" {
   }
 }
 
-variable "hydration_neon_endpoint_id" {
-  description = "Neon endpoint ID of the nwf-hydration branch. The worker rejects a target whose hostname does not contain it. Set in the local, ignored terraform.tfvars; not a secret, but kept out of committed files."
+variable "hydration_live" {
+  description = "Allow production writes, initially only from a manually triggered canary. Does not unpause schedules."
+  type        = bool
+  default     = false
+}
+
+variable "hydration_schedules_active" {
+  description = "Unpause the three automatic schedules only after the write canary and GitHub cutover. Also requires hydration_live."
+  type        = bool
+  default     = false
+}
+
+variable "backup_live" {
+  description = "Let the independent nwf-backup job write to CockroachDB, and unpause its schedule."
+  type        = bool
+  default     = false
+}
+
+variable "backup_schedule" {
+  description = "Cron time (America/New_York) for the independent backup, after the close run and its retry."
   type        = string
-  default     = ""
+  default     = "30 17 * * 1-5"
+}
+
+variable "hydration_portal_url" {
+  description = "Portal that hydration posts to."
+  type        = string
+  default     = "https://financial.nuwrrrld.com"
+
+  validation {
+    condition     = can(regex("^https://[^/]+$", var.hydration_portal_url))
+    error_message = "hydration_portal_url must be an https origin without a path; the push secret is sent to it."
+  }
 }
 
 variable "hydration_secrets_ready" {
-  description = "Set true only after the exact enabled version for each of the four secrets used by the hydration job is recorded in hydration_secret_versions."
+  description = "Set true only after the exact enabled version for each of the five secrets used by the hydration job is recorded in hydration_secret_versions."
   type        = bool
   default     = false
 }
 
 variable "hydration_secret_versions" {
-  description = "Explicit enabled Secret Manager version numbers used by the hydration job. Keep empty until all four exact versions are verified."
+  description = "Explicit enabled Secret Manager version numbers used by the hydration job. Keep empty until all five exact versions are verified."
   type = object({
     alpaca_api_key         = string
     alpaca_api_secret      = string
     source_database_url    = string
-    hydration_database_url = string
+    hydration_push_secret  = string
+    cockroach_database_url = string
   })
   default = {
     alpaca_api_key         = ""
     alpaca_api_secret      = ""
     source_database_url    = ""
-    hydration_database_url = ""
+    hydration_push_secret  = ""
+    cockroach_database_url = ""
   }
 
   validation {
@@ -94,12 +125,12 @@ variable "hydration_secret_versions" {
 }
 
 variable "hydration_schedules" {
-  description = "Cron times (America/New_York) for the three weekday hydration runs."
+  description = "Cron times (America/New_York) for the three weekday runs. morning and midday store partial bars; close runs the full chain. All three end with the CockroachDB copy. Holidays skip before any fetch."
   type        = map(string)
   default = {
-    open   = "0 10 * * 1-5"
-    midday = "30 12 * * 1-5"
-    close  = "30 18 * * 1-5"
+    morning = "50 9 * * 1-5"
+    midday  = "20 12 * * 1-5"
+    close   = "20 16 * * 1-5"
   }
 }
 

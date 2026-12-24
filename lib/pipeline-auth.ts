@@ -16,3 +16,21 @@ export function requirePushSecret(req: NextRequest, tag: string): NextResponse |
   }
   return null;
 }
+
+/**
+ * True only for the hydration job's own credential. It must differ from
+ * PORTAL_PUSH_SECRET: a copy of the full secret is not a limited one.
+ */
+export function isHydrationCaller(req: NextRequest): boolean {
+  const secret = process.env.HYDRATION_PUSH_SECRET;
+  if (!secret || secret === process.env.PORTAL_PUSH_SECRET) return false;
+  return bearerTokenMatches(req.headers.get("authorization"), secret);
+}
+
+/**
+ * Guard for the routes the hydration job calls: its own credential or the push
+ * secret. No other route may use this.
+ */
+export function requireHydrationAccess(req: NextRequest, tag: string): NextResponse | null {
+  return isHydrationCaller(req) ? null : requirePushSecret(req, tag);
+}
