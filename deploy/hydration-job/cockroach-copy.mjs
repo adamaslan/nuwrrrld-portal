@@ -2,9 +2,11 @@
  * Copy what hydration writes from production Neon to the CockroachDB backup.
  *
  * Newest wins: a backup row is replaced only by a strictly newer source row,
- * and the copy refuses to start if the source is behind the backup (which is
- * what an old or wrong database looks like). It does not require today's
- * hydration to have run or succeeded: whatever Neon holds is backed up.
+ * and the copy refuses to start if the source's cards are behind the backup's
+ * (which is what an old or wrong database looks like). Two tables have no row
+ * version, the universe and detector hits; there the source always wins.
+ * It does not require today's hydration to have run or succeeded: whatever Neon
+ * holds is backed up.
  *
  * Cards and the universe are compared whole on every run, and read back from
  * the backup into Neon's column types, so they are known to be restorable.
@@ -25,10 +27,10 @@ export const TABLES = [
   { name: "daily_bars", key: ["ticker", "feed", "bar_date"], newest: "fetched_at" },
   { name: "engine_runs", key: ["id"], newest: "updated_at" },
   { name: "engine_structure", key: ["ticker", "bar_date", "code_version"], newest: "computed_at" },
-  // Hits lack a finer row version. Preserve original provenance on equivalent
-  // replay; divergent same-date hit content needs explicit reconciliation.
+  // An engine rerun revises a hit in place and bar_date is part of the key, so
+  // it cannot order two versions of a row: the source's version is taken.
   { name: "engine_detector_hits", key: ["ticker", "bar_date", "detector", "signal", "code_version"],
-    newest: "bar_date", replayMetadata: ["run_id"] },
+    newest: "bar_date", sourceWins: true },
   { name: "engine_forward_returns", key: ["hit_id", "horizon_days"], newest: "labeled_at" },
   { name: "pipeline_run_log", key: ["id"], newest: "run_at", where: "pipeline = 'hydrate-universe'" },
 ];
@@ -40,6 +42,8 @@ const BATCH_ROWS = 200;
 const TARGET_DATABASE = "nwf_backup";
 
 const q = (name) => `"${name}"`;
+/** The column that orders two versions of one row, if the table has one. */
+const versionOf = (table) => (table.sourceWins ? undefined : table.newest);
 
 function parseUrl(value, name) {
   try {
@@ -78,8 +82,9 @@ export function upsertSql(table, columns, rowCount) {
   const stored = (c) => `${q(table.name)}.${q(c)}`;
   const incoming = (c) => `excluded.${q(c)}`;
   // Write only rows that differ, and never an older version over a newer one.
+  const version = versionOf(table);
   const changed = `(${rest.map((c) => `${stored(c)} IS DISTINCT FROM ${incoming(c)}`).join(" OR ")})`;
-  const strictlyNewer = table.newest ? ` AND ${stored(table.newest)} < ${incoming(table.newest)}` : "";
+  const strictlyNewer = version ? ` AND ${stored(version)} < ${incoming(version)}` : "";
   return `INSERT INTO ${q(table.name)} (${columns.map(q).join(", ")}) VALUES ${values}`
     + ` ON CONFLICT (${table.key.map(q).join(", ")}) DO UPDATE SET ${rest.map((c) => `${q(c)} = ${incoming(c)}`).join(", ")}`
     + ` WHERE ${changed}${strictlyNewer}`;
@@ -87,19 +92,17 @@ export function upsertSql(table, columns, rowCount) {
 
 /** Verify the values actually written, or a strictly newer target at the same key.
  * Comparison runs in target SQL using native typed equality (not string formatting
- * across databases). Equal-version metadata-only replays retain existing provenance.
+ * across databases).
  */
-const readbackColumns = (table, columns) => columns.filter(c => !table.replayMetadata?.includes(c));
-
-export function readbackSql(table, allColumns, rowCount) {
-  const columns = readbackColumns(table, allColumns);
+export function readbackSql(table, columns, rowCount) {
+  const version = versionOf(table);
   const stored = (c) => `stored.${q(c)}`;
   const comparable = columns.filter(c => !table.key.includes(c));
   const predicates = Array.from({ length: rowCount }, (_, r) => {
     const slot = c => `$${r * columns.length + columns.indexOf(c) + 1}`;
     const key = table.key.map(c => `${stored(c)} = ${slot(c)}`).join(" AND ");
     const same = comparable.map(c => `${stored(c)} IS NOT DISTINCT FROM ${slot(c)}`).join(" AND ") || "TRUE";
-    const accepted = table.newest ? `(${stored(table.newest)} > ${slot(table.newest)} OR (${same}))` : `(${same})`;
+    const accepted = version ? `(${stored(version)} > ${slot(version)} OR (${same}))` : `(${same})`;
     return `(${key} AND ${accepted})`;
   });
   return `SELECT count(*)::int AS matched FROM ${q(table.name)} AS stored WHERE (${predicates.join(" OR ")})`;
@@ -110,8 +113,7 @@ export async function writeVerifiedBatch(target, table, columns, rows) {
   await target.query("BEGIN");
   try {
     const result = await target.query(upsertSql(table, columns, rows.length), values);
-    const verifyValues = rows.flatMap(row => readbackColumns(table, columns).map(c => row[c]));
-    const check = await target.query(readbackSql(table, columns, rows.length), verifyValues);
+    const check = await target.query(readbackSql(table, columns, rows.length), values);
     if (Number(check.rows[0]?.matched) !== rows.length) {
       throw new Error(`${table.name}: backup readback mismatch or equal-version content conflict; batch rolled back`);
     }
@@ -134,7 +136,7 @@ export async function assertRestorable(source, target, table, columns, rows) {
   const back = await target.query(
     `SELECT ${columns.map((c) => `${q(c)}::text AS ${q(c)}`).join(", ")} FROM ${q(table.name)} WHERE ${where}`,
     rows.flatMap((row) => table.key.map((k) => row[k])));
-  const exact = { ...table, newest: undefined, replayMetadata: undefined };
+  const exact = { ...table, newest: undefined };
   const check = back.rows.length === rows.length && await source.query(
     readbackSql(exact, columns, rows.length), back.rows.flatMap((row) => columns.map((c) => row[c])));
   if (!check || Number(check.rows[0]?.matched) !== rows.length) {
@@ -170,6 +172,19 @@ async function latestCardDate(client) {
 export function assertSourceIsNewest(source, target) {
   if (!source) throw new Error("source has no cards; refusing to copy");
   if (target && target > source) throw new Error(`backup (${target}) is newer than the source (${source}); refusing to copy`);
+}
+
+/**
+ * An old copy of Neon can share the backup's latest session, so the time of the
+ * newest card write is compared too. Compared in SQL: the two databases may
+ * format a timestamp differently.
+ */
+export async function assertSourceIsCurrent(source, target) {
+  assertSourceIsNewest(await latestCardDate(source), await latestCardDate(target));
+  const { rows: [backup] } = await target.query("SELECT max(computed_at)::text AS newest FROM ticker_cards");
+  if (!backup?.newest) return; // empty backup
+  const { rows } = await source.query("SELECT max(computed_at) >= $1::timestamptz AS current FROM ticker_cards", [backup.newest]);
+  if (rows[0]?.current !== true) throw new Error("the source's newest card is older than the backup's; refusing to copy");
 }
 
 /** The job needs a role that cannot write production, not just a promise not to. */
@@ -215,7 +230,7 @@ export async function copyBetween(source, target, { full = false, dryRun = false
   await source.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
   try {
     await assertReadOnlyRole(source);
-    assertSourceIsNewest(await latestCardDate(source), await latestCardDate(target));
+    await assertSourceIsCurrent(source, target);
     for (const table of TABLES) await copyTable(source, target, table, { full, dryRun });
   } finally {
     await source.query("ROLLBACK");

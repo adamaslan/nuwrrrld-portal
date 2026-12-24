@@ -234,12 +234,15 @@ export async function runHydration({
       }
       if (requireFinal) {
         // Every active symbol owes a final card per horizon, except those the
-        // feed cannot serve.
+        // feed has no bars for, or no bar from this session. A symbol lost to a
+        // failed fetch, calculation or post is in neither count.
         const missing = result.active - result.complete;
-        const allowed = Number(receipt.unservable ?? 0);
+        const unservable = Number(receipt.unservable ?? 0);
+        const stale = Number(receipt["stale-symbols"] ?? 0);
+        const allowed = unservable + stale;
         if (!Number.isSafeInteger(result.complete) || missing > allowed) {
           incomplete = `${Number.isSafeInteger(missing) ? missing : "unknown"} active symbols lack final cards for `
-            + `${marketDate} (${allowed} unservable)`;
+            + `${marketDate} (feed explains ${allowed}: ${unservable} unservable, ${stale} with no bar this session)`;
         }
       }
     }

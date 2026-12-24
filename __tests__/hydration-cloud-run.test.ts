@@ -8,6 +8,7 @@ import { hydrationProblem, newestBarIsPartial, runHydration, slotFor } from "@/d
 import {
   TABLES,
   assertEndpoints,
+  assertSourceIsCurrent,
   assertSourceIsNewest,
   assertRestorable,
   copyBetween,
@@ -19,7 +20,7 @@ import {
 
 const DRY = "[done] status=dry-run written=100 skipped=0 calc-errors=0 post-failures=0 unservable=0 total=100 session-date=2026-12-21 session-symbols=97\n";
 const SKIPPED = "[done] status=skipped written=0 calc-errors=0 post-failures=0 unservable=0 total=0\n";
-const GOOD = "[done] status=ok written=2000 skipped=0 calc-errors=0 post-failures=0 unservable=25 total=1033\n";
+const GOOD = "[done] status=ok written=2000 skipped=0 calc-errors=0 post-failures=0 unservable=25 total=1033 session-date=2026-12-21 session-symbols=991 stale-symbols=17\n";
 // The harness portal has 100 active symbols and 97 complete ones.
 const ENV = {
   NODE_ENV: "test" as const,
@@ -324,6 +325,22 @@ describe("Cockroach copy", () => {
     expect(() => assertSourceIsNewest(source, target)).toThrow(message);
   });
 
+  it("refuses an old source that shares the backup's latest session", async () => {
+    const db = (current: boolean, newest: string | null) => ({ query: async (sql: string) => ({
+      rows: [sql.includes("AS latest") ? { latest: "2026-12-21" } : sql.includes("AS current") ? { current } : { newest }],
+    }) });
+    await expect(assertSourceIsCurrent(db(false, null), db(true, "2026-12-21 21:30:00+00"))).rejects.toThrow("older than the backup's");
+    await expect(assertSourceIsCurrent(db(true, null), db(true, "2026-12-21 21:30:00+00"))).resolves.toBeUndefined();
+    await expect(assertSourceIsCurrent(db(false, null), db(true, null))).resolves.toBeUndefined();
+  });
+
+  it("takes the source's version of a detector hit revised in place", () => {
+    const hits = TABLES.find((table) => table.name === "engine_detector_hits")!;
+    const columns = [...hits.key, "features", "run_id"];
+    expect(upsertSql(hits, columns, 1)).not.toContain('"bar_date" <');
+    expect(readbackSql(hits, columns, 1)).not.toContain('"bar_date" >');
+  });
+
   it("accepts backup rows only when they restore to the source values", async () => {
     const row = { ticker: "AAA", horizon: "t1", computed_at: "2026-12-21T21:00:00Z", score: "9" };
     const columns = Object.keys(row);
@@ -393,6 +410,8 @@ describe("GitHub cron switch", () => {
     expect(engine).toContain("github.event_name == 'workflow_dispatch' || (vars.HYDRATION_HOST != 'cloud-run' && github.event.workflow_run.conclusion == 'success')");
     const terraform = readFileSync("infra/slots/new-pipeline/hydration.tf", "utf8");
     expect(terraform).toContain('value = tostring(var.hydration_live)');
+    const backup = readFileSync("infra/slots/new-pipeline/backup.tf", "utf8");
+    expect(backup).not.toContain("local.hydration_enabled");
     expect(terraform).toContain('paused    = !(var.hydration_live && var.hydration_schedules_active)');
   });
 });
@@ -426,10 +445,16 @@ describe("the copy does not depend on hydration", () => {
     const h = harness({
       env: LIVE,
       coverageForSession: async (_env: unknown, barDate: string, final: boolean) =>
-        ({ barDate, final, active: 1000, covered: 999, complete: 970 }),
+        ({ barDate, final, active: 1033, covered: 991, complete: 990 }),
     });
-    await expect(runHydration(h.options)).rejects.toThrow("30 active symbols lack final cards");
+    await expect(runHydration(h.options)).rejects.toThrow("43 active symbols lack final cards");
     expect(h.calls).toEqual(["scripts/hydrate-local.mjs", "scripts/engine-bars.mjs", "scripts/engine-run.mjs --mode=shadow", "copy"]);
+  });
+
+  it("accepts symbols the feed has no bar for this session", async () => {
+    // Production on 2026-12-23: 1033 active, 25 unservable, 17 with only old bars.
+    const h = harness({ coverageForSession: async (_env: unknown, barDate: string, final: boolean) => ({ barDate, final, active: 1033, covered: 991, complete: 991 }) });
+    await expect(runHydration(h.options)).resolves.toMatchObject({ mode: "settled" });
   });
 
   it("fails when the portal does not report completeness", async () => {

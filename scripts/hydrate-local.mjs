@@ -483,6 +483,9 @@ async function main() {
   const runItems = [];
   const runBarDates = new Set();
   const currentSessionSymbols = new Set();
+  // Computed, but the feed's newest bar is from an earlier session (halted,
+  // delisted or untraded symbols), so no card for this session is possible.
+  let staleSymbols = 0;
   let skipped = 0;
   let written = 0,
     unservable = 0,
@@ -581,6 +584,7 @@ async function main() {
           for (const row of rows) {
             if (row.status === "ok") {
               if (row.barDate === barDate) currentSessionSymbols.add(row.ticker);
+              else staleSymbols++;
               console.log(
                 `  ${row.ticker}: score=${row.confluenceScore} direction=${row.direction}`
               );
@@ -654,7 +658,7 @@ async function main() {
   console.log(
     `\n[done] status=${runStatus} written=${written} skipped=${skipped} calc-errors=${calcErrors} ` +
       `post-failures=${postFailures} unservable=${unservable} total=${total} ` +
-      `session-date=${barDate} session-symbols=${currentSessionSymbols.size}`
+      `session-date=${barDate} session-symbols=${currentSessionSymbols.size} stale-symbols=${staleSymbols}`
   );
 }
 

@@ -1,6 +1,15 @@
 # The backup on its own: same image, `--backup-only`. It runs even when the
 # hydration job never started, hung or crashed, and holds only the two database
-# URLs: no push credential and no feed key.
+# URLs: no push credential and no feed key. It needs only the image and those two
+# secret versions, so a missing hydration credential does not remove it.
+locals {
+  backup_enabled = (
+    var.hydration_image_digest != "" &&
+    var.hydration_secret_versions.source_database_url != "" &&
+    var.hydration_secret_versions.cockroach_database_url != ""
+  ) ? 1 : 0
+}
+
 resource "google_service_account" "backup" {
   project      = var.slot_project_id
   account_id   = "nwf-backup-runtime"
@@ -22,7 +31,7 @@ resource "google_secret_manager_secret_iam_member" "backup_access" {
 }
 
 resource "google_cloud_run_v2_job" "backup" {
-  count = local.hydration_enabled
+  count = local.backup_enabled
 
   project  = var.slot_project_id
   location = var.region
@@ -76,7 +85,7 @@ resource "google_cloud_run_v2_job" "backup" {
 }
 
 resource "google_cloud_run_v2_job_iam_member" "backup_invoker" {
-  count = local.hydration_enabled
+  count = local.backup_enabled
 
   project  = var.slot_project_id
   location = var.region
@@ -86,7 +95,7 @@ resource "google_cloud_run_v2_job_iam_member" "backup_invoker" {
 }
 
 resource "google_cloud_scheduler_job" "backup" {
-  count = local.hydration_enabled
+  count = local.backup_enabled
 
   project   = var.slot_project_id
   region    = var.region

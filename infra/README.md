@@ -6,7 +6,7 @@ after a dedicated project's billing link hit quota. `slots/new-pipeline` is
 the Terraform root for separately named slot identity, image, artifact, and
 empty credential containers in `ttb-lang1`. It also defines the slot 2
 hydration Cloud Run job, its scheduler and monitoring, but those are gated
-off until a tested image digest and Neon endpoint ID are supplied. It does
+off until a tested image digest and pinned secret versions are supplied. It does
 not manage existing `gcp3-backend` resources, publish data, change slot 1
 schedules, or route production traffic. This is resource-level separation,
 not project-level isolation.
@@ -140,7 +140,9 @@ unset S
 ```
 
 The secret container must exist before a version can be added: on the first
-apply, target it with
+apply, target it, with `hydration_push_secret = ""` in the tfvars. Fill in the
+version before any untargeted plan: while it is empty Terraform plans to
+**remove** the existing `nwf-hydration` job and its schedules. Target it with
 `terraform apply -target='google_secret_manager_secret.slot["hydration/hydration_push_secret"]'`.
 
 `nwf-backup` copies Neon to CockroachDB at 17:30 New York whether or not
@@ -199,14 +201,17 @@ secret containers exist.
 The foundation grants GitHub's trusted numeric repository ID on the chosen
 branch permission to impersonate only that slot's deploy service account. Each
 deploy service account can write only its slot's image repository. Each
-runtime identity can read only its own slot's secret containers: five for
-`hydration` (Alpaca key and secret, OpenRouter key, and the source and
-hydration database URLs), two for `core`. No identity receives a
+runtime identity can read only its own slot's secret containers: seven for
+`hydration` (Alpaca key and secret, OpenRouter key, the source, hydration and
+CockroachDB database URLs, and the hydration push secret; five of them are
+injected into the job), two for `core`. The backup identity can read only the
+source and CockroachDB URLs. No identity receives a
 role on an existing `gcp3-backend` resource. All grants are within the shared
 project and apply to newly named resources. Project administrators and shared
 quotas remain common to both slots. The hydration job and its three schedulers
-are created only when `hydration_image_digest`, `hydration_neon_endpoint_id`,
-`hydration_secrets_ready`, and all four pinned secret versions are set.
+are created only when `hydration_image_digest`, `hydration_secrets_ready`, and
+all five pinned secret versions are set. `nwf-backup` needs only the image and
+its two database versions.
 Terraform creates alert email notification channels, but this PR does not
 create alert policies or a watchdog. Firestore and the remaining slot 2
 features are not yet connected.
@@ -236,3 +241,5 @@ The [NWF health baseline, homebase #82](https://github.com/adamaslan/homebase/pu
 Owner clarification on November 9: #309 is unapplied. Treat older apply/foundation statements above as dated historical claims, not current cloud inventory or permission. No real plan refresh, state mutation, IAM grant, secret operation or infrastructure apply was performed for the health work. Eleven isolated mocked-provider plan tests passed, exercising default-off and missing-prerequisite gates, full-input job/scheduler counts, wrong-project refusal and pinned-version validation. These do not prove current cloud permissions, enabled secrets, quota, image startup or deployed state.
 
 [Homebase #57](https://github.com/adamaslan/homebase/pull/57) stays status/tracking; [#81](https://github.com/adamaslan/homebase/pull/81) is the calendar/run-ledger/cutover design proposal. Inventory actual triggers and writers before enabling another scheduler or Modal adapter. Keep this as the single implementation PR; merging code does not authorize applying it. Inspect convenience-command effects: local-check and nulogdash can include schema/data writes and are not automatically read-only checks.
+
+<!-- model-stamp: Claude Opus 5.6 (claude-opus-5-6) | session 01Sh4FFX | 2026-12-23 | editor -->
