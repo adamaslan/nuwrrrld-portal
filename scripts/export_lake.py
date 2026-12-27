@@ -111,9 +111,8 @@ def full_copy_targets(columns_by_table: dict[str, list[str]]) -> tuple[list[Targ
 def expected_day(now: dt.datetime | None = None) -> dt.date:
     """The last completed US trading day, approximated as yesterday in ET.
 
-    Weekends and market holidays are not checked. A holiday on a weekday will
-    produce 0 rows for must-have targets and fail the job; that is deliberate
-    (loud, not silent) and is noted in the PR.
+    Weekends and market holidays are not skipped here; check_rows accepts an
+    empty result for them.
     """
     now = now or dt.datetime.now(ET)
     return (now.astimezone(ET).date() - dt.timedelta(days=1))
@@ -121,6 +120,22 @@ def expected_day(now: dt.datetime | None = None) -> dt.date:
 
 def is_weekday(day: dt.date) -> bool:
     return day.weekday() < 5
+
+
+def is_market_holiday(day: dt.date) -> bool:
+    """True for a weekday the NYSE is closed (XNYS, same calendar as the Modal backend).
+
+    A date outside the calendar's range is not called a holiday, so it still fails loudly.
+    """
+    import exchange_calendars as xcals
+    from exchange_calendars.errors import DateOutOfBounds
+
+    if not is_weekday(day):
+        return False
+    try:
+        return not xcals.get_calendar("XNYS").is_session(day.isoformat())
+    except DateOutOfBounds:
+        return False
 
 
 def where_clause(target: Target, day: dt.date | None) -> str:
@@ -205,14 +220,17 @@ def new_run_id() -> str:
 def check_rows(target: Target, day: dt.date, rows: int) -> str | None:
     """Return an error message if the row count breaks the rule, else None.
 
-    must_have targets fail the job when a weekday returns 0 rows, so a stopped
+    must_have targets fail the job when a trading day returns 0 rows, so a stopped
     source is loud. The holdfold source has stopped (last row 2026-10-12), so it
     is a warning until its generator is fixed; a failure here would block every
     gold export, because the upload only runs after a clean export.
     """
     if rows == 0 and target.must_have_rows and is_weekday(day):
+        if is_market_holiday(day):
+            print(f"{target.name}: 0 rows for {day.isoformat()}, a US market holiday; skipped.")
+            return None
         return (f"{target.name}: 0 rows for weekday {day.isoformat()}; "
-                "a weekday with no rows means the source stopped writing (or a market holiday).")
+                "a trading day with no rows means the source stopped writing.")
     return None
 
 
