@@ -146,6 +146,9 @@ jobs:
       - name: aws-modal-news tests
         run: pytest -q deploy/aws-modal-news/tests
 
+      - name: lake export tests
+        run: pytest -q scripts/tests
+
   workflow-lint:
     # §3.3 J: actionlint for syntax/expressions, zizmor for workflow security.
     # zizmor fails on high severity only; policy and suppressions live in
