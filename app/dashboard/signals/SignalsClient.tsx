@@ -12,6 +12,7 @@ import { councilErrorMessage } from "@/lib/shared/councilErrors";
 import type { StructuredVerdict } from "@/lib/council-verdict";
 
 import { RETURN_LABELS, RETURN_PERIODS } from "@/lib/shared/signalReturns";
+import { formatDataTimeET } from "@/lib/format-time";
 
 const FILTER_PREF_KEY = "signals-filter";
 
@@ -29,6 +30,33 @@ interface GoDeeper {
 interface WatchlistAdd {
   status: "idle" | "loading" | "ok" | "error";
   error?: string;
+}
+
+/** Says in plain words where a signal came from. The description is tied to
+ *  the exact engine version it was written from (gcp3 technical_signals.py);
+ *  any other engine gets its name only, so the page never claims inputs it
+ *  cannot vouch for. */
+function SignalSource({ sig }: { sig: SignalPayload }) {
+  if (!sig.engineVersion) return null;
+  const [name, version] = sig.engineVersion.split("@");
+  const label = name.replace(/_/g, " ") + (version ? `, version ${version}` : "");
+  return (
+    <div className="signal-provenance">
+      <p><strong>Source:</strong> NuWrrrld {label}</p>
+      <p>
+        {sig.dataQualityScore === "unknown"
+          ? "Data update time not reported"
+          : `Data updated ${formatDataTimeET(sig.generatedAt)}`}
+      </p>
+      {sig.engineVersion === "technical_signals@1.0.0" && (
+        <p>
+          Scored from this industry ETF&apos;s price returns (1 day to 1 year) and how its 1-day return ranks
+          against other industry ETFs. Any 52-week high or low reading is estimated from the 1-year return,
+          not the current price. RSI, MACD and news are not used.
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function SignalsClient({ signals }: Props) {
@@ -200,7 +228,7 @@ export function SignalsClient({ signals }: Props) {
               </div>
               {sig.isStale ? (
                 <p className="signal-stale-badge">
-                  ⚠︎ {sig.dataQualityScore === 'unknown' ? 'Data freshness unknown' : 'Stale data'} — last updated {sig.generatedAt}
+                  ⚠︎ {sig.dataQualityScore === 'unknown' ? 'Data freshness unknown' : `Stale data — last updated ${formatDataTimeET(sig.generatedAt)}`}
                 </p>
               ) : (
                 <p className="signal-meta">{sig.timeframe} · {sig.confidence} confidence</p>
@@ -242,9 +270,7 @@ export function SignalsClient({ signals }: Props) {
                       ))}
                     </div>
                   )}
-                  {sig.engineVersion && (
-                    <p className="signal-provenance">Source: {sig.engineVersion} · {sig.generatedAt}</p>
-                  )}
+                  <SignalSource sig={sig} />
 
                   {isPrimary && (
                     <>
