@@ -32,3 +32,7 @@ The signals digest (`lib/digest.ts`) follows the same fail-closed rule. A signal
 - [[concept-graceful-degradation]]
 - [[concept-cache-then-degrade]]
 - [[index]]
+
+## Digest order when a return ranking is withheld (FOCUS-1219-08)
+
+When the Signal Digest's return ranking is withheld (mixed return intervals, or no signal qualifies), the list keeps every signal in confidence order and shows the reason, instead of going blank. A last-cached digest served during an outage is labelled "Stale" on the signals page. The ranking itself still never compares mixed intervals. Source: `digestOrder` in `lib/shared/signalFilters.ts`.
