@@ -86,7 +86,7 @@ export async function POST(req: NextRequest) {
     const prompt = buildBriefPrompt(tier, market, verdicts);
     const { response } = await fetchWithModelFallbackChecked(
       apiKey,
-      { max_tokens: 350, stream: true, messages: [{ role: "user", content: prompt }], temperature: 0.3 },
+      { max_tokens: 1024, stream: true, messages: [{ role: "user", content: prompt }], temperature: 0.3 },
       "NuWrrrld Financial Daily Brief",
       ctrl.signal,
     );
