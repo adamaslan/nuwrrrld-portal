@@ -25,3 +25,21 @@ export function formatRunTimeET(iso: string | Date): string {
   if (Number.isNaN(d.getTime())) return 'time unknown';
   return etFormatter.format(d);
 }
+
+const etMinuteFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: ET,
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  timeZoneName: 'short',
+});
+
+/** "Mon, Dec 28, 2026, 11:33 PM EST" — for reader-facing data times. */
+export function formatDataTimeET(iso: string | Date): string {
+  const d = typeof iso === 'string' ? new Date(iso) : iso;
+  if (Number.isNaN(d.getTime())) return 'time unknown';
+  return etMinuteFormatter.format(d);
+}
