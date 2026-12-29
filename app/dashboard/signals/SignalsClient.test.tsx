@@ -145,3 +145,13 @@ describe("SignalsClient — Go Deeper (T1 council)", { timeout: 30000 }, () => {
     expect(await screen.findByRole("button", { name: "↺ Retry" })).toBeInTheDocument();
   });
 });
+
+describe("SignalsClient source line", () => {
+  it("shows the source in plain words with Eastern time", async () => {
+    render(<SignalsClient signals={[makeSignal({ engineVersion: "technical_signals@1.0.0", generatedAt: "2026-12-29T04:33:26.698335+00:00" })]} />);
+    await userEvent.click(screen.getByRole("button", { name: /Details/ }));
+    expect(screen.getByText("Data updated Mon, Dec 28, 2026, 11:33 PM EST")).toBeTruthy();
+    expect(screen.getByText(/technical signals, version 1\.0\.0/)).toBeTruthy();
+    expect(screen.queryByText(/2026-12-29T/)).toBeNull();
+  });
+});

@@ -3,7 +3,8 @@
   "buildCommand": "npm run build",
   "git": {
     "deploymentEnabled": {
-      "feat/scan-encyclopedia-20261121": false
+      "feat/scan-encyclopedia-20261121": false,
+      "feat/readable-signal-source": false
     }
   }
 }

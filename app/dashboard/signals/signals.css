@@ -45,7 +45,8 @@
 .signal-stale-badge { font-size: .8rem; color: var(--text); background: color-mix(in srgb, var(--neon-red) 10%, var(--surface)); border: 1px solid color-mix(in srgb, var(--neon-red) 30%, var(--border)); border-radius: 0; padding: .25rem .6rem; display: inline-block; margin-bottom: .5rem; }
 .signal-score { font-size: .8rem; color: var(--text-dim); margin-top: .5rem; }
 .signal-reasons { font-size: .82rem; color: var(--text-dim); line-height: 1.6; margin: .5rem 0 0; padding-left: 1.1rem; }
-.signal-provenance { font-size: .7rem; color: var(--text-dim); margin-top: .5rem; }
+.signal-provenance { font-size: .8rem; color: var(--text-dim); line-height: 1.5; margin-top: .75rem; }
+.signal-provenance p { margin: 0 0 .2rem; }
 
 /* Go Deeper */
 .signal-deeper { margin-top: 1rem; }
