@@ -654,6 +654,32 @@ def _post_chunk(rows: list[dict], run_id: str, bar_date: str) -> dict:
         return resp.json()
 
 
+def _post_final(run_id: str, bar_date: str, items: list, summary: dict) -> dict:
+    """Close the run in the portal's run log. Without this post the run has no
+    `complete` row, and the universe page labels its data partial (fail closed)."""
+    import httpx
+
+    secret = _require("PORTAL_PUSH_SECRET")
+    with httpx.Client(timeout=HTTP_TIMEOUT_S) as client:
+        resp = client.post(
+            f"{_portal_base()}/api/pipeline/hydrate-universe",
+            headers={"Authorization": f"Bearer {secret}"},
+            json={
+                "runId": run_id,
+                "source": "modal-eod",
+                "universe": "stock",
+                "barDate": bar_date,
+                "complete": True,
+                "host": "modal",
+                "rows": [],
+                "items": items,
+                "summary": summary,
+            },
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
 def _chunks(items: list, size: int):
     for i in range(0, len(items), size):
         yield items[i : i + size]
@@ -694,6 +720,7 @@ def hydrate_universe_eod(symbols: list[str] | None = None) -> dict:
 
     totals = {"written": 0, "skipped": 0, "failed": 0, "upstream_errors": 0}
     last_coverage: dict = {}
+    run_items: list[dict] = []
 
     for index, chunk in enumerate(_chunks(targets, CHUNK_SIZE), start=1):
         try:
@@ -711,6 +738,7 @@ def hydrate_universe_eod(symbols: list[str] | None = None) -> dict:
         except httpx.HTTPError as exc:
             print(f"[hydrate] chunk {index} POST failed: {exc}")
             totals["failed"] += len(chunk)
+            run_items.extend({"subject": symbol, "model": None, "outcome": "fail"} for symbol in chunk)
             continue
 
         totals["written"] += result.get("written", 0)
@@ -718,6 +746,10 @@ def hydrate_universe_eod(symbols: list[str] | None = None) -> dict:
         totals["failed"] += result.get("failed", 0)
         totals["upstream_errors"] += len(result.get("upstreamErrors", []))
         last_coverage = result.get("coverage", {}) or last_coverage
+        run_items.extend(
+            {"subject": row["ticker"], "model": None, "outcome": "ok" if row["status"] == "ok" else "fail"}
+            for row in rows
+        )
 
         print(
             f"[hydrate] chunk {index}: written={result.get('written', 0)} "
@@ -731,6 +763,18 @@ def hydrate_universe_eod(symbols: list[str] | None = None) -> dict:
         f"coverage={last_coverage.get('covered', 0)}/{last_coverage.get('active', 0)} "
         f"({ratio:.1%}) modelCalls=0"
     )
+
+    # Final post before the coverage floor check, so a degraded night still gets a
+    # complete run-log row. The portal grades the run's status from universe coverage.
+    try:
+        final = _post_final(run_id, bar_date, run_items, {
+            "written": totals["written"], "skipped": totals["skipped"],
+            "failed": totals["failed"], "total": len(targets),
+        })
+        print(f"[hydrate] run-log status={final.get('status')} logged={final.get('logged')}")
+    except httpx.HTTPError as exc:
+        # Not fatal: without the final row the page shows this run as partial.
+        print(f"[hydrate] run-log final POST failed: {exc}")
 
     if ratio < MIN_COVERAGE_RATIO:
         # Fail the run rather than reporting green on partial coverage. The

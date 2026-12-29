@@ -42,6 +42,7 @@ const [cards] = await sql`
 const latestCoverage = await sql`
   SELECT c.bar_date::text AS bar_date, COUNT(DISTINCT c.ticker) AS covered
     FROM ticker_cards c
+    JOIN ticker_universe u ON u.ticker = c.ticker AND u.active
    WHERE c.bar_date = (SELECT MAX(bar_date) FROM ticker_cards)
    GROUP BY c.bar_date`;
 
