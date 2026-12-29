@@ -40,6 +40,17 @@ def test_zero_rows_on_weekday_fails_for_must_have_target():
     assert el.check_rows(t, monday, 0) is not None
 
 
+def test_zero_rows_on_market_holiday_skips_but_an_ordinary_weekday_still_fails():
+    t = next(x for x in el.TARGETS if x.name == "daily_bars")
+    assert el.check_rows(t, dt.date(2026, 12, 25), 0) is None       # Friday, Christmas
+    assert el.check_rows(t, dt.date(2026, 12, 24), 0) is not None   # half day, still trades
+    assert el.check_rows(t, dt.date(2026, 12, 28), 0) is not None   # ordinary Monday
+
+
+def test_date_outside_the_calendar_is_not_treated_as_a_holiday():
+    assert el.is_market_holiday(dt.date(2126, 12, 25)) is False
+
+
 def test_stale_holdfold_warns_instead_of_failing_the_export():
     t = next(x for x in el.TARGETS if x.name == "holdfold")
     assert t.must_have_rows is False
