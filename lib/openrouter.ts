@@ -400,6 +400,16 @@ function scanSSEChunk(raw: string): { remaining: string; sawContent: boolean; sa
   return { remaining, sawContent, sawDone, parsedLines, emptyLines };
 }
 
+/** Known optional-reasoning $0 models, checked against the public catalog Dec29.
+ * Mandatory-reasoning models must never receive a disable parameter.
+ */
+const OPTIONAL_REASONING_MODELS = new Set<string>([
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "nvidia/nemotron-3.5-lightning:free",
+  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+  "dots-studio/dots-3-note-preview:free",
+]);
+
 /**
  * Like `fetchWithModelFallback`, but additionally treats an HTTP-200 response
  * that never emits a single content/reasoning token as a failure and retries
@@ -450,7 +460,12 @@ export async function fetchWithModelFallbackChecked(
           'HTTP-Referer': 'https://financial.nuwrrrld.com',
           'X-Title': toHeaderSafe(appTitle),
         },
-        body: JSON.stringify({ ...baseBody, model }),
+        // These callers render only delta.content. A reasoning model left on
+        // its default can spend all of max_tokens thinking and stream no answer
+        // at all (2026-12-29: all three chain models did, on /api/brief).
+        body: JSON.stringify({ ...baseBody, model,
+          ...(OPTIONAL_REASONING_MODELS.has(model) ? { reasoning: { enabled: false } } : {}),
+        }),
       });
     } catch (err) {
       endAttempt();
@@ -602,14 +617,6 @@ function isRetryableStatus(status: number, isPrimary: boolean): boolean {
  * wall-clock latency (persisted for observability). Throws only if every model
  * in the chain fails — callers isolate per-seat failures.
  */
-/** Known optional-reasoning $0 models, checked against the public catalog Nov10.
- * Mandatory-reasoning models must never receive a disable parameter.
- */
-const OPTIONAL_REASONING_MODELS = new Set<string>([
-  "nvidia/nemotron-3.5-lightning:free",
-  "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-  "dots-studio/dots-3-note-preview:free",
-]);
 export interface CouncilAttempt { model: string; status: number | "timeout"; finishReason?: string; reasoningTokens?: number; }
 export class CouncilUnavailableError extends Error {
   constructor(public readonly code: "council_no_content" | "council_provider_unavailable" | "council_provider_auth", seat: CouncilSeat, status: number, public readonly attempts: CouncilAttempt[] = []) {

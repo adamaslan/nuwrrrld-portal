@@ -690,3 +690,20 @@ describe("attempt diagnostic severity", () => {
     expect(info).toHaveBeenCalledWith(expect.stringContaining("outcome=http-429"));
   });
 });
+
+describe("fetchWithModelFallbackChecked: reasoning models on a token budget", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Production 2026-12-29: every model spent max_tokens on reasoning and
+  // streamed no content unless reasoning was switched off.
+  it("gets an answer from a model that only answers with reasoning off", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      return sseResponse(body.reasoning?.enabled === false ? contentFrame("brief") : reasoningFrame("thinking"));
+    }));
+
+    const { response } = await fetchWithModelFallbackChecked(KEY, { max_tokens: 350, stream: true }, "test");
+
+    expect(await response.text()).toContain("brief");
+  });
+});
