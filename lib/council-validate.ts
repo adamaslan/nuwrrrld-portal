@@ -143,18 +143,25 @@ const PRICE_LEVEL_RE =
 const COUNT_SUFFIX_RE =
   /^\s*-?\s*(?:or\s+more\s+)?(?:consecutive|successive|straight|trading|sessions?|closes?|bars?|candles?|times?|quarters?)\b/i;
 const MAGNITUDE_SUFFIX_RE = /^\s*(?:thousand|million|billion|trillion|bn|mm|b)\b/i;
+// "200DMA" and "50 EMA" are periods of a moving average, not prices.
+const MOVING_AVERAGE_SUFFIX_RE = /^\s*-?\s*(?:sma|ema|dma|ma)\b/i;
+const CLAUSE_BOUNDARY_RE = /[;,]\s+|\.\s+|\b(?:or|and|but)\b/i;
+const PRICE_SUBJECT_RE = /\$|\b(?:price|close[sd]?|stock|shares?)\b/i;
 const INDICATOR_RE = /\b(rsi|macd|adx|stoch\w*|volume|vix|atr|cci|score|ratio|p\/e|pe)\b/i;
 
 /** Price levels named in an INVALIDATION string. Pure; exported for tests. */
 export function invalidationPriceLevels(invalidation: string): number[] {
   const levels: number[] = [];
   for (const m of invalidation.matchAll(PRICE_LEVEL_RE)) {
-    const before = invalidation.slice(Math.max(0, (m.index ?? 0) - 24), m.index ?? 0);
-    if (INDICATOR_RE.test(before)) continue;
+    const before = invalidation.slice(0, m.index ?? 0);
+    // A new clause with its own price subject leaves the indicator behind;
+    // "RSI below 30 or above 70" has none, so RSI still covers the 70.
+    const clause = before.split(CLAUSE_BOUNDARY_RE).pop() ?? before;
+    if (INDICATOR_RE.test(PRICE_SUBJECT_RE.test(clause + m[0]) ? clause : before)) continue;
     const after = invalidation.slice((m.index ?? 0) + m[0].length);
     if (MAGNITUDE_SUFFIX_RE.test(after)) continue;
-    if (!m[0].includes("$") && COUNT_SUFFIX_RE.test(after)) continue;
-    const n = Number(m[1].replace(/,/g, ""));
+    if (!m[0].includes("$") && (COUNT_SUFFIX_RE.test(after) || MOVING_AVERAGE_SUFFIX_RE.test(after))) continue;
+    const n = Number(m[1].replace(/,/g, "")) * (/^k\b/i.test(after) ? 1000 : 1);
     if (Number.isFinite(n) && n > 0) levels.push(n);
   }
   return levels;

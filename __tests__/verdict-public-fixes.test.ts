@@ -39,6 +39,16 @@ describe("invalidation price levels", () => {
     ["buyback falls under $2 billion", []],
     ["revenue below $1,250 million", []],
     ["price closes under $2", [2]],
+    // Moving-average periods are not prices; "k" is part of the number.
+    ["daily close below 200DMA", []],
+    ["close below 50 SMA", []],
+    ["close below 50EMA", []],
+    ["close below $1k", [1000]],
+    // An indicator only hides levels in its own clause.
+    ["RSI(14) drops back decisively below 30", []],
+    ["RSI below 30 or above 70", []],
+    ["RSI below 30 or price below $72", [72]],
+    ["volume dries up, close below $72", [72]],
   ])("%s -> %j", (text, levels) => {
     expect(invalidationPriceLevels(text)).toEqual(levels);
   });
@@ -81,6 +91,12 @@ describe("saveVerdict", () => {
     mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 75 });
     await saveVerdict("s1", "AAPL", verdict);
     expect(insertedInvalidation()).toBe("price closes below 72");
+  });
+
+  it("keeps a valid level that also names a session count", async () => {
+    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 190 });
+    await saveVerdict("s1", "AAPL", { ...verdict, invalidation: "close below $180 over 3 sessions" });
+    expect(insertedInvalidation()).toBe("close below $180 over 3 sessions");
   });
 
   it("keeps the level when there is no reference price", async () => {
