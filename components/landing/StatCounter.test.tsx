@@ -51,3 +51,22 @@ describe("StatCounter", () => {
     expect(screen.getByText("42")).toBeInTheDocument();
   });
 });
+
+describe("StatCounter server render", () => {
+  it("renders the real value in server HTML, not 0", async () => {
+    const { renderToString } = await import("react-dom/server");
+    const html = renderToString(<StatCounter value={1064} />);
+    expect(html).toContain("1064");
+    expect(html).not.toMatch(/>0</);
+  });
+
+  it("stays at the value when already visible on mount (no flash to 0)", () => {
+    setReducedMotion(false);
+    const spy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ width: 40, height: 20, top: 10, bottom: 30, left: 0, right: 40, x: 0, y: 10, toJSON: () => ({}) } as DOMRect);
+    render(<StatCounter value={77} />);
+    expect(screen.getByText("77")).toBeInTheDocument();
+    spy.mockRestore();
+  });
+});

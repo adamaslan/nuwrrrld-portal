@@ -9,6 +9,7 @@ import { adaptLiveSignals } from "@/lib/digest";
 import { flagLive } from "@/lib/flags";
 import { NWF2_MESSAGE, nwf2Withheld } from "@/lib/nwf2";
 import { getAggregateTrackRecord } from "@/lib/track-record";
+import { latestPublicVerdictTicker } from "@/lib/council-db";
 import { SmoothScroll } from "@/components/landing/SmoothScroll";
 import { Reveal } from "@/components/landing/Reveal";
 import { StatCounter } from "@/components/landing/StatCounter";
@@ -23,9 +24,10 @@ import "./landing.css";
 
 async function fetchLandingData() {
   // The track record is hidden during the dark launch, so skip its query too.
-  const [signals, council] = await Promise.allSettled([
+  const [signals, council, , verdictTicker] = await Promise.allSettled([
     getStoredSignals(), getCouncilSample(),
     flagLive("backtest_hit_rates") ? getAggregateTrackRecord() : Promise.resolve(null),
+    latestPublicVerdictTicker(),
   ]);
   const digest = signals.status === "fulfilled" ? adaptLiveSignals(signals.value) : null;
   return {
@@ -33,6 +35,9 @@ async function fetchLandingData() {
     council: council.status === "fulfilled" ? council.value : null,
 
     coverage: coverageFromDigest(digest),
+    // Link the hero to a ticker that actually has a recorded verdict, never a
+    // hardcoded one (it was /verdict/MOO, which has none).
+    verdictTicker: verdictTicker.status === "fulfilled" ? verdictTicker.value : null,
   };
 }
 
@@ -60,7 +65,7 @@ export default async function Home() {
 }
 
 async function LandingContent() {
-  const { council, coverage } = await fetchLandingData();
+  const { council, coverage, verdictTicker } = await fetchLandingData();
 
   return (
     <div className="nwf-landing">
@@ -91,7 +96,7 @@ async function LandingContent() {
               <h2 id="product-example-title">A call you can question.</h2>
               <dl><div><dt>Direction</dt><dd>Bullish</dd></div><div><dt>Confidence</dt><dd>Medium</dd></div><div><dt>Invalidation</dt><dd>When the original thesis no longer holds</dd></div></dl>
               <p>A recorded call is a starting point for research, not a promise of a return.</p>
-              <Link href="/verdict/MOO">Explore a recorded verdict →</Link>
+              {verdictTicker && <Link href={`/verdict/${verdictTicker}`}>Explore a recorded verdict →</Link>}
             </div>
           </figure>
         </div>

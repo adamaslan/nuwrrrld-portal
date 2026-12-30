@@ -9,6 +9,8 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { normalizeTicker } from "@/lib/shared/signal-policy";
 import { recentVerdicts } from "@/lib/council-db";
+import { getLivePrice } from "@/lib/live-price-db";
+import { invalidationLevelImplausible } from "@/lib/council-validate";
 import { PreLoginNav, PreLoginFooter } from "@/components/landing/PreLoginShell";
 import TwoAudiences from "@/components/landing/TwoAudiences";
 import DisclaimerModal from "@/components/DisclaimerModal";
@@ -53,6 +55,12 @@ export default async function VerdictPage({ params }: Props) {
   if (!ticker) notFound();
 
   const latest = await latestVerdict(ticker);
+  // Rows written before saveVerdict checked levels can still hold one far from
+  // where the ticker trades. Hide it on the public page rather than publish it.
+  const livePrice = latest?.invalidation ? (await getLivePrice(ticker))?.price : null;
+  const invalidationText = invalidationLevelImplausible(latest?.invalidation, livePrice)
+    ? "not shown (the recorded level is far from the current price)"
+    : (latest?.invalidation ?? "not recorded");
 
   return (
     <div className="nwf-landing">
@@ -73,7 +81,7 @@ export default async function VerdictPage({ params }: Props) {
                     : " · record date unavailable"}
                 </p>
                 <p className="public-demo-result-text">
-                  Horizon at recording: {latest.horizon ?? "—"}. Invalidation: {latest.invalidation ?? "not recorded"}.
+                  Horizon at recording: {latest.horizon ?? "—"}. Invalidation: {invalidationText}.
                 </p>
               </div>
               <p className="section-copy verdict-description">

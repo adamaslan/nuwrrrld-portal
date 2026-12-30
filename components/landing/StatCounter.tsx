@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useInView } from "react-intersection-observer";
 import { useReducedMotion } from "framer-motion";
 
@@ -14,14 +14,33 @@ interface StatCounterProps {
   durationMs?: number;
 }
 
-/** Counts up from 0 to `value` once it scrolls into view. Static under reduced-motion. */
+/**
+ * Renders `value` on the server and on first paint, so crawlers, link previews
+ * and no-JS readers see the real number rather than "0". After hydration, if the
+ * counter is still below the fold it resets to 0 (invisibly) and counts up when
+ * scrolled into view. Already-visible counters and reduced-motion stay static.
+ */
 export function StatCounter({ value, prefix = "", suffix = "", durationMs = 900 }: StatCounterProps) {
   const reduceMotion = useReducedMotion();
-  const { ref, inView } = useInView({ triggerOnce: true, threshold: 0.6 });
-  const [display, setDisplay] = useState(reduceMotion ? value : 0);
+  const { ref: inViewRef, inView } = useInView({ triggerOnce: true, threshold: 0.6 });
+  const elRef = useRef<HTMLElement | null>(null);
+  const [display, setDisplay] = useState(value);
+  const [armed, setArmed] = useState(false);
+
+  // On mount: arm the count-up only for a counter the reader can't see yet.
+  useEffect(() => {
+    if (reduceMotion) return;
+    const el = elRef.current;
+    if (!el || typeof window === "undefined") return;
+    const r = el.getBoundingClientRect();
+    const visible = (r.width > 0 || r.height > 0) && r.bottom > 0 && r.top < window.innerHeight;
+    if (visible) return;
+    setDisplay(0);
+    setArmed(true);
+  }, [reduceMotion]);
 
   useEffect(() => {
-    if (reduceMotion || !inView) return;
+    if (reduceMotion || !armed || !inView) return;
     const start = performance.now();
     let frame: number;
     function tick(now: number) {
@@ -32,10 +51,15 @@ export function StatCounter({ value, prefix = "", suffix = "", durationMs = 900 
     }
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [inView, reduceMotion, value, durationMs]);
+  }, [armed, inView, reduceMotion, value, durationMs]);
 
   return (
-    <strong ref={ref}>
+    <strong
+      ref={(node) => {
+        elRef.current = node;
+        inViewRef(node);
+      }}
+    >
       {prefix}
       {display}
       {suffix}

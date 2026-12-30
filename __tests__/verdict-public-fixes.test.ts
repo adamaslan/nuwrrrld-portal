@@ -1,0 +1,107 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+
+const mocks = vi.hoisted(() => ({ sql: vi.fn(), livePrice: vi.fn() }));
+vi.mock("@/lib/db", () => ({ default: mocks.sql }));
+vi.mock("@/lib/live-price-db", () => ({ getLivePrice: mocks.livePrice }));
+
+import { invalidationLevelImplausible, invalidationPriceLevels } from "@/lib/council-validate";
+import { latestPublicVerdictTicker, saveVerdict } from "@/lib/council-db";
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mocks.sql.mockResolvedValue([]);
+  mocks.livePrice.mockResolvedValue(null);
+});
+
+describe("invalidation price levels", () => {
+  it.each([
+    ["price closes below 72", [72]],
+    ["price breaks below $71", [71]],
+    ["close above $1,250.50 on volume", [1250.5]],
+    // Durations, percentages and indicator thresholds are not price levels.
+    ["price above 1y -13.4% downtrend level", []],
+    ["RSI below 30 for two sessions", []],
+    ["a drop of 8% from here", []],
+    ["unexpected Fed rate hike or >5% YoY decline in iPhone shipments", []],
+    ["no price or level provided", []],
+  ])("%s -> %j", (text, levels) => {
+    expect(invalidationPriceLevels(text)).toEqual(levels);
+  });
+
+  it("flags the AAPL 'closes below 72' row against a price in the hundreds", () => {
+    expect(invalidationLevelImplausible("price closes below 72", 250)).toBe(true);
+  });
+
+  it("accepts a level near the price", () => {
+    expect(invalidationLevelImplausible("price breaks below $71", 75)).toBe(false);
+  });
+
+  it("treats a missing or bad reference price as unknown, not implausible", () => {
+    expect(invalidationLevelImplausible("price closes below 72", null)).toBe(false);
+    expect(invalidationLevelImplausible("price closes below 72", 0)).toBe(false);
+    expect(invalidationLevelImplausible("price closes below 72", Number.NaN)).toBe(false);
+    expect(invalidationLevelImplausible(null, 250)).toBe(false);
+  });
+});
+
+function insertedInvalidation(): unknown {
+  const insert = mocks.sql.mock.calls.find((c) => (c[0] as string[]).join("?").includes("INSERT INTO council_verdicts"));
+  // values: sessionId, ticker, direction, confidence, horizon, invalidation
+  return insert?.[6];
+}
+
+describe("saveVerdict", () => {
+  const verdict = { direction: "bullish" as const, confidence: "medium" as const, horizon: "1-5d", invalidation: "price closes below 72" };
+
+  it("stores NULL for a level far from the live price", async () => {
+    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 250 });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await saveVerdict("s1", "AAPL", verdict);
+    expect(insertedInvalidation()).toBeNull();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("keeps the level when it is near the live price", async () => {
+    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 75 });
+    await saveVerdict("s1", "AAPL", verdict);
+    expect(insertedInvalidation()).toBe("price closes below 72");
+  });
+
+  it("keeps the level when there is no reference price", async () => {
+    await saveVerdict("s1", "AAPL", verdict);
+    expect(insertedInvalidation()).toBe("price closes below 72");
+  });
+
+  it("logs a failed insert instead of swallowing it, and does not throw", async () => {
+    mocks.sql.mockRejectedValue(new Error("connection refused"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(saveVerdict("s1", "AAPL", verdict)).resolves.toBeUndefined();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining("saveVerdict failed for ticker=AAPL"));
+    error.mockRestore();
+  });
+});
+
+describe("homepage verdict link", () => {
+  it("returns the newest ticker with a public verdict", async () => {
+    mocks.sql.mockResolvedValue([{ ticker: "HACK" }]);
+    expect(await latestPublicVerdictTicker()).toBe("HACK");
+  });
+
+  it("returns null when no ticker has one", async () => {
+    mocks.sql.mockResolvedValue([]);
+    expect(await latestPublicVerdictTicker()).toBeNull();
+  });
+
+  it("is no longer hardcoded to /verdict/MOO", () => {
+    const src = readFileSync("app/page.tsx", "utf8");
+    expect(src).not.toContain('href="/verdict/MOO"');
+    expect(src).toContain("latestPublicVerdictTicker()");
+  });
+
+  it("verdict page hides implausible stored levels", () => {
+    const src = readFileSync("app/verdict/[ticker]/page.tsx", "utf8");
+    expect(src).toContain("invalidationLevelImplausible(latest?.invalidation, livePrice)");
+  });
+});

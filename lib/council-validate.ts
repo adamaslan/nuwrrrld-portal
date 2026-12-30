@@ -122,3 +122,49 @@ export function buildRepairMessage(flags: RepairFlag[]): string {
     ...lines,
   ].join("\n");
 }
+
+/**
+ * Largest distance, as a fraction of the reference price, at which a price
+ * level named in INVALIDATION is still believable. Past this the number is
+ * almost certainly not a price for this ticker: an indicator value, a score, or
+ * another symbol's level that leaked in (the 2026-12-20 logged-out review found
+ * a public AAPL BUY whose invalidation read "price closes below 72").
+ */
+export const MAX_INVALIDATION_DISTANCE_FRACTION = 0.5;
+
+// A number reads as a price level only when it is dollar-prefixed or follows a
+// level word ("closes below 72", "above $150"). Durations ("1y", "50-day"),
+// percentages and indicator thresholds ("RSI below 30") are not price levels.
+const PRICE_LEVEL_RE =
+  /(?:\$\s*|\b(?:below|above|under|over|at|level|support|resistance|of)\s+\$?)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\s*%|\s*-?\s*(?:y|yr|years?|mo|months?|m|w|wk|weeks?|d|days?|h|hours?)\b|\.\d|\d)/gi;
+const INDICATOR_RE = /\b(rsi|macd|adx|stoch\w*|volume|vix|atr|cci|score|ratio|p\/e|pe)\b/i;
+
+/** Price levels named in an INVALIDATION string. Pure; exported for tests. */
+export function invalidationPriceLevels(invalidation: string): number[] {
+  const levels: number[] = [];
+  for (const m of invalidation.matchAll(PRICE_LEVEL_RE)) {
+    const before = invalidation.slice(Math.max(0, (m.index ?? 0) - 24), m.index ?? 0);
+    if (INDICATOR_RE.test(before)) continue;
+    const n = Number(m[1].replace(/,/g, ""));
+    if (Number.isFinite(n) && n > 0) levels.push(n);
+  }
+  return levels;
+}
+
+/**
+ * True when INVALIDATION names a price level that is implausibly far from the
+ * ticker's reference price. Pure. Returns false (nothing to flag) when there is
+ * no reference price or no price level — unknown is not implausible.
+ */
+export function invalidationLevelImplausible(
+  invalidation: string | null | undefined,
+  referencePrice: number | null | undefined,
+  maxFraction = MAX_INVALIDATION_DISTANCE_FRACTION,
+): boolean {
+  if (!invalidation || referencePrice == null || !Number.isFinite(referencePrice) || referencePrice <= 0) {
+    return false;
+  }
+  return invalidationPriceLevels(invalidation).some(
+    (level) => Math.abs(level - referencePrice) / referencePrice > maxFraction,
+  );
+}

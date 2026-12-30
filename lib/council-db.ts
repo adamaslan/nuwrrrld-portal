@@ -9,6 +9,8 @@
  */
 import sql from "@/lib/db";
 import type { CouncilSeat } from "@/lib/openrouter";
+import { getLivePrice } from "@/lib/live-price-db";
+import { invalidationLevelImplausible } from "@/lib/council-validate";
 
 export interface CouncilVerdict {
   direction: "bullish" | "bearish" | "neutral" | null;
@@ -64,13 +66,30 @@ export async function saveVerdict(
   v: CouncilVerdict,
 ): Promise<void> {
   if (!sessionId) return;
+  // A price level far from where the ticker trades is not a real invalidation
+  // (homebase docs/nwf-logged-out-review-2026-12-20.md: AAPL "closes below 72").
+  // Store NULL rather than publish it. No reference price means no check.
+  let invalidation = v.invalidation;
+  if (ticker && invalidation) {
+    const live = await getLivePrice(ticker);
+    if (invalidationLevelImplausible(invalidation, live?.price)) {
+      console.warn(
+        `[council-db] saveVerdict: ${ticker} invalidation level is far from the reference price ${live?.price}; storing NULL`,
+      );
+      invalidation = null;
+    }
+  }
   try {
     await sql`
       INSERT INTO council_verdicts (session_id, ticker, direction, confidence, horizon, invalidation)
-      VALUES (${sessionId}, ${ticker}, ${v.direction}, ${v.confidence}, ${v.horizon}, ${v.invalidation})
+      VALUES (${sessionId}, ${ticker}, ${v.direction}, ${v.confidence}, ${v.horizon}, ${invalidation})
     `;
-  } catch {
-    /* non-fatal */
+  } catch (err) {
+    // Still non-fatal for the request, but no longer silent: a failed write is
+    // why a public verdict page can stay empty.
+    console.error(
+      `[council-db] saveVerdict failed for ticker=${ticker ?? "none"}: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 
@@ -94,6 +113,13 @@ export async function tickersWithVerdicts(limit = 2000): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/** The ticker with the most recent valid public verdict, or null. Feeds the
+ *  homepage's "Explore a recorded verdict" link so it never points at an empty
+ *  page. Never throws (tickersWithVerdicts already returns [] on failure). */
+export async function latestPublicVerdictTicker(): Promise<string | null> {
+  return (await tickersWithVerdicts(1))[0] ?? null;
 }
 
 /** Recent verdicts for a ticker — fed back into grounding so the council can
