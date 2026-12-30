@@ -11,6 +11,7 @@ import sql from "@/lib/db";
 import type { CouncilSeat } from "@/lib/openrouter";
 import { getLivePrice } from "@/lib/live-price-db";
 import { invalidationLevelImplausible } from "@/lib/council-validate";
+import { normalizeTicker } from "@/lib/shared/signal-policy";
 
 export interface CouncilVerdict {
   direction: "bullish" | "bearish" | "neutral" | null;
@@ -60,6 +61,9 @@ export async function saveMessage(
   }
 }
 
+/** Oldest quote trusted to erase a level on save. Covers a holiday weekend. */
+const MAX_REFERENCE_PRICE_AGE_MS = 5 * 24 * 60 * 60 * 1000;
+
 export async function saveVerdict(
   sessionId: string,
   ticker: string | null,
@@ -68,13 +72,15 @@ export async function saveVerdict(
   if (!sessionId) return;
   // A price level far from where the ticker trades is not a real invalidation
   // (homebase docs/nwf-logged-out-review-2026-12-20.md: AAPL "closes below 72").
-  // Store NULL rather than publish it. No reference price means no check.
+  // Store NULL rather than publish it. No reference price, or a stale one, means
+  // no check: erasing is permanent, and the public page re-checks on read.
   let invalidation = v.invalidation;
   if (ticker && invalidation) {
     const live = await getLivePrice(ticker);
-    if (invalidationLevelImplausible(invalidation, live?.price)) {
+    const fresh = live && Date.now() - Date.parse(live.tradedAt) <= MAX_REFERENCE_PRICE_AGE_MS;
+    if (fresh && invalidationLevelImplausible(invalidation, live.price)) {
       console.warn(
-        `[council-db] saveVerdict: ${ticker} invalidation level is far from the reference price ${live?.price}; storing NULL`,
+        `[council-db] saveVerdict: ${ticker} invalidation level is far from the reference price ${live.price}; storing NULL`,
       );
       invalidation = null;
     }
@@ -119,7 +125,9 @@ export async function tickersWithVerdicts(limit = 2000): Promise<string[]> {
  *  homepage's "Explore a recorded verdict" link so it never points at an empty
  *  page. Never throws (tickersWithVerdicts already returns [] on failure). */
 export async function latestPublicVerdictTicker(): Promise<string | null> {
-  return (await tickersWithVerdicts(1))[0] ?? null;
+  // Saved tickers are only trimmed and upper-cased; skip any the page rejects.
+  const recent = await tickersWithVerdicts(50);
+  return recent.find((t) => normalizeTicker(t) !== null) ?? null;
 }
 
 /** Recent verdicts for a ticker — fed back into grounding so the council can

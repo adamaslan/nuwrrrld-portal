@@ -61,7 +61,7 @@ export function StatCounter({ value, prefix = "", suffix = "", durationMs = 900 
       }}
     >
       {prefix}
-      {display}
+      {armed ? display : value}
       {suffix}
     </strong>
   );

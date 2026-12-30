@@ -69,4 +69,14 @@ describe("StatCounter server render", () => {
     expect(screen.getByText("77")).toBeInTheDocument();
     spy.mockRestore();
   });
+
+  it("shows a new value on a counter that was visible at mount", () => {
+    const rect = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ width: 10, height: 10, top: 0, bottom: 10 } as DOMRect);
+    const { container, rerender } = render(<StatCounter value={5} />);
+    rerender(<StatCounter value={288} />);
+    expect(container.textContent).toBe("288");
+    rect.mockRestore();
+  });
 });

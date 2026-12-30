@@ -79,7 +79,7 @@ describe("saveVerdict", () => {
   const verdict = { direction: "bullish" as const, confidence: "medium" as const, horizon: "1-5d", invalidation: "price closes below 72" };
 
   it("stores NULL for a level far from the live price", async () => {
-    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 250 });
+    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 250, tradedAt: new Date().toISOString() });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await saveVerdict("s1", "AAPL", verdict);
     expect(insertedInvalidation()).toBeNull();
@@ -88,18 +88,25 @@ describe("saveVerdict", () => {
   });
 
   it("keeps the level when it is near the live price", async () => {
-    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 75 });
+    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 75, tradedAt: new Date().toISOString() });
     await saveVerdict("s1", "AAPL", verdict);
     expect(insertedInvalidation()).toBe("price closes below 72");
   });
 
   it("keeps a valid level that also names a session count", async () => {
-    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 190 });
+    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 190, tradedAt: new Date().toISOString() });
     await saveVerdict("s1", "AAPL", { ...verdict, invalidation: "close below $180 over 3 sessions" });
     expect(insertedInvalidation()).toBe("close below $180 over 3 sessions");
   });
 
   it("keeps the level when there is no reference price", async () => {
+    await saveVerdict("s1", "AAPL", verdict);
+    expect(insertedInvalidation()).toBe("price closes below 72");
+  });
+
+  it("keeps the level when the reference price is stale", async () => {
+    const tradedAt = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
+    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 250, tradedAt });
     await saveVerdict("s1", "AAPL", verdict);
     expect(insertedInvalidation()).toBe("price closes below 72");
   });
@@ -116,6 +123,11 @@ describe("saveVerdict", () => {
 describe("homepage verdict link", () => {
   it("returns the newest ticker with a public verdict", async () => {
     mocks.sql.mockResolvedValue([{ ticker: "HACK" }]);
+    expect(await latestPublicVerdictTicker()).toBe("HACK");
+  });
+
+  it("skips a ticker the verdict page would 404", async () => {
+    mocks.sql.mockResolvedValue([{ ticker: "^GSPC" }, { ticker: "HACK" }]);
     expect(await latestPublicVerdictTicker()).toBe("HACK");
   });
 
