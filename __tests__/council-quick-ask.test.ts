@@ -26,4 +26,17 @@ describe('quick ask failure boundaries', () => {
   m.call.mockResolvedValue({ answer: 'not a structured verdict', model: 'fixture', seat: 'T1', latencyMs: 1 });
   const res = await POST(request()); expect(res.status).toBe(502); expect(await res.json()).toEqual({ error: 'council_response_invalid' }); expect(m.call).toHaveBeenCalledTimes(2); expect(m.create).not.toHaveBeenCalled();
  });
+ it('does not respond before the verdict write finishes', async () => {
+  m.call.mockResolvedValue({ answer: 'OUTLOOK: bullish\nBECAUSE: fixture reason\nINVALIDATION: thesis breaks\nEXECUTION: wait', model: 'fixture', latencyMs: 1 });
+  m.create.mockResolvedValue('s1');
+  let finish!: () => void;
+  m.verdict.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
+  let responded = false;
+  const pending = POST(request()).then((res) => { responded = true; return res; });
+  await vi.waitFor(() => expect(m.verdict).toHaveBeenCalled());
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(responded).toBe(false);
+  finish();
+  expect((await pending).status).toBe(200);
+ });
 });

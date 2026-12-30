@@ -369,7 +369,7 @@ export async function POST(req: NextRequest) {
   const verdict = reconcileVerdicts(parsedSamples);
   if (sessionId) {
     void saveMessage(sessionId, { seat: "CHAIR", round: 3, role: "synthesis", model: chairModel, content: chairText });
-    void saveVerdict(sessionId, cleanTicker, verdict);
+    await saveVerdict(sessionId, cleanTicker, verdict);
   }
 
   return NextResponse.json({

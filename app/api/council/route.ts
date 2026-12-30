@@ -118,7 +118,7 @@ export async function POST(req: NextRequest) {
         content: result.answer,
         latencyMs: result.latencyMs,
       });
-      void saveVerdict(sessionId, cleanTicker, {
+      await saveVerdict(sessionId, cleanTicker, {
         direction: directionFromOutlook(verdict.outlook),
         confidence: null,
         horizon: seat === "T1" ? "1-5d" : "3-12m",

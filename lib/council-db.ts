@@ -9,6 +9,7 @@
  */
 import sql from "@/lib/db";
 import type { CouncilSeat } from "@/lib/openrouter";
+import { normalizeTicker } from "@/lib/shared/signal-policy";
 
 export interface CouncilVerdict {
   direction: "bullish" | "bearish" | "neutral" | null;
@@ -64,13 +65,19 @@ export async function saveVerdict(
   v: CouncilVerdict,
 ): Promise<void> {
   if (!sessionId) return;
+  // INVALIDATION is stored as generated. The implausible-level check runs where
+  // it is shown (verdict page, share card), where a wrong call can be undone.
   try {
     await sql`
       INSERT INTO council_verdicts (session_id, ticker, direction, confidence, horizon, invalidation)
       VALUES (${sessionId}, ${ticker}, ${v.direction}, ${v.confidence}, ${v.horizon}, ${v.invalidation})
     `;
-  } catch {
-    /* non-fatal */
+  } catch (err) {
+    // Still non-fatal for the request, but no longer silent: a failed write is
+    // why a public verdict page can stay empty.
+    console.error(
+      `[council-db] saveVerdict failed for ticker=${ticker ?? "none"}: ${err instanceof Error ? err.message : String(err)}`,
+    );
   }
 }
 
@@ -94,6 +101,15 @@ export async function tickersWithVerdicts(limit = 2000): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+/** The ticker with the most recent valid public verdict, or null. Feeds the
+ *  homepage's "Explore a recorded verdict" link so it never points at an empty
+ *  page. Never throws (tickersWithVerdicts already returns [] on failure). */
+export async function latestPublicVerdictTicker(): Promise<string | null> {
+  // Saved tickers are only trimmed and upper-cased; skip any the page rejects.
+  const recent = await tickersWithVerdicts(50);
+  return recent.find((t) => normalizeTicker(t) !== null) ?? null;
 }
 
 /** Recent verdicts for a ticker — fed back into grounding so the council can

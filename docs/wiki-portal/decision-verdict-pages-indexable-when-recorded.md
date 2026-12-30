@@ -35,6 +35,13 @@ Sitemap size tracks the number of tickers the council has actually covered, so i
 
 Unit tests on the pure helper cover indexability, title and description wording when fields were never recorded, malformed-symbol rejection, de-duplication and the cap. No rendered page, sitemap output or search-console result was checked when this was written.
 
+## Follow-up: the homepage entry point (2026-12-30, PR #537)
+
+Indexability only helps if visitors reach a *recorded* page. The homepage hero hardcoded `/verdict/MOO`, a ticker that never had a council verdict, so the first click a logged-out visitor made landed on the empty-state page. The link now comes from `latestPublicVerdictTicker()`, which uses the same "latest row has a direction" rule as the sitemap, and the link is hidden when no ticker qualifies. Verdict pages also hide an invalidation level that is implausibly far from the live price (see [[concept-verdict-repair-loop]]).
+
+The root cause is unchanged. `council_verdicts` is filled only by signed-in, quota-limited council runs, so very few tickers have a page worth indexing. A stored-card fallback and scheduled council runs are the remaining fixes.
+
+
 ## See also
 
 - [[entity-ai-council]]

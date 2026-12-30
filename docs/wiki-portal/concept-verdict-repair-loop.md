@@ -30,6 +30,17 @@ When a check fails, `buildRepairMessage` produces a re-prompt that names the off
 
 > ❓ Open question: the ±1% tolerance is fixed. For a low-priced ticker a 1% band may be tighter than the model's rounding; for a high-priced one, looser than intended. Is a fixed percentage the right tolerance model?
 
+## A third check, at persistence (2026-12-30, PR #537)
+
+The repair loop compares numbers with the *brief*, so a number that really is in the brief but means something else gets through. An RSI reading or a score can end up quoted as a price level. A public AAPL BUY was stored with the invalidation "price closes below 72", a level far from where AAPL trades. A third, separate guard now checks the level against the *market*:
+
+- `invalidationPriceLevels()` treats a number as a price level only when it is dollar-prefixed or follows a level word (below, above, support…). It ignores durations ("1y"), percentages and indicator thresholds ("RSI below 30").
+- `invalidationLevelImplausible()` flags a level more than 50% from the reference price (`MAX_INVALIDATION_DISTANCE_FRACTION`). No reference price means no check: unknown is not implausible.
+- It runs in two places. `saveVerdict` stores NULL for a flagged level, and the public verdict page hides a flagged level on rows written before the check existed. It does not re-prompt the model; it drops the bad field.
+
+> ❓ Open question: the reference is `live_prices`, which has been empty for long stretches before. When it is empty the guard is silently off. A daily-bar close would be a steadier reference.
+
+
 ## See also
 
 - [[decision-four-field-verdict-scaffold]] — the structure this validates
