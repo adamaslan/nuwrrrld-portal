@@ -131,41 +131,42 @@ export async function recentVerdicts(
 export async function checkAndBumpQuota(
   userId: string,
   dailyLimit: number,
-): Promise<{ allowed: boolean; used: number; limit: number; bumped: boolean }> {
+): Promise<{ allowed: boolean; used: number; limit: number; bumped: boolean; usageDate: string | null }> {
   try {
     const rows = await sql`
       INSERT INTO council_usage (user_id, usage_date, deliberations)
       VALUES (${userId}, CURRENT_DATE, 1)
       ON CONFLICT (user_id, usage_date)
       DO UPDATE SET deliberations = council_usage.deliberations + 1
-      RETURNING deliberations
+      RETURNING deliberations, usage_date::text AS usage_date
     `;
     const used = (rows[0]?.deliberations as number) ?? 1;
+    const usageDate = (rows[0]?.usage_date as string) ?? null;
     if (used > dailyLimit) {
       // Over limit — roll the increment back so a blocked attempt doesn't consume quota.
-      await decrementUsage(userId);
-      return { allowed: false, used: used - 1, limit: dailyLimit, bumped: false };
+      if (usageDate) await decrementUsage(userId, usageDate);
+      return { allowed: false, used: used - 1, limit: dailyLimit, bumped: false, usageDate: null };
     }
-    return { allowed: true, used, limit: dailyLimit, bumped: true };
+    return { allowed: true, used, limit: dailyLimit, bumped: true, usageDate };
   } catch {
-    return { allowed: true, used: 0, limit: dailyLimit, bumped: false };
+    return { allowed: true, used: 0, limit: dailyLimit, bumped: false, usageDate: null };
   }
 }
 
-async function decrementUsage(userId: string): Promise<void> {
+async function decrementUsage(userId: string, usageDate: string): Promise<void> {
   await sql`
     UPDATE council_usage SET deliberations = deliberations - 1
-    WHERE user_id = ${userId} AND usage_date = CURRENT_DATE AND deliberations > 0
+    WHERE user_id = ${userId} AND usage_date = ${usageDate}::date AND deliberations > 0
   `;
 }
 
-/** Give back one deliberation unit for a request that was admitted but then
- *  refused before any model call (e.g. no_grounding). Non-fatal; never
- *  drives the count below zero. Uses CURRENT_DATE like checkAndBumpQuota's
- *  rollback — a refusal straddling midnight may credit the new day by one. */
-export async function refundQuota(userId: string): Promise<void> {
+/** Give back one deliberation unit that was booked against `usageDate` (the
+ *  date returned by checkAndBumpQuota). Non-fatal; never drives the count
+ *  below zero. Using the booked date, not CURRENT_DATE, means a refund that
+ *  straddles midnight credits the day the charge was made. */
+export async function refundQuota(userId: string, usageDate: string): Promise<void> {
   try {
-    await decrementUsage(userId);
+    await decrementUsage(userId, usageDate);
   } catch {
     /* non-fatal */
   }

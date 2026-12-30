@@ -263,7 +263,7 @@ export async function POST(req: NextRequest) {
   if (!answeredSeats.length && noGroundingErrors.length === emptySeats.length) {
     // Zero model calls were made, so give the quota unit back (only if it was
     // actually bumped — the fail-open path never incremented anything).
-    if (quota.bumped) await refundQuota(userId).catch(() => {});
+    if (quota.bumped && quota.usageDate) await refundQuota(userId, quota.usageDate).catch(() => {});
     return noGroundingResponse(noGroundingErrors[0]);
   }
 
@@ -346,6 +346,10 @@ export async function POST(req: NextRequest) {
     chairText = chair.answer;
     chairModel = chair.model;
   } catch {
+    // No Chair synthesis means no delivered verdict: give the charge back to
+    // the day it was booked against. Only when this request was actually
+    // counted (fail-open admits were never bumped, so there is nothing to undo).
+    if (quota.bumped && quota.usageDate) await refundQuota(userId, quota.usageDate).catch(() => {});
     return NextResponse.json({ error: "Council synthesis unavailable" }, { status: 503 });
   }
 

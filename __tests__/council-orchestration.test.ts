@@ -19,7 +19,7 @@ vi.mock("@/lib/council-grounding", () => {
   };
 });
 vi.mock("@/lib/council-db", () => ({
-  checkAndBumpQuota: vi.fn().mockResolvedValue({ allowed: true, used: 1, limit: 5, bumped: true }),
+  checkAndBumpQuota: vi.fn().mockResolvedValue({ allowed: true, used: 1, limit: 5, bumped: true, usageDate: "2026-12-19" }),
   refundQuota: vi.fn().mockResolvedValue(undefined),
   createSession: vi.fn().mockResolvedValue("session-1"),
   saveMessage: vi.fn(),
@@ -122,7 +122,7 @@ describe("deliberate orchestration (mocked)", () => {
     const res = await POST(req());
     expect(res.status).toBe(422);
     expect(vi.mocked(runSeat).mock.calls.length).toBe(0);
-    expect(refundQuota).toHaveBeenCalledWith("test-user");
+    expect(refundQuota).toHaveBeenCalledWith("test-user", "2026-12-19");
     expect(createSession).not.toHaveBeenCalled();
   });
 });

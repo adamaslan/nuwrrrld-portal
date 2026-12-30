@@ -85,10 +85,12 @@ describe("CouncilDebateClient", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("No stored data for ZZZ.");
   });
 
-  it("is honest that a failed synthesis still counted toward the limit", async () => {
+  it("reports a failed synthesis neutrally, without promising a refund or a charge", async () => {
     vi.mocked(global.fetch).mockResolvedValue(res({ error: "Council synthesis unavailable" }, 503));
     await ask();
-    expect(await screen.findByRole("alert")).toHaveTextContent("still counted toward your daily limit");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("The Chair could not synthesize this run. Try again shortly.");
+    expect(alert.textContent).not.toMatch(/counted|refund|limit/i);
   });
 
   it("handles a network failure", async () => {

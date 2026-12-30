@@ -49,8 +49,10 @@ function deliberateErrorMessage(status: number, data: Record<string, unknown>): 
     return msg ?? "There is no stored data for that ticker yet, so the council has nothing to ground on.";
   }
   if (status === 503 && data.error === "Council synthesis unavailable") {
-    // The route has already bumped the quota by the time synthesis fails.
-    return "The Chair could not synthesize this run. It still counted toward your daily limit; try again shortly.";
+    // The route attempts a quota refund here, but the response does not
+    // confirm whether it landed (refundQuota swallows DB errors), so the copy
+    // makes no claim about the daily count.
+    return "The Chair could not synthesize this run. Try again shortly.";
   }
   if (status === 503 && data.error === "Council not configured") {
     return councilErrorMessage("council_not_configured", status);
