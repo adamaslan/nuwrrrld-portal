@@ -124,3 +124,11 @@ Three moving parts:
   live 404
 - `../findings-signal-loop-hardening.html` — snapshot of the four hardening passes
 - `gcp3/docs/wiki-gcp3/overview.md` — the backend that bakes the signals
+
+## Trailing returns are computed in the portal
+
+The signals backend sends return values with no interval or price-basis metadata, so the
+ranking withheld all of them. `lib/signal-returns-hydrate.ts` now computes 1-day, 30-day
+and 365-day returns from Alpaca SIP split-adjusted daily bars inside `getOrFetchDigest`,
+with a 30-minute in-process cache. A ticker Alpaca cannot cover stays withheld. The stored
+`daily_bars` table was not used because it had fallen more than a week behind.
