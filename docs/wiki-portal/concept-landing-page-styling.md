@@ -174,3 +174,8 @@ the product owner), with the page chrome around them white.
 6. Check at 390px: no horizontal page scroll, 44px tap targets, tables
    restack or scroll inside their own container.
 7. Add the desktop and phone screenshots to the PR (style guide section 8).
+
+## Stat counters render their real value (2026-12-30, PR #537)
+
+`StatCounter` used to start at 0 and count up only after JavaScript ran. Server HTML, link previews and crawlers therefore read "0 Specialist AI seats". It now renders the real value on the server and on first paint. Only a counter that is below the fold at mount resets to 0, which the reader can't see, and counts up when scrolled into view. Rule for new public pages: never server-render a placeholder number.
+

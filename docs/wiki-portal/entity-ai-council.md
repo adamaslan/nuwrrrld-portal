@@ -133,6 +133,11 @@ Two things observed live during this work remain open, not yet fixed (see [[enti
 - ❓ Should the landing's hardcoded debate mockup (failure 5) be generated from a cached real `deliberate` run instead of hand-written prose, so it cannot drift from the product it advertises?
 - ❓ Nothing asserts that each caller of `/api/council` still reads the shape the route returns. This is cheap to cover deterministically and would have caught [[incident-2026-08-31-signals-go-deeper-contract-drift]] on day one.
 
+## Verdict persistence notes (2026-12-30, PR #537)
+
+`saveVerdict` is still non-fatal, but it now logs insert failures instead of swallowing them, so an empty public verdict page can be traced to a failed write. It also stores NULL for an invalidation level that is implausibly far from the live price (see [[concept-verdict-repair-loop]]).
+
+
 ## See also
 
 - [[entity-grounding-tier-ladder]] — where each seat's brief comes from
