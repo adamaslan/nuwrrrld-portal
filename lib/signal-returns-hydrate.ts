@@ -52,20 +52,36 @@ export function returnsFromBars(bars: DailyBar[]): SignalReturns | null {
   return adaptReturns(values, meta, false);
 }
 
-let cache: { key: string; expiresAt: number; bars: Promise<Map<string, DailyBar[]>> } | null = null;
+/** One entry per ticker and end date, so different ticker sets share what they have in common. */
+const MAX_CACHED_TICKERS = 500;
+const cache = new Map<string, { expiresAt: number; bars: Promise<DailyBar[] | null> }>();
 
 function loadBars(tickers: string[]): Promise<Map<string, DailyBar[]>> {
   const end = lastCompletedDate();
-  const key = `${end}:${tickers.join(",")}`;
-  if (cache && cache.key === key && cache.expiresAt > Date.now()) return cache.bars;
-  const start = new Date(Date.parse(end) - LOOKBACK_DAYS * DAY_MS).toISOString().slice(0, 10);
-  const bars = fetchAlpacaDailyBars(tickers, start, end).then((result) => {
-    // Never remember a failed fetch.
-    if (result.size === 0 && cache?.key === key) cache = null;
-    return result;
-  });
-  cache = { key, expiresAt: Date.now() + CACHE_TTL_MS, bars };
-  return bars;
+  const now = Date.now();
+  const keyOf = (ticker: string) => `${end}:${ticker}`;
+  const missing = tickers.filter((t) => { const hit = cache.get(keyOf(t)); return !hit || hit.expiresAt <= now; });
+  if (missing.length) {
+    const start = new Date(Date.parse(end) - LOOKBACK_DAYS * DAY_MS).toISOString().slice(0, 10);
+    const fetched = fetchAlpacaDailyBars(missing, start, end);
+    const entries = missing.map((ticker) => {
+      const entry = { expiresAt: now + CACHE_TTL_MS, bars: fetched.then((m) => m.get(ticker) ?? null) };
+      cache.set(keyOf(ticker), entry);
+      return [keyOf(ticker), entry] as const;
+    });
+    // Never remember a failed fetch (an empty result cannot be told apart from one).
+    void fetched.then((m) => {
+      if (m.size) return;
+      for (const [key, entry] of entries) if (cache.get(key) === entry) cache.delete(key);
+    });
+  }
+  // Hold the promises before pruning, so a batch larger than the cap still gets every ticker.
+  const wanted = tickers.map((t) => [t, cache.get(keyOf(t))?.bars ?? Promise.resolve(null)] as const);
+  // Bound the cache: drop expired entries first, then the oldest.
+  for (const [key, entry] of cache) if (entry.expiresAt <= now) cache.delete(key);
+  while (cache.size > MAX_CACHED_TICKERS) cache.delete(cache.keys().next().value as string);
+  return Promise.all(wanted.map(async ([t, bars]) => [t, await bars] as const))
+    .then((pairs) => new Map(pairs.flatMap(([t, bars]) => (bars ? [[t, bars] as const] : []))));
 }
 
 export async function hydrateReturns<T extends DigestPayload>(digest: T): Promise<T> {

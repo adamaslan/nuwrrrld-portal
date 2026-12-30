@@ -53,4 +53,16 @@ describe("signal trailing returns", () => {
     const out = await hydrateReturns(digest("BBB"));
     expect(out.signals[0].returns?.["1m"].value).toBe(25);
   });
+
+  it("does not refetch a ticker when another ticker set is requested inside the TTL", async () => {
+    vi.useFakeTimers({ now: new Date("2025-12-30T15:00:00Z") });
+    fetchBars.mockImplementation(async (tickers: string[]) => new Map(tickers.map((t) => [t, BARS])));
+    const perUser = (...tickers: string[]) =>
+      ({ signals: tickers.map((ticker) => ({ ticker })) }) as unknown as DigestPayload;
+    await hydrateReturns(perUser("AAA", "BBB")); // first set fetches both
+    await hydrateReturns(perUser("CCC"));         // a different set fetches only what it lacks
+    await hydrateReturns(perUser("AAA", "BBB"));  // back to the first set: still cached
+    expect(fetchBars).toHaveBeenCalledTimes(2);
+    expect(fetchBars.mock.calls[1][0]).toEqual(["CCC"]);
+  });
 });
