@@ -108,7 +108,8 @@ describe("digest-cache-db", () => {
   const run = async (loader: <T>(m: string) => Promise<T>) => {
     const mod = await loader<typeof import("@/lib/digest-cache-db")>("@/lib/digest-cache-db");
     expect(await mod.getLatestDigest()).toBeNull();
-    await mod.saveDigest({ periodLabel: "test", generatedAt: new Date().toISOString() } as never);
+    // Digest reads only return populated rows, so the fixture carries a signal.
+    await mod.saveDigest({ periodLabel: "test", signals: [{ id: "t1" }], generatedAt: new Date().toISOString() } as never);
     expect(await mod.getLatestDigest()).not.toBeNull();
 
     expect(await mod.getUserDigest("u1")).toBeNull();

@@ -166,14 +166,13 @@ describe("getOrFetchDigest — degraded fallback is not re-read on every request
     expect(payloadReads()).toHaveLength(1);
   });
 
-  it("does not remember an empty digest: a populated row written next is served on the next request", async () => {
+  it("does not serve or remember an empty digest: a populated row written next is served on the next request", async () => {
     const empty = { ...digest("empty push", "2026-11-26T22:00:00Z"), signals: [] };
     db.global = [{ payload: empty, generated_at: "2026-11-26T22:00:00Z" }];
     const { getOrFetchDigest, degradedDigestMemo } = await load();
 
-    const first = await getOrFetchDigest("user_a");
-    expect(first?.periodLabel).toBe("empty push");
-    expect(first?.degraded).toBe(true);
+    // Only an empty durable row exists: nothing to recover, so report unavailable.
+    expect(await getOrFetchDigest("user_a")).toBeNull();
     expect(degradedDigestMemo.digest).toBeNull();
 
     db.global.push({ payload: digest("Signals for 2026-11-26 late", "2026-11-26T23:00:00Z"), generated_at: "2026-11-26T23:00:00Z" });

@@ -46,7 +46,7 @@ export default async function SignalsPage() {
 
       {!digest && (
         <div className="signals-empty">
-          <p>Signals are refreshing. Check back shortly — data is updated throughout the trading day.</p>
+          <p>Signal data is unavailable right now, and no cached signals are available to show. Check back shortly — data is updated throughout the trading day.</p>
           <Link href="/dashboard" className="signals-cta">Go to dashboard</Link>
         </div>
       )}
