@@ -137,6 +137,12 @@ export const MAX_INVALIDATION_DISTANCE_FRACTION = 0.5;
 // percentages and indicator thresholds ("RSI below 30") are not price levels.
 const PRICE_LEVEL_RE =
   /(?:\$\s*|\b(?:below|above|under|over|at|level|support|resistance|of)\s+\$?)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(?!\s*%|\s*-?\s*(?:y|yr|years?|mo|months?|m|w|wk|weeks?|d|days?|h|hours?)\b|\.\d|\d)/gi;
+// Checked against the text right after a match. A bare number followed by one of
+// these is a count ("over 3 sessions"); any amount in millions or billions is a
+// company figure, not a share price.
+const COUNT_SUFFIX_RE =
+  /^\s*-?\s*(?:or\s+more\s+)?(?:consecutive|successive|straight|trading|sessions?|closes?|bars?|candles?|times?|quarters?)\b/i;
+const MAGNITUDE_SUFFIX_RE = /^\s*(?:thousand|million|billion|trillion|bn|mm|b)\b/i;
 const INDICATOR_RE = /\b(rsi|macd|adx|stoch\w*|volume|vix|atr|cci|score|ratio|p\/e|pe)\b/i;
 
 /** Price levels named in an INVALIDATION string. Pure; exported for tests. */
@@ -145,6 +151,9 @@ export function invalidationPriceLevels(invalidation: string): number[] {
   for (const m of invalidation.matchAll(PRICE_LEVEL_RE)) {
     const before = invalidation.slice(Math.max(0, (m.index ?? 0) - 24), m.index ?? 0);
     if (INDICATOR_RE.test(before)) continue;
+    const after = invalidation.slice((m.index ?? 0) + m[0].length);
+    if (MAGNITUDE_SUFFIX_RE.test(after)) continue;
+    if (!m[0].includes("$") && COUNT_SUFFIX_RE.test(after)) continue;
     const n = Number(m[1].replace(/,/g, ""));
     if (Number.isFinite(n) && n > 0) levels.push(n);
   }

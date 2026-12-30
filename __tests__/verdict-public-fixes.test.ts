@@ -1,12 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 
-const mocks = vi.hoisted(() => ({ sql: vi.fn(), livePrice: vi.fn() }));
+const mocks = vi.hoisted(() => ({ sql: vi.fn(), livePrice: vi.fn(), og: vi.fn() }));
+vi.mock("next/og", () => ({
+  ImageResponse: class {
+    constructor(element: unknown) {
+      mocks.og(element);
+    }
+  },
+}));
 vi.mock("@/lib/db", () => ({ default: mocks.sql }));
 vi.mock("@/lib/live-price-db", () => ({ getLivePrice: mocks.livePrice }));
 
 import { invalidationLevelImplausible, invalidationPriceLevels } from "@/lib/council-validate";
 import { latestPublicVerdictTicker, saveVerdict } from "@/lib/council-db";
+import { GET as ogCard } from "@/app/api/og/verdict/[ticker]/route";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -25,6 +33,12 @@ describe("invalidation price levels", () => {
     ["a drop of 8% from here", []],
     ["unexpected Fed rate hike or >5% YoY decline in iPhone shipments", []],
     ["no price or level provided", []],
+    // Counts and dollar amounts in billions are not price levels.
+    ["close below $180 over 3 sessions", [180]],
+    ["below 95 at 2 consecutive closes", [95]],
+    ["buyback falls under $2 billion", []],
+    ["revenue below $1,250 million", []],
+    ["price closes under $2", [2]],
   ])("%s -> %j", (text, levels) => {
     expect(invalidationPriceLevels(text)).toEqual(levels);
   });
@@ -103,5 +117,24 @@ describe("homepage verdict link", () => {
   it("verdict page hides implausible stored levels", () => {
     const src = readFileSync("app/verdict/[ticker]/page.tsx", "utf8");
     expect(src).toContain("invalidationLevelImplausible(latest?.invalidation, livePrice)");
+  });
+});
+
+describe("verdict share card", () => {
+  async function card(price: number) {
+    mocks.sql.mockResolvedValue([{ direction: "bullish", invalidation: "price closes below 72", created_at: "2026-12-01T00:00:00Z" }]);
+    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price });
+    await ogCard(new Request("https://fixture.test"), { params: Promise.resolve({ ticker: "AAPL" }) });
+    return JSON.stringify(mocks.og.mock.calls[0][0]);
+  }
+
+  it("omits a stored level far from the live price", async () => {
+    const out = await card(250);
+    expect(out).toContain("bullish");
+    expect(out).not.toContain("closes below 72");
+  });
+
+  it("shows a level near the live price", async () => {
+    expect(await card(75)).toContain("Invalidation: price closes below 72");
   });
 });

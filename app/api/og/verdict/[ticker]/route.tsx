@@ -9,6 +9,8 @@ import { ImageResponse } from "next/og";
 import { normalizeTicker } from "@/lib/shared/signal-policy";
 import { recentVerdicts } from "@/lib/council-db";
 import { recordedDateLabel } from "@/lib/verdict-seo";
+import { getLivePrice } from "@/lib/live-price-db";
+import { invalidationLevelImplausible } from "@/lib/council-validate";
 
 // Monochrome OG card (style guide): direction is stated in the verdict text
 // itself; the accent only distinguishes emphasis, never meaning by color.
@@ -25,6 +27,11 @@ export async function GET(_req: Request, { params }: { params: Promise<{ ticker:
   const [latest] = await recentVerdicts(ticker, 1);
   const direction = latest?.direction ?? null;
   const color = direction ? DIRECTION_COLOR[direction] ?? "#111111" : "#111111";
+  // Same rule as the verdict page: never put an implausible stored level on the card.
+  const livePrice = latest?.invalidation ? (await getLivePrice(ticker))?.price : null;
+  const invalidation = invalidationLevelImplausible(latest?.invalidation, livePrice)
+    ? null
+    : latest?.invalidation;
 
   return new ImageResponse(
     (
@@ -68,9 +75,9 @@ export async function GET(_req: Request, { params }: { params: Promise<{ ticker:
               <div style={{ display: "flex", color, fontSize: 56, fontWeight: 900, textTransform: "uppercase" }}>
                 {direction}
               </div>
-              {latest?.invalidation && (
+              {invalidation && (
                 <div style={{ display: "flex", color: "#555555", fontSize: 30, fontWeight: 700 }}>
-                  {`Invalidation: ${latest.invalidation}`}
+                  {`Invalidation: ${invalidation}`}
                 </div>
               )}
               {/* A share card must not read as a live call: always marked as a
