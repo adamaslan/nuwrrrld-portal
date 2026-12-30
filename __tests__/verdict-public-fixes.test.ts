@@ -78,37 +78,17 @@ function insertedInvalidation(): unknown {
 describe("saveVerdict", () => {
   const verdict = { direction: "bullish" as const, confidence: "medium" as const, horizon: "1-5d", invalidation: "price closes below 72" };
 
-  it("stores NULL for a level far from the live price", async () => {
-    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 250, tradedAt: new Date().toISOString() });
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await saveVerdict("s1", "AAPL", verdict);
-    expect(insertedInvalidation()).toBeNull();
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
-  });
-
-  it("keeps the level when it is near the live price", async () => {
-    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 75, tradedAt: new Date().toISOString() });
-    await saveVerdict("s1", "AAPL", verdict);
-    expect(insertedInvalidation()).toBe("price closes below 72");
-  });
-
-  it("keeps a valid level that also names a session count", async () => {
-    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 190, tradedAt: new Date().toISOString() });
-    await saveVerdict("s1", "AAPL", { ...verdict, invalidation: "close below $180 over 3 sessions" });
-    expect(insertedInvalidation()).toBe("close below $180 over 3 sessions");
-  });
-
-  it("keeps the level when there is no reference price", async () => {
-    await saveVerdict("s1", "AAPL", verdict);
-    expect(insertedInvalidation()).toBe("price closes below 72");
-  });
-
-  it("keeps the level when the reference price is stale", async () => {
-    const tradedAt = new Date(Date.now() - 30 * 24 * 3600_000).toISOString();
-    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 250, tradedAt });
-    await saveVerdict("s1", "AAPL", verdict);
-    expect(insertedInvalidation()).toBe("price closes below 72");
+  // Erasing on write can't be undone and the parser can misread a year or a
+  // yield as a price, so the text is stored as generated and checked on read.
+  it.each([
+    "price closes below 72",
+    "Thesis fails if price closes below $150 or EPS misses by end of 2027",
+    "price closes below 150 as the 10-year yield rises above 4.5",
+    "loses support of 2026 lows",
+  ])("stores the text as generated: %s", async (invalidation) => {
+    mocks.livePrice.mockResolvedValue({ ticker: "AAPL", price: 170, tradedAt: new Date().toISOString() });
+    await saveVerdict("s1", "AAPL", { ...verdict, invalidation });
+    expect(insertedInvalidation()).toBe(invalidation);
   });
 
   it("logs a failed insert instead of swallowing it, and does not throw", async () => {

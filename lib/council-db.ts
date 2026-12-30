@@ -9,8 +9,6 @@
  */
 import sql from "@/lib/db";
 import type { CouncilSeat } from "@/lib/openrouter";
-import { getLivePrice } from "@/lib/live-price-db";
-import { invalidationLevelImplausible } from "@/lib/council-validate";
 import { normalizeTicker } from "@/lib/shared/signal-policy";
 
 export interface CouncilVerdict {
@@ -61,34 +59,18 @@ export async function saveMessage(
   }
 }
 
-/** Oldest quote trusted to erase a level on save. Covers a holiday weekend. */
-const MAX_REFERENCE_PRICE_AGE_MS = 5 * 24 * 60 * 60 * 1000;
-
 export async function saveVerdict(
   sessionId: string,
   ticker: string | null,
   v: CouncilVerdict,
 ): Promise<void> {
   if (!sessionId) return;
-  // A price level far from where the ticker trades is not a real invalidation
-  // (homebase docs/nwf-logged-out-review-2026-12-20.md: AAPL "closes below 72").
-  // Store NULL rather than publish it. No reference price, or a stale one, means
-  // no check: erasing is permanent, and the public page re-checks on read.
-  let invalidation = v.invalidation;
-  if (ticker && invalidation) {
-    const live = await getLivePrice(ticker);
-    const fresh = live && Date.now() - Date.parse(live.tradedAt) <= MAX_REFERENCE_PRICE_AGE_MS;
-    if (fresh && invalidationLevelImplausible(invalidation, live.price)) {
-      console.warn(
-        `[council-db] saveVerdict: ${ticker} invalidation level is far from the reference price ${live.price}; storing NULL`,
-      );
-      invalidation = null;
-    }
-  }
+  // INVALIDATION is stored as generated. The implausible-level check runs where
+  // it is shown (verdict page, share card), where a wrong call can be undone.
   try {
     await sql`
       INSERT INTO council_verdicts (session_id, ticker, direction, confidence, horizon, invalidation)
-      VALUES (${sessionId}, ${ticker}, ${v.direction}, ${v.confidence}, ${v.horizon}, ${invalidation})
+      VALUES (${sessionId}, ${ticker}, ${v.direction}, ${v.confidence}, ${v.horizon}, ${v.invalidation})
     `;
   } catch (err) {
     // Still non-fatal for the request, but no longer silent: a failed write is
