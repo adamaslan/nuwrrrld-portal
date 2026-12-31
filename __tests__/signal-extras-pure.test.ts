@@ -104,3 +104,21 @@ describe("A08 to A11 brief fallbacks", () => {
     expect(shaped.changes_text).toBe("Three flips.");
   });
 });
+
+import { cardsFromFactsPayload } from "@/lib/shared/signals-ai-batch";
+
+describe("card inputs from stored facts", () => {
+  it("keeps only the allowed fact keys and skips tickers with no direction", () => {
+    const cards = cardsFromFactsPayload({
+      order: ["AAA", "BBB", "CCC"],
+      tickers: {
+        AAA: { direction: "bullish", invalidation: 98, secret_note: "drop me", age_sessions: 3 },
+        BBB: { invalidation: 5 },
+        CCC: { direction: "sideways" },
+      },
+    });
+    expect(cards.map((c) => c.ticker)).toEqual(["AAA"]);
+    expect(cards[0].facts).toEqual({ invalidation: 98, age_sessions: 3 });
+    expect(cards[0].direction).toBe("bullish");
+  });
+});

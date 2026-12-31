@@ -28,7 +28,8 @@ export type PrecomputedKind =
   // /dashboard/signals artifacts (docs/signals-page-10x-plan.md section 12.1)
   | "signal_facts"
   | "signal_snapshot"
-  | "fast_scans";
+  | "fast_scans"
+  | "signal_card_ai";
 
 export interface PrecomputedRecord<T = unknown> {
   payload: T;

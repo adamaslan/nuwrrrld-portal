@@ -234,3 +234,28 @@ export async function runCardPack(
   }
   return { results, skipped, calls, modelUsed };
 }
+
+/** Keys the card prompt may see. Anything else in the stored facts stays out of the model input. */
+const CARD_FACT_KEYS = [
+  "invalidation", "atr_pct", "sma_dist", "trend", "liquidity", "age_sessions", "bar_suspect", "second_opinion",
+] as const;
+
+/**
+ * Build card inputs from a stored signal_facts payload. Tickers with no direction or no facts are skipped.
+ * Scan text and contributions are empty until those are stored alongside the facts.
+ */
+export function cardsFromFactsPayload(payload: {
+  order?: string[];
+  tickers?: Record<string, Record<string, unknown>>;
+}): CardFacts[] {
+  const out: CardFacts[] = [];
+  for (const ticker of payload.order ?? []) {
+    const f = payload.tickers?.[ticker];
+    const direction = f?.direction;
+    if (!f || (direction !== "bullish" && direction !== "bearish" && direction !== "neutral")) continue;
+    const facts: Record<string, unknown> = {};
+    for (const k of CARD_FACT_KEYS) if (k in f) facts[k] = f[k];
+    out.push({ ticker, direction, facts: facts as CardFacts["facts"], contributions: [], scanText: [] });
+  }
+  return out;
+}

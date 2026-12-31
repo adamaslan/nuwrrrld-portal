@@ -84,6 +84,7 @@ def build_facts_payload(
             verdict = rules.evaluate(t, latest, prev)
             facts["invalidation"] = B.invalidation(ctx, row["direction"])
             facts["second_opinion"] = D.second_opinion(row["direction"], verdict.direction)
+            facts["direction"] = row["direction"]
             facts["age_sessions"] = D.age_sessions(_signal_day(row), session, sessions)
             per_ticker[t] = facts
             if errs:

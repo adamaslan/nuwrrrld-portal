@@ -54,6 +54,7 @@ def test_payload_has_every_section_and_isolates_bad_tickers():
     assert set(p["order"]) == {"AAA", "BBB", "SHORT", "NOBARS"}
     assert p["tickers"]["BBB"]["second_opinion"] in {"agree", "disagree", "no_view"}
     assert p["tickers"]["AAA"]["invalidation"] is not None
+    assert p["tickers"]["BBB"]["direction"] == "bearish"
 
 
 def test_a_short_history_ticker_keeps_the_facts_it_can_compute():
