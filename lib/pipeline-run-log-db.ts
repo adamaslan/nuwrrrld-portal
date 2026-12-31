@@ -283,11 +283,11 @@ export async function listPipelineRuns(limit = 50): Promise<PipelineRunRow[]> {
 /** The newest run of every pipeline that has ever logged one, for the status
  *  cards. Separate from `listPipelineRuns` because a page of recent runs says
  *  nothing about a pipeline whose last run is older than that page. Same
- *  projection as the list: `items` stays in the database. */
+ *  projection as the list: `items` stays in the database. The rows are picked
+ *  in a subquery so outcomes are counted for those only, not the whole table. */
 export async function listLatestPipelineRuns(): Promise<PipelineRunRow[]> {
   const rows = (await sql`
-    SELECT DISTINCT ON (pipeline)
-           id, pipeline, run_at, dry_run, session, items_total, items_ai, models, summary,
+    SELECT id, pipeline, run_at, dry_run, session, items_total, items_ai, models, summary,
            host, status, coverage,
            CASE WHEN jsonb_typeof(items) = 'string'
                 THEN items #>> '{}' ELSE NULL END AS legacy_items,
@@ -298,7 +298,8 @@ export async function listLatestPipelineRuns(): Promise<PipelineRunRow[]> {
                            ) AS it
                      WHERE jsonb_typeof(it) = 'object' AND it->>'outcome' IS NOT NULL
                      GROUP BY 1) o) AS outcome_counts
-    FROM pipeline_run_log ORDER BY pipeline, run_at DESC
+    FROM (SELECT DISTINCT ON (pipeline) * FROM pipeline_run_log
+           ORDER BY pipeline, run_at DESC) AS latest
   `) as Record<string, unknown>[];
   return rows.map(toRow);
 }
