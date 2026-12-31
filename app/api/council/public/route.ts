@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const result = await callCouncilSeat(DEMO_SEAT, buildDemoPrompt(ticker, brief), apiKey, 220);
+    const result = await callCouncilSeat(DEMO_SEAT, buildDemoPrompt(ticker, brief), apiKey, 220, { stripClaims: true });
     await saveDemoAnswer(ticker, DEMO_SEAT, result.answer, result.model);
     return NextResponse.json({ ticker, answer: result.answer, model: result.model, cached: false });
   } catch (err) {

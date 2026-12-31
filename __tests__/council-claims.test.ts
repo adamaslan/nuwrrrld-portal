@@ -3,6 +3,8 @@ import { UNSUPPORTED_NOTE, stripUnsupportedClaims } from "@/lib/council-claims";
 import { CHAIR_VERDICT_SYSTEM, FREE_MODEL_CHAIN, SEAT_MODELS, runSeat, seatSystemPrompt } from "@/lib/openrouter";
 import { ARBITRATION_SYSTEM, tryParseArbitrationResponse } from "@/lib/paper-arbitration";
 import { parseStructuredVerdict } from "@/lib/council-verdict";
+import { parseJudgeResponse } from "@/lib/eval-judge";
+import { localSignalChat } from "@/lib/signal-chat-local";
 
 // Sentences copied from the 2026-12-30 production council run.
 const QUESTION = "What does an RSI above 70 usually indicate? Test question.";
@@ -117,7 +119,7 @@ describe("council seats", () => {
     const result = await runSeat("QUANT", [
       { role: "system", content: seatSystemPrompt("QUANT") },
       { role: "user", content: QUESTION },
-    ], "key");
+    ], "key", undefined, undefined, undefined, { stripClaims: true });
     expect(result.answer).not.toMatch(/60-65|45-50/);
   });
 
@@ -141,6 +143,40 @@ describe("council seats", () => {
     reply("OUTLOOK: bearish\nBECAUSE: [C1] says \"x\"\nINVALIDATION: A close above 72 invalidates the 80% win rate.\nEXECUTION: n/a");
     const result = await runSeat("T1", [{ role: "system", content: seatSystemPrompt("T1") }, { role: "user", content: QUESTION }], "key");
     expect(parseStructuredVerdict(result.answer)?.invalidation).toContain("80% win rate");
+  });
+});
+
+describe("which calls are filtered", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("leaves a judge grade whole, though it uses the plain QUANT prompt", async () => {
+    const grade = [
+      "GROUNDING: 0 — studies show this pattern fails.",
+      "FALSIFIABILITY: 2 — names a level.",
+      "SPECIFICITY: 2 — states a stop.",
+      "CONSISTENCY: 2 — matches.",
+      "CALIBRATION: 1 — high confidence implies odds of 70%.",
+    ].join("\n");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ choices: [{ message: { content: grade } }] }), { status: 200 })));
+    const result = await runSeat("QUANT", [{ role: "system", content: seatSystemPrompt("QUANT") }, { role: "user", content: QUESTION }], "key");
+    expect(result.answer).toBe(grade);
+    expect(parseJudgeResponse(result.answer)?.total).toBe(7);
+  });
+
+  it("filters the signal chat fallback a person reads", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "key");
+    vi.stubEnv("MCP_BACKEND_URL", "https://signals.test");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(
+      String(url).startsWith("https://signals.test")
+        ? { ticker: "BOAT", signals: { "1D": { direction: "buy", confidence: 0.55 } } }
+        : { choices: [{ message: { content: "The 1D read is buy at 55%. This setup has an 80% win rate." } }] },
+    ), { status: 200 })));
+    const { answer } = await localSignalChat("BOAT", "Is this a buy?");
+    expect(answer).toContain("The 1D read is buy at 55%.");
+    expect(answer).not.toContain("80%");
   });
 });
 

@@ -627,19 +627,19 @@ export class CouncilUnavailableError extends Error {
   }
 }
 
-/** The seats that answer in free prose. T1 and T2 return verdict fields. */
-const PROSE_SEATS: ReadonlySet<CouncilSeat> = new Set<CouncilSeat>(['RISK', 'MACRO', 'QUANT', 'CHAIR']);
-
-/** Seat prose with made-up statistics removed. Only a plain debate call is
- *  filtered: any other system prompt (arbitration, chair verdict, judge) asks
- *  for a decision the caller parses, and it passes through untouched.
- *  Grounding is what the caller supplied, never the system prompt or the
- *  model's own earlier turns. */
-function groundedAnswer(seat: CouncilSeat, answer: string, messages: CouncilMessage[]): string {
-  const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
-  if (!PROSE_SEATS.has(seat) || system !== SEAT_SYSTEM[seat]) return answer;
+/** Seat prose with made-up statistics removed. Grounding is what the caller
+ *  supplied, never the system prompt or the model's own earlier turns. */
+function groundedAnswer(answer: string, messages: CouncilMessage[]): string {
   const grounding = messages.filter((m) => m.role === 'user').map((m) => m.content).join('\n');
   return stripUnsupportedClaims(answer, grounding).text;
+}
+
+/** `stripClaims` is the allow-list switch: only a call whose reply a person
+ *  reads as prose turns it on. Never set it where code parses the reply for a
+ *  grade or a decision. */
+export interface SeatOptions {
+  answerOnly?: boolean;
+  stripClaims?: boolean;
 }
 
 async function runSeatWithFallback(
@@ -654,7 +654,7 @@ async function runSeatWithFallback(
   maxTokens = 1200,
   temperature = 0.4,
   modelOverride?: string,
-  options: { answerOnly?: boolean } = {},
+  options: SeatOptions = {},
 ): Promise<CouncilResponse> {
   const primaryModel = modelOverride ?? SEAT_MODELS[seat];
   const modelChain = [primaryModel, ...FREE_MODEL_CHAIN.filter(m => m !== primaryModel)];
@@ -723,7 +723,7 @@ async function runSeatWithFallback(
         const rawContent = choice?.message?.content;
         const answer = typeof rawContent === 'string' ? rawContent : '';
         if (answer.trim()) {
-          return { answer: groundedAnswer(seat, answer, messages), model, seat, latencyMs: Date.now() - started };
+          return { answer: options.stripClaims ? groundedAnswer(answer, messages) : answer, model, seat, latencyMs: Date.now() - started };
         }
         // HTTP 200 with an empty completion is not success — it's a model
         // that burned its whole budget on hidden reasoning and left nothing
@@ -780,7 +780,7 @@ export async function runSeat(
   maxTokens = 1200,
   temperature = 0.4,
   modelOverride?: string,
-  options: { answerOnly?: boolean } = {},
+  options: SeatOptions = {},
 ): Promise<CouncilResponse> {
   return traceCouncilRun(seat, () =>
     runSeatWithFallback(seat, messages, apiKey, maxTokens, temperature, modelOverride, options),
@@ -798,7 +798,7 @@ export async function callCouncilSeat(
   userPrompt: string,
   apiKey: string,
   maxTokens = 1200,
-  options: { answerOnly?: boolean } = {},
+  options: SeatOptions = {},
 ): Promise<CouncilResponse> {
   return runSeat(
     seat,

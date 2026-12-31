@@ -151,7 +151,7 @@ async function answerWithRepair(
   let first = await runSeat(seat, [
     { role: "system", content: seatSystemPrompt(seat) },
     { role: "user", content: brief },
-  ], apiKey);
+  ], apiKey, undefined, undefined, undefined, { stripClaims: true });
 
   if (seat !== "T1" && seat !== "T2") return first;
 
@@ -302,7 +302,7 @@ export async function POST(req: NextRequest) {
           { role: "user", content: briefBySeat.get(seat) ?? "" },
           { role: "assistant", content: answers[seat]!.answer },
           { role: "user", content: prompt },
-        ], apiKey, 500);
+        ], apiKey, 500, undefined, undefined, { stripClaims: true });
       }),
     );
     round2.forEach((r, i) => {
@@ -342,7 +342,7 @@ export async function POST(req: NextRequest) {
     const chair = await runSeat("CHAIR", [
       { role: "system", content: seatSystemPrompt("CHAIR") },
       { role: "user", content: `${chairBrief}\n\n=== COUNCIL TRANSCRIPT ===\n${transcript}\n\n${emptySeats.length ? `(Seats unavailable this run: ${emptySeats.join(", ")}.)` : ""}` },
-    ], apiKey, 1000);
+    ], apiKey, 1000, undefined, undefined, { stripClaims: true });
     chairText = chair.answer;
     chairModel = chair.model;
   } catch {
