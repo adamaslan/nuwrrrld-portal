@@ -11,7 +11,7 @@ import { PaperTradingSection } from "./_components/PaperTradingSection";
 import { ScheduledWorkSection } from "./_components/ScheduledWorkSection";
 import { GcpSection, LiveWorkflowLine } from "./_components/LiveActions";
 import { getRepoActions } from "@/lib/github-actions-status";
-import { listPipelineRuns, type PipelineRunRow } from "@/lib/pipeline-run-log-db";
+import { listLatestPipelineRuns, listPipelineRuns, type PipelineRunRow } from "@/lib/pipeline-run-log-db";
 import { getPaperAccountStatuses } from "@/lib/paper-status-db";
 import { GITHUB_WORKFLOW_CATALOG, MODAL_APP_CATALOG } from "@/lib/nulogdash-catalog";
 import type { CatalogEntry } from "@/lib/nulogdash-catalog";
@@ -72,19 +72,20 @@ export default async function PipelineRunsPage({
       ? Math.min(parsedLimit, MAX_PAGE_SIZE)
       : DEFAULT_PAGE_SIZE;
 
-  const [runs, paperStatuses, portalActions, gcpActions] = await Promise.all([
+  const [runs, latestRuns, paperStatuses, portalActions, gcpActions] = await Promise.all([
     listPipelineRuns(limit),
+    listLatestPipelineRuns(),
     getPaperAccountStatuses(),
     getRepoActions("adamaslan", "nuwrrrld-portal"),
     getRepoActions("adamaslan", "gcp3"),
   ]);
   const latestByPipeline = new Map(
-    PIPELINES.map((p) => [p, runs.find((r) => r.pipeline === p) ?? null] as const),
+    PIPELINES.map((p) => [p, latestRuns.find((r) => r.pipeline === p) ?? null] as const),
   );
-  // Scheduled-work evidence reuses the runs already loaded above, so the
-  // GHA and Modal sections add no query of their own.
+  // Cards read the latest row per pipeline, not the "Recent runs" page, so a
+  // pipeline that last ran long ago is not reported as never run.
   const latestRunFor = (entry: CatalogEntry): PipelineRunRow | null =>
-    entry.pipeline ? (runs.find((r) => r.pipeline === entry.pipeline) ?? null) : null;
+    entry.pipeline ? (latestRuns.find((r) => r.pipeline === entry.pipeline) ?? null) : null;
 
   return (
     <main className="nld-page">

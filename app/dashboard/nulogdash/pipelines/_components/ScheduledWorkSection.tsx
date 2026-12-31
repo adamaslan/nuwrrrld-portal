@@ -58,8 +58,8 @@ export function ScheduledWorkCard({
 }
 
 /** A category of scheduled work: GitHub Actions or Modal. `latestRunFor`
- * resolves the evidence row for an entry; the page supplies it from the runs
- * it already loaded so no extra query runs here. */
+ * resolves the evidence row for an entry; the page supplies it, so no query
+ * runs here. */
 export function ScheduledWorkSection({
   id,
   title,
