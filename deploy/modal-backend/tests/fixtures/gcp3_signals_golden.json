@@ -1,0 +1,1032 @@
+{
+"captured": "2026-12-30T22:34:04.386881+00:00",
+"note": "Live gcp3 /signals output: inputs and the scores gcp3 computed from them.",
+"rows": [
+{
+"etf": "PEJ",
+"industry": "Entertainment",
+"returns": {
+"1d": -0.32,
+"1w": 1.46,
+"1m": 1.69,
+"3m": 10.56,
+"6m": 4.21,
+"1y": 11.92
+},
+"52w_high": 69.96,
+"52w_low": 55.93,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.75,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "JETS",
+"industry": "Airlines",
+"returns": {
+"1d": -0.99,
+"1w": -0.11,
+"1m": -2.58,
+"3m": -2.54,
+"6m": -15.83,
+"1y": -1.55
+},
+"52w_high": 33.53,
+"52w_low": 23.64,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -1.0,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "VHT",
+"industry": "Healthcare REIT",
+"returns": {
+"1d": -0.18,
+"1w": 1.41,
+"1m": -1.53,
+"3m": 5.3,
+"6m": 11.84,
+"1y": 16.17
+},
+"52w_high": 351.23,
+"52w_low": 265.36,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.5,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "KIE",
+"industry": "Insurance",
+"returns": {
+"1d": 0.31,
+"1w": 2.19,
+"1m": -6.18,
+"3m": 5.3,
+"6m": -0.34,
+"1y": 2.93
+},
+"52w_high": 66.45,
+"52w_low": 53.55,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.6,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "IHI",
+"industry": "Medical Devices",
+"returns": {
+"1d": -0.35,
+"1w": 1.65,
+"1m": -0.93,
+"3m": 10.67,
+"6m": 14.79,
+"1y": -8.6
+},
+"52w_high": 64.35,
+"52w_low": 47.55,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.0,
+"ai_confidence": "LOW"
+}
+},
+{
+"etf": "VOX",
+"industry": "Telecommunications",
+"returns": {
+"1d": -0.88,
+"1w": 1.16,
+"1m": 9.19,
+"3m": 3.63,
+"6m": 4.75,
+"1y": 2.21
+},
+"52w_high": 199.89,
+"52w_low": 168.24,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.33,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "XHB",
+"industry": "Homebuilders",
+"returns": {
+"1d": -0.09,
+"1w": 0.84,
+"1m": -8.41,
+"3m": -1.28,
+"6m": -15.0,
+"1y": -8.54
+},
+"52w_high": 120.99,
+"52w_low": 92.84,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": -0.4,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "IGV",
+"industry": "Software",
+"returns": {
+"1d": -0.63,
+"1w": -0.38,
+"1m": 6.85,
+"3m": -0.74,
+"6m": 11.65,
+"1y": -3.6
+},
+"52w_high": 113.25,
+"52w_low": 74.67,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": -0.33,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "INDS",
+"industry": "Commercial Real Estate",
+"returns": {
+"1d": -0.14,
+"1w": 2.51,
+"1m": 0.67,
+"3m": 7.11,
+"6m": 0.33,
+"1y": 10.13
+},
+"52w_high": 42.69,
+"52w_low": 36.03,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.75,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "XLP",
+"industry": "Consumer Staples",
+"returns": {
+"1d": 0.31,
+"1w": 2.33,
+"1m": -3.66,
+"3m": 9.41,
+"6m": 7.19,
+"1y": 14.78
+},
+"52w_high": 92.68,
+"52w_low": 76.19,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.6,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "PAVE",
+"industry": "Infrastructure",
+"returns": {
+"1d": 0.15,
+"1w": 1.79,
+"1m": 2.37,
+"3m": 0.55,
+"6m": -7.18,
+"1y": 9.42
+},
+"52w_high": 59.88,
+"52w_low": 47.79,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.6,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "BOAT",
+"industry": "Shipping",
+"returns": {
+"1d": 0.51,
+"1w": 3.76,
+"1m": 6.75,
+"3m": 1.79,
+"6m": 35.39,
+"1y": 63.65
+},
+"52w_high": 55.2,
+"52w_low": 31.08,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.82,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "XRT",
+"industry": "Retail",
+"returns": {
+"1d": 0.22,
+"1w": 0.73,
+"1m": -6.2,
+"3m": 2.93,
+"6m": -3.15,
+"1y": -2.21
+},
+"52w_high": 93.72,
+"52w_low": 78.37,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.2,
+"ai_confidence": "LOW"
+}
+},
+{
+"etf": "SOXX",
+"industry": "Semiconductors",
+"returns": {
+"1d": 0.6,
+"1w": -3.33,
+"1m": 6.37,
+"3m": -74.96,
+"6m": -76.22,
+"1y": -53.37
+},
+"52w_high": 655.01,
+"52w_low": 123.4,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.36,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "FTXR",
+"industry": "Logistics",
+"returns": {
+"1d": -0.12,
+"1w": 1.89,
+"1m": 0.11,
+"3m": 3.89,
+"6m": -5.33,
+"1y": 8.96
+},
+"52w_high": 45.66,
+"52w_low": 36.82,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.75,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "XLK",
+"industry": "Hardware",
+"returns": {
+"1d": -0.13,
+"1w": -0.74,
+"1m": 4.49,
+"3m": -14.46,
+"6m": -9.85,
+"1y": 14.34
+},
+"52w_high": 202.0,
+"52w_low": 127.5,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.0,
+"ai_confidence": "LOW"
+}
+},
+{
+"etf": "ESGU",
+"industry": "ESG",
+"returns": {
+"1d": -0.2,
+"1w": 0.94,
+"1m": 1.33,
+"3m": -3.53,
+"6m": -1.18,
+"1y": 7.39
+},
+"52w_high": 170.65,
+"52w_low": 137.39,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.25,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "PAWZ",
+"industry": "Pet Care",
+"returns": {
+"1d": -0.16,
+"1w": 0.48,
+"1m": 2.94,
+"3m": 18.39,
+"6m": 16.64,
+"1y": 1.54
+},
+"52w_high": 57.39,
+"52w_low": 45.97,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.8,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "IPAY",
+"industry": "Payments",
+"returns": {
+"1d": -0.33,
+"1w": 2.09,
+"1m": -2.84,
+"3m": 2.02,
+"6m": 0.85,
+"1y": -9.65
+},
+"52w_high": 53.48,
+"52w_low": 41.41,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": -0.25,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "FINX",
+"industry": "Fintech",
+"returns": {
+"1d": -0.83,
+"1w": 1.04,
+"1m": -2.33,
+"3m": -10.81,
+"6m": -12.4,
+"1y": -26.31
+},
+"52w_high": 30.59,
+"52w_low": 20.8,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.9,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "XLV",
+"industry": "Managed Care",
+"returns": {
+"1d": -0.07,
+"1w": 1.85,
+"1m": -1.55,
+"3m": 6.15,
+"6m": 13.67,
+"1y": 16.69
+},
+"52w_high": 189.66,
+"52w_low": 142.84,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.5,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "XLB",
+"industry": "Materials",
+"returns": {
+"1d": 0.28,
+"1w": 2.09,
+"1m": -4.37,
+"3m": 0.95,
+"6m": -2.25,
+"1y": 8.64
+},
+"52w_high": 53.9,
+"52w_low": 45.15,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.6,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "LUXE",
+"industry": "Luxury Goods",
+"returns": {
+"1d": 1.98,
+"1w": 1.46,
+"1m": 5.91,
+"3m": 25.19,
+"6m": 52.06,
+"1y": 39.83
+},
+"52w_high": 11.95,
+"52w_low": 6.86,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 1.0,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "CLOU",
+"industry": "Cloud Computing",
+"returns": {
+"1d": -0.7,
+"1w": 0.22,
+"1m": 5.52,
+"3m": -3.14,
+"6m": 16.33,
+"1y": 18.41
+},
+"52w_high": 30.49,
+"52w_low": 17.6,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.25,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "LIT",
+"industry": "Lithium & Battery",
+"returns": {
+"1d": -0.42,
+"1w": -1.92,
+"1m": -0.14,
+"3m": -19.22,
+"6m": -29.22,
+"1y": -18.49
+},
+"52w_high": 91.62,
+"52w_low": 51.98,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -1.0,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "BOTZ",
+"industry": "Artificial Intelligence",
+"returns": {
+"1d": -1.32,
+"1w": -0.47,
+"1m": 4.0,
+"3m": -10.87,
+"6m": -17.31,
+"1y": -13.62
+},
+"52w_high": 41.63,
+"52w_low": 27.34,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.67,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "XPH",
+"industry": "Pharmaceuticals",
+"returns": {
+"1d": -1.48,
+"1w": -1.37,
+"1m": 0.24,
+"3m": 2.39,
+"6m": 3.6,
+"1y": 18.03
+},
+"52w_high": 74.06,
+"52w_low": 51.36,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.33,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "IHF",
+"industry": "Healthcare Providers",
+"returns": {
+"1d": 0.34,
+"1w": 1.34,
+"1m": 1.19,
+"3m": 2.71,
+"6m": -0.46,
+"1y": 17.99
+},
+"52w_high": 61.11,
+"52w_low": 40.98,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 1.0,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "DBA",
+"industry": "Agriculture",
+"returns": {
+"1d": -1.12,
+"1w": -1.09,
+"1m": -4.67,
+"3m": -9.73,
+"6m": -5.06,
+"1y": -0.62
+},
+"52w_high": 29.32,
+"52w_low": 25.49,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -1.0,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "IYR",
+"industry": "Real Estate",
+"returns": {
+"1d": -0.03,
+"1w": 2.74,
+"1m": 1.8,
+"3m": 8.54,
+"6m": 1.15,
+"1y": 10.46
+},
+"52w_high": 107.26,
+"52w_low": 92.61,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.8,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "FDN",
+"industry": "Internet",
+"returns": {
+"1d": -0.6,
+"1w": 0.44,
+"1m": 10.78,
+"3m": -1.1,
+"6m": 5.52,
+"1y": 4.35
+},
+"52w_high": 301.32,
+"52w_low": 226.1,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.0,
+"ai_confidence": "LOW"
+}
+},
+{
+"etf": "IBUY",
+"industry": "E-Commerce",
+"returns": {
+"1d": -0.98,
+"1w": -0.43,
+"1m": -1.66,
+"3m": 1.41,
+"6m": -3.46,
+"1y": -10.35
+},
+"52w_high": 77.13,
+"52w_low": 60.37,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.6,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "ROBO",
+"industry": "Robotics & Automation",
+"returns": {
+"1d": -1.32,
+"1w": -0.85,
+"1m": 6.59,
+"3m": -10.19,
+"6m": -15.69,
+"1y": 3.42
+},
+"52w_high": 90.34,
+"52w_low": 62.56,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.38,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "HACK",
+"industry": "Cybersecurity",
+"returns": {
+"1d": 0.24,
+"1w": 1.77,
+"1m": 23.73,
+"3m": 28.33,
+"6m": 43.25,
+"1y": 87.24
+},
+"52w_high": 153.42,
+"52w_low": 70.69,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 1.0,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "XLE",
+"industry": "Oil & Gas",
+"returns": {
+"1d": 0.35,
+"1w": 2.89,
+"1m": 1.02,
+"3m": 1.68,
+"6m": 17.97,
+"1y": 41.87
+},
+"52w_high": 69.66,
+"52w_low": 44.33,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.8,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "IBB",
+"industry": "Biotechnology",
+"returns": {
+"1d": -0.61,
+"1w": -0.14,
+"1m": 0.49,
+"3m": 4.76,
+"6m": 16.07,
+"1y": 28.37
+},
+"52w_high": 228.32,
+"52w_low": 160.41,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.55,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "MOO",
+"industry": "Agribusiness",
+"returns": {
+"1d": 0.03,
+"1w": 1.81,
+"1m": -3.0,
+"3m": -4.32,
+"6m": -0.52,
+"1y": 7.6
+},
+"52w_high": 88.85,
+"52w_low": 72.79,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.2,
+"ai_confidence": "LOW"
+}
+},
+{
+"etf": "XME",
+"industry": "Mining",
+"returns": {
+"1d": 0.51,
+"1w": 3.59,
+"1m": 1.98,
+"3m": -13.14,
+"6m": -13.52,
+"1y": -16.26
+},
+"52w_high": 132.74,
+"52w_low": 80.3,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.0,
+"ai_confidence": "LOW"
+}
+},
+{
+"etf": "CARZ",
+"industry": "Automotive",
+"returns": {
+"1d": 0.31,
+"1w": -0.46,
+"1m": 3.05,
+"3m": -17.65,
+"6m": -22.21,
+"1y": 12.19
+},
+"52w_high": 123.17,
+"52w_low": 76.88,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.17,
+"ai_confidence": "LOW"
+}
+},
+{
+"etf": "KBE",
+"industry": "Banks",
+"returns": {
+"1d": -0.05,
+"1w": 1.5,
+"1m": -10.93,
+"3m": -10.71,
+"6m": -17.11,
+"1y": -7.01
+},
+"52w_high": 71.67,
+"52w_low": 55.77,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.8,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "XLU",
+"industry": "Utilities",
+"returns": {
+"1d": -0.14,
+"1w": 1.84,
+"1m": -0.23,
+"3m": 11.44,
+"6m": -2.55,
+"1y": 2.7
+},
+"52w_high": 47.4,
+"52w_low": 39.15,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.25,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "SOCL",
+"industry": "Social Media",
+"returns": {
+"1d": -2.04,
+"1w": -0.86,
+"1m": 3.05,
+"3m": -7.19,
+"6m": -11.08,
+"1y": -26.65
+},
+"52w_high": 58.53,
+"52w_low": 36.25,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.82,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "SLX",
+"industry": "Steel",
+"returns": {
+"1d": -0.16,
+"1w": 1.94,
+"1m": -0.77,
+"3m": -9.86,
+"6m": -4.6,
+"1y": 6.94
+},
+"52w_high": 113.57,
+"52w_low": 84.86,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": -0.25,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "ESPO",
+"industry": "Video Gaming",
+"returns": {
+"1d": -1.03,
+"1w": 0.13,
+"1m": 0.96,
+"3m": 9.04,
+"6m": 14.42,
+"1y": -0.3
+},
+"52w_high": 106.34,
+"52w_low": 85.25,
+"expected": {
+"ai_action": "HOLD",
+"confluence_score": 0.17,
+"ai_confidence": "LOW"
+}
+},
+{
+"etf": "URA",
+"industry": "Nuclear Energy",
+"returns": {
+"1d": -0.94,
+"1w": 0.53,
+"1m": 4.29,
+"3m": -24.85,
+"6m": -29.55,
+"1y": -30.53
+},
+"52w_high": 61.81,
+"52w_low": 26.79,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.7,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "UFO",
+"industry": "Space",
+"returns": {
+"1d": -1.39,
+"1w": -2.75,
+"1m": 6.6,
+"3m": -5.51,
+"6m": -18.27,
+"1y": 5.64
+},
+"52w_high": 67.72,
+"52w_low": 35.87,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.38,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "PFM",
+"industry": "Asset Management",
+"returns": {
+"1d": 0.07,
+"1w": 1.8,
+"1m": -0.07,
+"3m": 4.5,
+"6m": 4.44,
+"1y": 11.51
+},
+"52w_high": 59.47,
+"52w_low": 50.12,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.6,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "ICLN",
+"industry": "Renewable Energy",
+"returns": {
+"1d": -0.2,
+"1w": -0.07,
+"1m": 1.15,
+"3m": -11.4,
+"6m": -26.07,
+"1y": -10.23
+},
+"52w_high": 23.69,
+"52w_low": 13.84,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.6,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "REM",
+"industry": "Mortgage REITs",
+"returns": {
+"1d": -1.07,
+"1w": -0.13,
+"1m": -5.01,
+"3m": -15.64,
+"6m": -28.21,
+"1y": -28.8
+},
+"52w_high": 23.85,
+"52w_low": 14.71,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -1.0,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "KRE",
+"industry": "Regional Banks",
+"returns": {
+"1d": -0.1,
+"1w": 1.29,
+"1m": -12.61,
+"3m": -12.78,
+"6m": -19.3,
+"1y": -7.04
+},
+"52w_high": 78.08,
+"52w_low": 60.24,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.8,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "MSOS",
+"industry": "Cannabis",
+"returns": {
+"1d": -1.76,
+"1w": -10.08,
+"1m": -35.92,
+"3m": -56.88,
+"6m": -53.83,
+"1y": -53.64
+},
+"52w_high": 5.75,
+"52w_low": 2.23,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -1.0,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "ITB",
+"industry": "Construction",
+"returns": {
+"1d": -0.01,
+"1w": 1.49,
+"1m": -14.37,
+"3m": -5.07,
+"6m": -17.24,
+"1y": -13.62
+},
+"52w_high": 113.35,
+"52w_low": 83.29,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.5,
+"ai_confidence": "MEDIUM"
+}
+},
+{
+"etf": "ITA",
+"industry": "Aerospace & Defense",
+"returns": {
+"1d": -0.44,
+"1w": 1.14,
+"1m": 7.33,
+"3m": -64.07,
+"6m": -69.03,
+"1y": -65.35
+},
+"52w_high": 253.59,
+"52w_low": 66.17,
+"expected": {
+"ai_action": "SELL",
+"confluence_score": -0.67,
+"ai_confidence": "HIGH"
+}
+},
+{
+"etf": "PBJ",
+"industry": "Restaurants",
+"returns": {
+"1d": 0.44,
+"1w": 1.79,
+"1m": -2.19,
+"3m": 1.84,
+"6m": -2.93,
+"1y": 2.17
+},
+"52w_high": 50.8,
+"52w_low": 43.9,
+"expected": {
+"ai_action": "BUY",
+"confluence_score": 0.67,
+"ai_confidence": "HIGH"
+}
+}
+]
+}

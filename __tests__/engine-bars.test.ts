@@ -3,12 +3,13 @@ import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import constants from "@/lib/shared/hydration-constants.json";
 import { sipHistoryEnd } from "../scripts/lib/hydrate-indicators.mjs";
+import * as splitLib from "../scripts/lib/splits.mjs";
 
 const source = readFileSync("scripts/engine-bars.mjs", "utf8")
   .replace(/^import .*;$/gm, "")
   .replace(/main\(\)\.catch\(.*\);/, "globalThis.done = main();");
 
-async function run(feed: string, latest: Record<string, string>, backfill?: number) {
+async function run(feed: string, latest: Record<string, string>, backfill?: number, split: string[] = []) {
   const urls: URL[] = [];
   const warn = vi.fn();
   const now = new Date("2026-10-13T16:00:00Z");
@@ -17,13 +18,16 @@ async function run(feed: string, latest: Record<string, string>, backfill?: numb
     static now() { return now.getTime(); }
   }
   const context = {
-    ...constants, sipHistoryEnd, Date: FixedDate, URL, AbortSignal,
+    ...constants, ...splitLib, sipHistoryEnd, Date: FixedDate, URL, AbortSignal,
     readFileSync: () => { throw new Error("no env file"); }, join: () => "unused",
     process: { cwd: () => "/tmp", argv: ["node", "engine-bars", `--feed=${feed}`, "--symbols=AAPL", "--dry-run", ...(backfill ? [`--backfill-days=${backfill}`] : [])], env: { PORTAL_PUSH_SECRET: "test", ALPACA_API_KEY: "test", ALPACA_API_SECRET: "test" }, exit: () => { throw new Error("unexpected exit"); } },
     console: { log: vi.fn(), error: vi.fn(), warn },
     fetch: async (url: string | URL) => {
       const parsed = new URL(url);
       if (parsed.hostname === "localhost") return { ok: true, json: async () => ({ latest }) };
+      if (parsed.pathname === "/v1/corporate-actions") {
+        return { ok: true, json: async () => ({ corporate_actions: { forward_splits: split.map((symbol) => ({ symbol })) } }) };
+      }
       urls.push(parsed);
       return { ok: true, json: async () => ({ bars: { AAPL: [{ t: "2026-10-12T00:00:00Z", o: 1, h: 2, l: 1, c: 2, v: 10 }] }, next_page_token: urls.length === 1 ? "second" : null }) };
     }, done: Promise.resolve(),
@@ -49,6 +53,11 @@ describe("engine-bars history requests", () => {
     expect(urls[0].searchParams.get("start")).toBe("2026-10-05");
     expect(urls[0].searchParams.has("end")).toBe(false);
     expect(warn).not.toHaveBeenCalled();
+  });
+  it("refetches the full history of a ticker that split", async () => {
+    const { urls } = await run("iex", { iex: "2026-10-12" }, undefined, ["AAPL"]);
+    expect(urls.at(-1)!.searchParams.get("symbols")).toBe("AAPL");
+    expect(urls.at(-1)!.searchParams.get("start")).toBe("2021-04-22");
   });
   it("honors an explicit backfill window", async () => {
     const { urls } = await run("sip", {}, 730);

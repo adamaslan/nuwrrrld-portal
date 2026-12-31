@@ -16,6 +16,7 @@ files=(
   scripts/engine-run.mjs
   scripts/engine-gate.mjs
   scripts/lib/hydrate-indicators.mjs
+  scripts/lib/splits.mjs
   lib/shared/hydration-constants.mjs
   lib/shared/hydration-constants.json
 )
