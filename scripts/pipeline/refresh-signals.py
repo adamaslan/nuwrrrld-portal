@@ -81,10 +81,14 @@ def _direction(rsi: float, macd_hist: float, price_vs_sma: float) -> str:
     return "neutral"
 
 
-def _confidence(rsi: float, macd_hist: float, volume_ratio: float) -> str:
+# G2: a MACD histogram point needs a real move, not any nonzero value. 0.1% of price is the threshold.
+MACD_CONFIDENCE_FRACTION = 0.001
+
+
+def _confidence(rsi: float, macd_hist: float, volume_ratio: float, price: float) -> str:
     score = 0
     if abs(rsi - 50) > 15: score += 1
-    if abs(macd_hist) > 0: score += 1
+    if price > 0 and abs(macd_hist) > MACD_CONFIDENCE_FRACTION * price: score += 1
     if volume_ratio > 1.3: score += 1
     if score >= 3: return "high"
     if score >= 2: return "medium"
@@ -118,7 +122,7 @@ def analyze_ticker(ticker: str, md: dict) -> dict | None:
         if abs(price_vs_sma) > 0.02: indicators.append("SMA20")
 
         direction = _direction(rsi, macd_hist, price_vs_sma)
-        confidence = _confidence(rsi, macd_hist, vol_ratio)
+        confidence = _confidence(rsi, macd_hist, vol_ratio, price)
 
         change_pct = ((price - md["prev_close"]) / md["prev_close"]) * 100
 

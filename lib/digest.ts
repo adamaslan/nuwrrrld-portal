@@ -233,6 +233,19 @@ export function signalsRunHeader(
 }
 
 /** Adapter: normalise a raw optimizer response into a DigestPayload. */
+function safeDataQuality(v: unknown): SignalPayload['dataQualityScore'] {
+  return v === 'fresh' || v === 'stale' || v === 'unknown' ? v : undefined;
+}
+
+function normaliseContributions(v: unknown): SignalPayload['contributions'] {
+  if (!Array.isArray(v)) return undefined;
+  return v
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === 'object')
+    .filter(x => typeof x.weight === 'number' && Number.isFinite(x.weight) && x.weight >= 0)
+    .map(x => ({ name: String(x.name ?? x.signal ?? ''), strength: String(x.strength ?? 'unknown'),
+      weight: x.weight as number, family: String(x.family ?? x.category ?? 'unknown') }));
+}
+
 export function normaliseDigest(raw: unknown, sources: string[]): DigestPayload {
   if (!raw || typeof raw !== 'object') throw new Error('Invalid digest response');
   const r = raw as Record<string, unknown>;
@@ -265,6 +278,11 @@ export function normaliseDigest(raw: unknown, sources: string[]): DigestPayload 
           ? (sig.signalCounts as SignalPayload['signalCounts'])
           : undefined,
       engineVersion: typeof sig.engineVersion === 'string' ? sig.engineVersion : undefined,
+      // G1: these three were dropped before. Same mapping as adaptLiveSignals.
+      returns: adaptReturns(sig.returns, sig.return_metadata ?? sig.returnMetadata,
+        !hasSourceTime || computeIsStale(generatedAt)),
+      contributions: normaliseContributions(sig.contributions),
+      dataQualityScore: safeDataQuality(sig.dataQualityScore ?? sig.data_quality_score),
     };
   });
 
