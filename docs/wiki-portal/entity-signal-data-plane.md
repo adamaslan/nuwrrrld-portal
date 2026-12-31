@@ -124,3 +124,14 @@ Three moving parts:
   live 404
 - `../findings-signal-loop-hardening.html` — snapshot of the four hardening passes
 - `gcp3/docs/wiki-gcp3/overview.md` — the backend that bakes the signals
+
+## One-year replay and split repair (PR #539)
+
+- `engine-bars` refetches a ticker's full history after a split in the last 10 days.
+  See [[decision-split-history-refetch]].
+- `deploy/modal-backend/nuwrrrld/core/signals_page/replay.py` rebuilds any past
+  session's signals from split-adjusted closes. `gcp3_score.py` holds gcp3's
+  `_score_etf`, copied unchanged. The port reproduces all 54 live scores exactly
+  (golden fixture: `tests/fixtures/gcp3_signals_golden.json`).
+- The replay is not yet stored or run nightly. The price backfill and snapshot
+  job still need owner approval.

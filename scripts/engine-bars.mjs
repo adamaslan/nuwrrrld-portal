@@ -9,7 +9,9 @@
  *   node scripts/engine-bars.mjs                       # since latest stored bar - 7d
  *   node scripts/engine-bars.mjs --backfill-days=730   # full history
  *   node scripts/engine-bars.mjs --symbols=AAPL,MSFT --dry-run
- * Flags: --feed=iex|sip  --limit=N  --dry-run
+ * Flags: --feed=iex|sip  --limit=N  --split-days=N  --dry-run
+ *
+ * After an incremental run, tickers that split recently are refetched in full.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -17,6 +19,7 @@ import { join } from "node:path";
 import { ALPACA_ADJUSTMENT, ALPACA_FEED, ALPACA_PAGE_LIMIT, CHUNK_SIZE, LOOKBACK_DAYS, SIP_DELAY_MINUTES } from "../lib/shared/hydration-constants.mjs";
 
 import { sipHistoryEnd } from "./lib/hydrate-indicators.mjs";
+import { SPLIT_LOOKBACK_DAYS, SPLIT_REFETCH_DAYS, splitTickers } from "./lib/splits.mjs";
 
 const OVERLAP_DAYS = 7;
 const ALPACA_REQUEST_TIMEOUT_MS = 15_000;
@@ -63,9 +66,22 @@ const positiveInt = (name) => {
 };
 const BACKFILL_DAYS = positiveInt("backfill-days");
 const LIMIT = positiveInt("limit");
+const SPLIT_DAYS = positiveInt("split-days");
 const symbolsRaw = flag("symbols");
 const SYMBOLS = symbolsRaw ? symbolsRaw.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean) : null;
 if (symbolsRaw && !SYMBOLS.length) fail("--symbols must be a comma-separated list of tickers");
+
+const day = (d) => d.toISOString().slice(0, 10);
+const back = (days) => day(new Date(Date.now() - days * 86_400_000));
+
+async function getAlpacaJson(url) {
+  const res = await fetch(url, {
+    headers: { "APCA-API-KEY-ID": KEY, "APCA-API-SECRET-KEY": KEY_SECRET },
+    signal: AbortSignal.timeout(ALPACA_REQUEST_TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`Alpaca returned ${res.status}: ${await res.text()}`);
+  return res.json();
+}
 
 const portal = (path, init = {}) =>
   fetch(`${PORTAL_URL}${path}`, {
@@ -84,8 +100,6 @@ async function activeTickers() {
 }
 
 async function startDate() {
-  const day = (d) => d.toISOString().slice(0, 10);
-  const back = (days) => day(new Date(Date.now() - days * 86_400_000));
   if (BACKFILL_DAYS) return back(BACKFILL_DAYS);
   const res = await portal("/api/pipeline/daily-bars");
   if (!res.ok) throw new Error(`latest-bar lookup failed: ${res.status}`);
@@ -112,12 +126,7 @@ async function fetchBarsOnce(symbols, start) {
     url.searchParams.set("feed", FEED);
     url.searchParams.set("adjustment", ALPACA_ADJUSTMENT);
     if (pageToken) url.searchParams.set("page_token", pageToken);
-    const res = await fetch(url, {
-      headers: { "APCA-API-KEY-ID": KEY, "APCA-API-SECRET-KEY": KEY_SECRET },
-      signal: AbortSignal.timeout(ALPACA_REQUEST_TIMEOUT_MS),
-    });
-    if (!res.ok) throw new Error(`Alpaca returned ${res.status}: ${await res.text()}`);
-    const data = await res.json();
+    const data = await getAlpacaJson(url);
     for (const [sym, bars] of Object.entries(data.bars || {})) (merged[sym] ??= []).push(...bars);
     pageToken = data.next_page_token || null;
   } while (pageToken);
@@ -177,19 +186,41 @@ async function main() {
     buffer = [];
   };
 
-  for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
-    const chunk = targets.slice(i, i + CHUNK_SIZE);
-    const bars = await fetchBars(chunk, start);
-    for (const [ticker, list] of Object.entries(bars)) {
-      for (const b of list) {
-        buffer.push({ ticker, barDate: b.t.slice(0, 10), open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
-        fetched += 1;
+  const load = async (symbols, since) => {
+    for (let i = 0; i < symbols.length; i += CHUNK_SIZE) {
+      const bars = await fetchBars(symbols.slice(i, i + CHUNK_SIZE), since);
+      for (const [ticker, list] of Object.entries(bars)) {
+        for (const b of list) {
+          buffer.push({ ticker, barDate: b.t.slice(0, 10), open: b.o, high: b.h, low: b.l, close: b.c, volume: b.v });
+          fetched += 1;
+        }
       }
+      if (buffer.length >= POST_BATCH_ROWS) await flush();
     }
-    if (buffer.length >= POST_BATCH_ROWS) await flush();
+    await flush();
+  };
+
+  await load(targets, start);
+
+  // A backfill already refetches the whole window, so splits matter only to incremental runs.
+  let splits = "skipped";
+  if (!BACKFILL_DAYS || SPLIT_DAYS) {
+    try {
+      const found = await splitTickers(targets, {
+        start: back(SPLIT_DAYS ?? SPLIT_LOOKBACK_DAYS), end: back(0), getJson: getAlpacaJson,
+      });
+      if (found.length) {
+        console.log(`[splits] refetching full history: ${found.join(", ")}`);
+        await load(found, back(SPLIT_REFETCH_DAYS));
+      }
+      splits = String(found.length);
+    } catch (e) {
+      // Today's bars are already stored; the lookback window retries on later runs.
+      console.warn(`[splits] check failed, older bars may be on a pre-split basis: ${e.message}`);
+      splits = "check_failed";
+    }
   }
-  await flush();
-  console.log(`[done] symbols=${targets.length} fetched=${fetched} written=${written} rejected=${rejected}`);
+  console.log(`[done] symbols=${targets.length} fetched=${fetched} written=${written} rejected=${rejected} splits=${splits}`);
   if (fetched === 0 && targets.length > 0) fail("attempted symbols but fetched no bars");
 }
 
