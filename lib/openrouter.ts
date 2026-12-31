@@ -627,11 +627,17 @@ export class CouncilUnavailableError extends Error {
   }
 }
 
-/** Seat prose with made-up statistics removed. Grounding is what the caller
- *  supplied (never the system prompt or the model's own earlier turns). JSON
- *  verdict replies are parsed by the caller and pass through untouched. */
-function groundedAnswer(answer: string, messages: CouncilMessage[]): string {
-  if (/^\s*(?:\{|```)/.test(answer)) return answer;
+/** The seats that answer in free prose. T1 and T2 return verdict fields. */
+const PROSE_SEATS: ReadonlySet<CouncilSeat> = new Set<CouncilSeat>(['RISK', 'MACRO', 'QUANT', 'CHAIR']);
+
+/** Seat prose with made-up statistics removed. Only a plain debate call is
+ *  filtered: any other system prompt (arbitration, chair verdict, judge) asks
+ *  for a decision the caller parses, and it passes through untouched.
+ *  Grounding is what the caller supplied, never the system prompt or the
+ *  model's own earlier turns. */
+function groundedAnswer(seat: CouncilSeat, answer: string, messages: CouncilMessage[]): string {
+  const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
+  if (!PROSE_SEATS.has(seat) || system !== SEAT_SYSTEM[seat]) return answer;
   const grounding = messages.filter((m) => m.role === 'user').map((m) => m.content).join('\n');
   return stripUnsupportedClaims(answer, grounding).text;
 }
@@ -717,7 +723,7 @@ async function runSeatWithFallback(
         const rawContent = choice?.message?.content;
         const answer = typeof rawContent === 'string' ? rawContent : '';
         if (answer.trim()) {
-          return { answer: groundedAnswer(answer, messages), model, seat, latencyMs: Date.now() - started };
+          return { answer: groundedAnswer(seat, answer, messages), model, seat, latencyMs: Date.now() - started };
         }
         // HTTP 200 with an empty completion is not success — it's a model
         // that burned its whole budget on hidden reasoning and left nothing

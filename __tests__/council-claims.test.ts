@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { UNSUPPORTED_NOTE, stripUnsupportedClaims } from "@/lib/council-claims";
-import { FREE_MODEL_CHAIN, SEAT_MODELS, runSeat } from "@/lib/openrouter";
+import { CHAIR_VERDICT_SYSTEM, FREE_MODEL_CHAIN, SEAT_MODELS, runSeat, seatSystemPrompt } from "@/lib/openrouter";
+import { ARBITRATION_SYSTEM, tryParseArbitrationResponse } from "@/lib/paper-arbitration";
+import { parseStructuredVerdict } from "@/lib/council-verdict";
 
 // Sentences copied from the 2026-12-30 production council run.
 const QUESTION = "What does an RSI above 70 usually indicate? Test question.";
@@ -39,13 +41,35 @@ describe("stripUnsupportedClaims", () => {
     expect(stripUnsupportedClaims("The hit-rate is 71%.", "DATA: hit-rate 58%").removed).toBe(1);
   });
 
-  it("keeps a labelled verdict line so it still parses", () => {
-    const answer = "OUTLOOK: bearish\nBECAUSE: a back-test shows 80% of cases fell.\nINVALIDATION: close above 72";
-    const { text } = stripUnsupportedClaims(answer, "DATA: price 70, level 72");
-    expect(text).toContain(`BECAUSE: ${UNSUPPORTED_NOTE}`);
-    expect(text).toContain("OUTLOOK: bearish\n");
-    expect(text).toContain("INVALIDATION: close above 72");
+  it.each([
+    "OUTLOOK: bearish\nBECAUSE: a back-test shows 80% of cases fell.\nINVALIDATION: close above 72\nEXECUTION: n/a",
+    "**INVALIDATION:** A close above 72 invalidates the 80% win rate.",
+    'Let me decide.\n{"action":"veto","why":"win rate is only 40%"}',
+    'Sure.\n```json\n{"action":"veto","why":"hit-rate is 40%"}\n```',
+  ])("never edits a reply that carries a decision: %s", (answer) => {
+    expect(stripUnsupportedClaims(answer, "DATA: price 70, level 72")).toEqual({ text: answer, removed: 0 });
   });
+
+  it("puts the note on the critique line it changed", () => {
+    const answer = "DECIDER: Price is 70. The hit-rate is 80%.\nIF_RIGHT: momentum holds.\nCHANGE_MY_MIND: a close below 70";
+    expect(stripUnsupportedClaims(answer, "DATA: price 70").text).toBe(
+      `DECIDER: Price is 70. ${UNSUPPORTED_NOTE}\nIF_RIGHT: momentum holds.\nCHANGE_MY_MIND: a close below 70`,
+    );
+  });
+
+  it.each(["Historically, risk 1-2% per trade.", "Historically, risk 1% to 2% per trade."])(
+    "keeps a sizing range: %s", (answer) => {
+      expect(stripUnsupportedClaims(answer, "DATA: price 70")).toEqual({ text: answer, removed: 0 });
+    });
+
+  it("checks every source named, not only the first", () => {
+    expect(stripUnsupportedClaims("Reuters and Bloomberg indicate weak momentum.", "DATA: Reuters indicates weak momentum.").removed).toBe(1);
+  });
+
+  it.each(["No Bloomberg back-test is available in DATA.", "Bloomberg data is not provided."])(
+    "keeps a statement that a source is missing: %s", (answer) => {
+      expect(stripUnsupportedClaims(answer, "DATA: price 70")).toEqual({ text: answer, removed: 0 });
+    });
 
   it.each([
     "DATA shows no volume reading, so [C1] is unverified.",
@@ -71,7 +95,7 @@ describe("stripUnsupportedClaims", () => {
     "It worked 7 out of 10 times.",
     "A study of 500 stocks found 83% rose.",
     "The win rate is 0.62, so risk 1% of capital.",
-    "BECAUSE: there is an 80% probability of a fade, so risk 1%.",
+    "DECIDER: there is an 80% probability of a fade, so risk 1%.",
   ])("still drops an ungrounded figure tied to a claim: %s", (answer) => {
     expect(stripUnsupportedClaims(answer, QUESTION).removed).toBe(1);
   });
@@ -91,7 +115,7 @@ describe("council seats", () => {
   it("never return a made-up statistic, even one the system prompt names", async () => {
     reply(QUANT);
     const result = await runSeat("QUANT", [
-      { role: "system", content: "Never state a hit-rate or back-test that is not in DATA." },
+      { role: "system", content: seatSystemPrompt("QUANT") },
       { role: "user", content: QUESTION },
     ], "key");
     expect(result.answer).not.toMatch(/60-65|45-50/);
@@ -100,8 +124,23 @@ describe("council seats", () => {
   it("pass a JSON verdict through untouched", async () => {
     const json = '{"direction":"bearish","invalidation":"historically above 72"}';
     reply(json);
-    const result = await runSeat("CHAIR", [{ role: "user", content: QUESTION }], "key");
+    const result = await runSeat("CHAIR", [{ role: "system", content: CHAIR_VERDICT_SYSTEM }, { role: "user", content: QUESTION }], "key");
     expect(result.answer).toBe(json);
+  });
+
+  it("keep a paper-trading veto that follows a preamble", async () => {
+    reply('Let me decide.\n{"action":"veto","why":"win rate is only 40%"}');
+    const result = await runSeat("RISK", [
+      { role: "system", content: `${seatSystemPrompt("RISK")} ${ARBITRATION_SYSTEM}` },
+      { role: "user", content: QUESTION },
+    ], "key");
+    expect(tryParseArbitrationResponse(result.answer)?.action).toBe("veto");
+  });
+
+  it("leave a verdict field for the validator to repair, not a placeholder", async () => {
+    reply("OUTLOOK: bearish\nBECAUSE: [C1] says \"x\"\nINVALIDATION: A close above 72 invalidates the 80% win rate.\nEXECUTION: n/a");
+    const result = await runSeat("T1", [{ role: "system", content: seatSystemPrompt("T1") }, { role: "user", content: QUESTION }], "key");
+    expect(parseStructuredVerdict(result.answer)?.invalidation).toContain("80% win rate");
   });
 });
 

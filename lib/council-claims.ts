@@ -7,7 +7,9 @@
  * Dropped: a citation (named source, "studies show") absent from what the
  * model was given, and a hit-rate, back-test or past-frequency figure whose
  * numbers are absent from it. Kept: saying no such figure exists, and trade
- * sizing and levels ("risk 1%, stop 2% above entry"). It is a pattern check,
+ * sizing and levels ("risk 1%, stop 2% above entry"). Never touched: a reply
+ * carrying a decision (JSON, or a labelled verdict), which the caller parses
+ * and validates itself. It is a pattern check,
  * not a fact check: an invented claim worded another way gets through.
  */
 
@@ -23,7 +25,8 @@ const NUM = String.raw`\d+(?:\.\d+)?`;
 const UNIT = String.raw`(?:%|percent\b)`;
 /** A percentage or range that is not trade sizing ("1% risk", "2% above entry"). */
 const PCT =
-  String.raw`(?<![\d.])(?<!\b(?:risk|risking|stop|trim|size|allocate)\s(?:of\s|at\s|to\s)?)` +
+  // Never start a match at the far end of a range ("risk 1-2%").
+  String.raw`(?<![\d.])(?<!\d\s?%?\s?(?:-|to)\s?~?\s?)(?<!\b(?:risk|risking|stop|trim|size|allocate)\s(?:of\s|at\s|to\s)?)` +
   String.raw`${NUM}(?:\s*${UNIT})?(?:\s*(?:-|to)\s*~?\s*${NUM})?\s*${UNIT}` +
   String.raw`(?!\s*(?:risk\b|stop\b|trailing\b|position\b|above\b|below\b|of\s+(?:your\s+|the\s+)?(?:capital|equity|account|portfolio|position)))`;
 const RATE = String.raw`(?:hit[- ]rates?|win[- ]rates?|success rates?|reliability|accuracy|probability|odds)`;
@@ -54,7 +57,15 @@ function claimedFigures(sentence: string): string[] {
 
 export const UNSUPPORTED_NOTE = "Unsupported statistic removed.";
 
-const LABEL = /^(\s*(?:[-*]\s*)?(?:\*\*)?(?:OUTLOOK|BECAUSE|INVALIDATION|EXECUTION|DECIDER|IF_RIGHT|CHANGE_MY_MIND)(?:\*\*)?\s*:)(.*)$/i;
+/** The round-two critique labels. */
+const LABEL = /^(\s*(?:[-*]\s*)?(?:\*\*)?(?:DECIDER|IF_RIGHT|CHANGE_MY_MIND)(?:\*\*)?\s*:)(.*)$/i;
+
+/** A JSON object, or a verdict field at the start of a line. */
+const DECISION = /\{\s*"|^[\s>*#-]*(?:OUTLOOK|BECAUSE|INVALIDATION|EXECUTION)[\s*]*:/im;
+
+/** "No Bloomberg back-test ...", "Bloomberg data is not provided". */
+const DENIED_BEFORE = /\b(?:no|without|lacks?|missing)\s+(?:[\w-]+\s+){0,2}$/i;
+const DENIED_AFTER = /^(?:\s+[\w-]+){0,3}?\s+(?:is|are|was|were)\s+(?:not\s+(?:available|included|provided|listed|present|supplied|in)\b|unavailable|absent|missing)/i;
 
 function normalize(text: string): string {
   return text.replace(/[\u2010-\u2015\u2212]/g, "-").replace(/[\u00a0\u202f]/g, " ");
@@ -66,12 +77,15 @@ function numbers(text: string): string[] {
 
 function unsupported(sentence: string, grounding: string, grounded: Set<number>): boolean {
   const s = normalize(sentence);
-  const citation = s.match(CITATION)?.[0];
-  if (citation && !grounding.includes(citation.toLowerCase())) return true;
+  const invented = Array.from(s.matchAll(new RegExp(CITATION.source, "gi"))).some((m) =>
+    !grounding.includes(m[0].toLowerCase()) &&
+    !DENIED_BEFORE.test(s.slice(0, m.index)) && !DENIED_AFTER.test(s.slice(m.index + m[0].length)));
+  if (invented) return true;
   return claimedFigures(s).some((n) => !grounded.has(Number(n)));
 }
 
 export function stripUnsupportedClaims(answer: string, grounding: string): { text: string; removed: number } {
+  if (DECISION.test(answer)) return { text: answer, removed: 0 };
   const ground = normalize(grounding).toLowerCase();
   const grounded = new Set(numbers(grounding).map(Number));
   let removed = 0;
@@ -83,8 +97,8 @@ export function stripUnsupportedClaims(answer: string, grounding: string): { tex
     if (kept.length === sentences.length) return line;
     removed += sentences.length - kept.length;
     const rest = kept.join(" ").trim();
-    // A labelled line must survive so structured verdicts still parse.
-    if (label) return `${label[1]} ${rest || UNSUPPORTED_NOTE}`;
+    // A labelled line survives, and carries its own note.
+    if (label) return `${label[1]} ${rest ? `${rest} ` : ""}${UNSUPPORTED_NOTE}`;
     return rest;
   });
   if (!removed) return { text: answer, removed };
