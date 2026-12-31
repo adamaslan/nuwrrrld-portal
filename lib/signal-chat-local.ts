@@ -176,6 +176,9 @@ export async function localSignalChat(ticker: string, question: string): Promise
     ],
     apiKey,
     ANSWER_MAX_TOKENS,
+    undefined,
+    undefined,
+    { stripClaims: true },
   );
 
   return {

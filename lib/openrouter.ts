@@ -12,6 +12,7 @@
 
 import { STRUCTURED_VERDICT_INSTRUCTIONS } from './council-verdict';
 import { traceCouncilAttempt, traceCouncilRun } from './langsmith-council-trace';
+import { stripUnsupportedClaims } from './council-claims';
 
 export type CouncilSeat = 'T1' | 'T2' | 'RISK' | 'MACRO' | 'QUANT' | 'CHAIR';
 
@@ -49,7 +50,7 @@ export const FREE_MODEL_CHAIN = [
   'nvidia/nemotron-3-ultra-550b-a55b:free',
   'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
   'liquid/lfm-3-1.7b:free',
-  'baidu/ernie-5.5-flash-preview:free',
+  'z-ai/glm-5.3:free',
 ] as const;
 
 // Seat primary models; falls back through FREE_MODEL_CHAIN on failure. All
@@ -139,15 +140,22 @@ export const SEAT_MODELS: Record<CouncilSeat, string> = {
   // primary serving with production-shaped options only for T2 and RISK.
   // Catalog presence alone was never sufficient (2026-09-11 note).
   T2: 'google/gemma-4-31b-it:free',
-  RISK: 'baidu/ernie-5.5-flash-preview:free',
-  MACRO: 'dots-studio/dots-3-note-preview:free',
+  // 2026-12-30: ernie-5.5-flash-preview (now paid only), dots-3-note-preview
+  // and lfm-2.5-2.6b (no longer served) all 404. Data policy per OpenRouter
+  // that day: z-ai/glm-5.3 (Decart) does not train on or retain prompts; the
+  // nvidia and liquid ids do both. glm answered 2 of 6 live probes and 429'd
+  // the rest, so expect RISK to fall through to the chain often.
+  // recursive/flint-v1.1 was tried for MACRO and rejected: 20s timeout, then
+  // 50s for an empty reply.
+  RISK: 'z-ai/glm-5.3:free',
+  MACRO: 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free',
   // 'nvidia/nemotron-nano-9b-v2:free' was retired from the catalog (404 on
   // every call, confirmed 2026-09-02 via scripts/refresh-free-models.mjs's
   // seat audit — see the moo-council-simulation-todo.md run that caught it).
-  // liquid/lfm-2.5-2.6b:free is the smallest live $0 model in the catalog,
-  // which matches QUANT's "reduced to classification" role better than the
-  // retired id did.
-  QUANT: 'liquid/lfm-2.5-2.6b:free',
+  // liquid/lfm-3-1.7b:free is the smallest live $0 general model, which fits
+  // QUANT's "reduced to classification" role. Its reasoning cannot be turned
+  // off, so the 300-token verdict call can come back empty and use the chain.
+  QUANT: 'liquid/lfm-3-1.7b:free',
   CHAIR: 'nvidia/nemotron-3-ultra-550b-a55b:free',
 };
 
@@ -233,7 +241,8 @@ export function seatPrimaryModel(seat: CouncilSeat): string {
 // FREE_MODEL_CHAIN is a 7B-30B class model, so these prompts are written for
 // the worst model in the chain, not the best.
 const _DISCLAIMER = 'You provide informational analysis only — not personalised financial advice.';
-const _GROUND = 'Ground every claim in DATA. If RULES are listed, pick 2-3 that apply — never invent evidence.';
+const _NO_INVENTED_STATS = 'Never state a statistic, percentage of past cases, hit-rate, back-test, study or data source that is not written in DATA or RULES; if there is no such figure, say the data does not include one.';
+const _GROUND = `Ground every claim in DATA. If RULES are listed, pick 2-3 that apply — never invent evidence. ${_NO_INVENTED_STATS}`;
 
 const SEAT_SYSTEM: Record<CouncilSeat, string> = {
   T1: [
@@ -269,9 +278,10 @@ const SEAT_SYSTEM: Record<CouncilSeat, string> = {
   ].join(' '),
   QUANT: [
     'You are QUANT for NuWrrrld Financial.',
-    'Interpret only the numeric DATA: confluence score, per-indicator signals, historical hit-rates.',
+    'Interpret only the numeric DATA: confluence score, per-indicator signals, and hit-rates only when DATA lists them.',
     'State plainly what the numbers support; say so plainly when the data is thin.',
     'Use numbers only, no outside knowledge and no prose rules.',
+    _NO_INVENTED_STATS,
     `Be concise (~130 words). ${_DISCLAIMER}`,
   ].join(' '),
   // Synthesis only — prose, no JSON. The verdict is a separate, tiny call
@@ -608,7 +618,6 @@ function isRetryableStatus(status: number, isPrimary: boolean): boolean {
 const OPTIONAL_REASONING_MODELS = new Set<string>([
   "nvidia/nemotron-3.5-lightning:free",
   "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-  "dots-studio/dots-3-note-preview:free",
 ]);
 export interface CouncilAttempt { model: string; status: number | "timeout"; finishReason?: string; reasoningTokens?: number; }
 export class CouncilUnavailableError extends Error {
@@ -616,6 +625,21 @@ export class CouncilUnavailableError extends Error {
     super(`OpenRouter ${status}: council ${seat}: ` + (code === "council_no_content" ? "no usable answer; at least one completion was empty" : code === "council_provider_auth" ? "provider rejected the API key" : "provider chain unavailable"));
     this.name = "CouncilUnavailableError";
   }
+}
+
+/** Seat prose with made-up statistics removed. Grounding is what the caller
+ *  supplied, never the system prompt or the model's own earlier turns. */
+function groundedAnswer(answer: string, messages: CouncilMessage[]): string {
+  const grounding = messages.filter((m) => m.role === 'user').map((m) => m.content).join('\n');
+  return stripUnsupportedClaims(answer, grounding).text;
+}
+
+/** `stripClaims` is the allow-list switch: only a call whose reply a person
+ *  reads as prose turns it on. Never set it where code parses the reply for a
+ *  grade or a decision. */
+export interface SeatOptions {
+  answerOnly?: boolean;
+  stripClaims?: boolean;
 }
 
 async function runSeatWithFallback(
@@ -630,7 +654,7 @@ async function runSeatWithFallback(
   maxTokens = 1200,
   temperature = 0.4,
   modelOverride?: string,
-  options: { answerOnly?: boolean } = {},
+  options: SeatOptions = {},
 ): Promise<CouncilResponse> {
   const primaryModel = modelOverride ?? SEAT_MODELS[seat];
   const modelChain = [primaryModel, ...FREE_MODEL_CHAIN.filter(m => m !== primaryModel)];
@@ -699,7 +723,7 @@ async function runSeatWithFallback(
         const rawContent = choice?.message?.content;
         const answer = typeof rawContent === 'string' ? rawContent : '';
         if (answer.trim()) {
-          return { answer, model, seat, latencyMs: Date.now() - started };
+          return { answer: options.stripClaims ? groundedAnswer(answer, messages) : answer, model, seat, latencyMs: Date.now() - started };
         }
         // HTTP 200 with an empty completion is not success — it's a model
         // that burned its whole budget on hidden reasoning and left nothing
@@ -756,7 +780,7 @@ export async function runSeat(
   maxTokens = 1200,
   temperature = 0.4,
   modelOverride?: string,
-  options: { answerOnly?: boolean } = {},
+  options: SeatOptions = {},
 ): Promise<CouncilResponse> {
   return traceCouncilRun(seat, () =>
     runSeatWithFallback(seat, messages, apiKey, maxTokens, temperature, modelOverride, options),
@@ -774,7 +798,7 @@ export async function callCouncilSeat(
   userPrompt: string,
   apiKey: string,
   maxTokens = 1200,
-  options: { answerOnly?: boolean } = {},
+  options: SeatOptions = {},
 ): Promise<CouncilResponse> {
   return runSeat(
     seat,
