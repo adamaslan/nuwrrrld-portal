@@ -9,7 +9,7 @@ describe("dark-launch flags", () => {
     expect(flagLive(name)).toBe(false);
   });
 
-  it("lists exactly the six surfaces from the dark-launch workflow", () => {
+  it("lists the six dark-launch surfaces plus the three signals-page flags (plan section 12.6)", () => {
     expect([...FLAG_NAMES].sort()).toEqual([
       "backtest_hit_rates",
       "council_public_demo",
@@ -17,6 +17,9 @@ describe("dark-launch flags", () => {
       "news_vote",
       "paper_benchmark_metrics",
       "scan_ai_assist",
+      "signals_ai",
+      "signals_facts",
+      "signals_fast_scans",
     ]);
   });
 });

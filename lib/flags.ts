@@ -18,6 +18,9 @@ export const FLAG_NAMES = [
   "news_vote",
   "council_public_demo",
   "scan_ai_assist",
+  "signals_facts",
+  "signals_fast_scans",
+  "signals_ai",
 ] as const;
 
 export type FlagName = (typeof FLAG_NAMES)[number];
@@ -30,6 +33,9 @@ const FLAG_MODES: Record<FlagName, FlagMode> = {
   news_vote: "off",
   council_public_demo: "off",
   scan_ai_assist: "off",
+  signals_facts: "off",
+  signals_fast_scans: "off",
+  signals_ai: "off",
 };
 
 export function flagMode(name: FlagName): FlagMode {

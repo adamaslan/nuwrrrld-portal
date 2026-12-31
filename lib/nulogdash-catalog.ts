@@ -274,6 +274,15 @@ const GITHUB_WORKFLOWS: CatalogEntry[] = [
 
 const MODAL_APPS: CatalogEntry[] = [
   {
+    id: "nwf-signals-page", label: "Signals page facts and fast scans", source: "deploy/signals-page/modal_app.py",
+    trigger: "Not scheduled in code (SCHEDULE_ENABLED = false). Manual dry run by default; --live writes after owner approval",
+    manual: true, deployment: "unverified",
+    subFeatures: [
+      { label: "facts", detail: "Builds signal_facts and signal_snapshot from the digest and stored bars. Writes only when live." },
+      { label: "scans", detail: "Calls the portal fast-scans route with the digest tickers. Dry run by default." },
+    ],
+  },
+  {
     id: "nwf4", label: "News pipeline (shadow)", source: "deploy/aws-modal-news/modal_app.py",
     trigger: "Source cron every minute UTC; dispatcher uses America/New_York slots",
     manual: true, deployment: "unverified",

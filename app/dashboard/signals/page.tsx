@@ -8,6 +8,7 @@ import { resolveTierWithPendingBeta } from "@/lib/subscription-admin-server";
 import { getOrFetchDigest } from "@/lib/digest-cache";
 import { signalsRunHeader } from "@/lib/digest";
 import { SignalsClient } from "./SignalsClient";
+import { loadSignalExtras } from "@/lib/signals-page-extras";
 import "./signals.css";
 
 export const metadata: Metadata = {
@@ -51,7 +52,7 @@ export default async function SignalsPage() {
         </div>
       )}
 
-      {digest && <SignalsClient signals={digest.signals} />}
+      {digest && <SignalsClient signals={digest.signals} extras={await loadSignalExtras()} />}
 
       <p className="signals-disclaimer">
         Signals are informational only and not personalised financial advice. Past signals do not guarantee future results.
