@@ -124,3 +124,12 @@ Three moving parts:
   live 404
 - `../findings-signal-loop-hardening.html` — snapshot of the four hardening passes
 - `gcp3/docs/wiki-gcp3/overview.md` — the backend that bakes the signals
+
+## Card summary and daily standouts (PR #540)
+
+- Closed cards show up to three rule-based sentences ([[decision-rule-summary-not-model]]).
+- A standouts panel above the list shows the strongest scores, the largest
+  1-day moves, and the top signals' 1-year returns. Clicking a bar scrolls to
+  the card. Stale signals are never picked.
+- Not yet built: the 60-day price line, the one-year strip, and score changes
+  since yesterday. Each needs stored bars or snapshots.

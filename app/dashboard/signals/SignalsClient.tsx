@@ -12,6 +12,9 @@ import { councilErrorMessage } from "@/lib/shared/councilErrors";
 import type { StructuredVerdict } from "@/lib/council-verdict";
 
 import { RETURN_LABELS, RETURN_PERIODS } from "@/lib/shared/signalReturns";
+import { cardSummary } from "@/lib/shared/signal-summary";
+import { pickStandouts } from "@/lib/shared/signal-standouts";
+import { SignalStandouts } from "./SignalStandouts";
 
 const FILTER_PREF_KEY = "signals-filter";
 
@@ -65,6 +68,8 @@ export function SignalsClient({ signals }: Props) {
     [signals, search, direction, sort],
   );
   const filtered = ordered.signals;
+
+  const standouts = useMemo(() => pickStandouts(signals), [signals]);
 
   const ranking = sort.includes('-') ? returnRanking(filterSignals(signals, search, direction), sort) : null;
 
@@ -164,6 +169,8 @@ export function SignalsClient({ signals }: Props) {
         <p className="signals-no-results">No signals match your filters.</p>
       )}
 
+      <SignalStandouts standouts={standouts} yearLabel={RETURN_LABELS["1y"]} />
+
       <div className="signals-list">
         {filtered.map((sig, idx) => {
           const isExpanded = expandedId === sig.id;
@@ -209,6 +216,11 @@ export function SignalsClient({ signals }: Props) {
               )}
               {ranking && sig.returns?.[ranking.period]?.status === 'available' && <p className="signal-meta">{RETURN_LABELS[ranking.period]}: {sig.returns[ranking.period].value!.toFixed(2)}%</p>}
               <p className="signal-title">{sig.title}</p>
+              <div className="signal-summary" data-testid="signal-summary">
+                {cardSummary({ signal: sig }).map((line, i) => (
+                  <p key={i} className="signal-summary-line">{line}</p>
+                ))}
+              </div>
 
               {isExpanded && (
                 <div className="signal-detail">
