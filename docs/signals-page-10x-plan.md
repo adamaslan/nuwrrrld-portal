@@ -621,20 +621,26 @@ To stop it, turn the page flags off first, then run `modal app stop nwf-signals-
 <!-- model-stamp: Claude Sonnet 5.6 (claude-sonnet-5-6) | session 01Sh4FFY | 2026-12-30 | author -->
 ## 13. Build status
 
-Built in this worktree on `adamaslan/signals-page-robustness-plan`. Uncommitted at the time of writing; nothing pushed, no PR, no deploy.
+Built in this worktree on `adamaslan/signals-page-robustness-plan`. Nothing is pushed, there is no PR, nothing is deployed, and nothing has written to production.
 
 | Area | Built | Not built, and why |
 |---|---|---|
-| P01–P25 | Pure functions in `deploy/modal-backend/nuwrrrld/core/signals_page/`, 44 tests in `tests/test_signals_page.py`. Fixtures check the pass bars in section 5. | `store.py` (database reads and writes) and the Modal app (12.2). Both wait for an approved dry run. |
-| F04–F20 | `lib/shared/fast-scans.ts`: settings from #266, labels, outcome mapping, event windows, groups, fit rule, filters, newness, run health. 23 tests. | Route F01, card UI (F02, F03, F09–F11, F19), mini chart (F22), hit storage (F23, F24), sensitivity script (F25). The route needs the Modal job first. |
-| A05, A06, A07 shape, A10, A13 | `lib/shared/ai-text-guard.ts` (advice guard, number grounding) and `lib/shared/signals-ai.ts` (setup labels, questions, the three-to-review picker, template fallbacks). 20 tests. | Prompts and the `signals-ai` route, A01–A04, A08, A09, A11, A12, A14–A19, A21–A25. Each needs the card and brief prompt to be written and checked with the fake model. |
-| G1 | `normaliseDigest` keeps `returns`, `contributions` and `dataQualityScore`. Round-trip test in `__tests__/digest-normalise-roundtrip.test.ts`. | Nothing. |
-| G2 | MACD point needs a move of 0.1% of price. `scripts/pipeline/refresh-signals.py`, 4 tests in `scripts/tests/test_refresh_confidence.py`. | Nothing. The rule changes live confidence values on the next nightly run, so it goes out with the owner's OK. |
-| G4 and A20 | Not started. | The chat route has no plan check or rate limit. Both come first, and this is a sensitive surface that needs separate review. |
+| P01–P25 | Pure functions in `deploy/modal-backend/nuwrrrld/core/signals_page/`. Tests: `test_signals_page.py` (44), `test_signals_facts.py` (5), `test_signals_store.py` (8). | P25 has no page or report wiring yet. |
+| Facts stage | `facts.py` assembles `signal_facts` and `signal_snapshot` from digest rows and bars. `store.py` reads bars and the digest, and writes only when `dry_run` is false. A coverage below 90% raises. | Not run against a live database. |
+| Modal app | `deploy/signals-page/modal_app.py`, with facts and scans stages. Dry run by default. The schedule is off (`SCHEDULE_ENABLED = False`). | Not deployed. The AI and outcome stages are not in it. |
+| Scans (F04–F20) | `lib/shared/fast-scans.ts` (mapping, labels, groups, filters, health). `lib/shared/fast-scans-run.ts` runs the six real scan functions over stored bars and reports coverage. `app/api/pipeline/fast-scans/route.ts` is the push-secret route: dry run by default, 502 under the coverage bar, and it writes `fast_scans` only when `dryRun` is false. Tests: `fast-scans.test.ts` (23), `fast-scans-run.test.ts` (7). | Page UI (F02, F03, F09–F11, F19), F12 "new" chips (needs the previous day's stored scans), F21, F22 chart, F23 hit storage, F24, F25. |
+| AI card pack (A01–A07, A13) | `lib/shared/ai-text-guard.ts` (advice guard, number grounding). `lib/shared/signals-ai.ts` (setup labels, questions, the three-to-review picker, template fallbacks). `lib/shared/signals-ai-batch.ts` (prompt, JSON parsing, per-field checks, hash skipping, a 10-per-call batch, and a 12-call cap). The model call is injected. Tests: `signals-ai-guard.test.ts` (20), `signals-ai-batch.test.ts` (13). | The route that calls OpenRouter. It needs a decision on the quota first (below). Brief prompts (A08–A11, A17, A18), A14–A16, A19, A21–A25, the page. |
+| G1 | `normaliseDigest` keeps `returns`, `contributions` and `dataQualityScore`. `digest-normalise-roundtrip.test.ts` (2). | Nothing. |
+| G2 | MACD point needs a move of 0.1% of price. `scripts/pipeline/refresh-signals.py`. `scripts/tests/test_refresh_confidence.py` (4), which CI does not run. | Nothing. This changes live confidence values on the next nightly run, so it goes out with owner OK. |
+| G4 and A20 | Not started. | The chat route has no plan check or rate limit. Both come first. This is a sensitive surface for separate review. |
 
-Checks run: `vitest` for the 17 related TypeScript files (201 passed, 4 skipped as before). `tsc --noEmit` shows no errors in the new or changed files; 14 errors remain in test files I did not touch. `eslint` is clean on the changed files. Python: `gcp3-test` env, 73 signal tests passed; the 7 calendar tests in that env fail to import `exchange_calendars`, which is an environment gap and was not changed. The Modal app and the Python `store.py` were not run.
+**Decisions needed before the AI route:**
+- `precompute-ai` already runs on a GitHub schedule and uses the same shared OpenRouter quota. The plan's nightly AI stage must not run on top of it, or the two double-spend. Either the AI stage moves into that workflow, or the GitHub schedule is retired in the same change. The `precompute-ai` file records a past incident from running both.
+- The free quota is about 50 requests a day, shared with interactive chat. The card pack needs about 6 calls a night at 54 tickers, so it fits, but only if the schedule is not doubled.
 
-Next, in order: S1 needs the `store.py` and Modal dry run, with owner OK before any live write. Then the card and brief prompts with the fake model.
+**Checks run:** Vitest for the 12 related TypeScript files in this session. Lint is clean on every changed file. `tsc --noEmit` shows no errors in the new or changed files. Python: `gcp3-test` env, 85 passed across the signal suites and the existing indicator and scoring tests. The 7 calendar tests in that environment still fail for the same reason as before (no `exchange_calendars`). The Modal app is syntax-checked only; Modal has not been run.
+
+**Next, in order:** decide the AI schedule question above. Then the owner OK for a live fact and scan write, and a dry run of the Modal app against production reads.
 
 <!-- model-stamp: Claude Opus 5.6 (claude-opus-5-6) | session 01Sh4FFY | 2026-12-30 | editor -->
 <!-- model-stamp: Claude Haiku 5.5 (claude-haiku-5-5) | session 01Sh4FFY | 2026-12-30 | editor -->

@@ -21,7 +21,14 @@ export { subjectFromTickers } from "@/lib/shared/precompute-policy";
 
 /** Artifact types the precompute job produces. Extend deliberately — each
  *  new kind needs a producer in the job and a consumer in a route. */
-export type PrecomputedKind = "portfolio_health_ai" | "digest_commentary" | "council_sample";
+export type PrecomputedKind =
+  | "portfolio_health_ai"
+  | "digest_commentary"
+  | "council_sample"
+  // /dashboard/signals artifacts (docs/signals-page-10x-plan.md section 12.1)
+  | "signal_facts"
+  | "signal_snapshot"
+  | "fast_scans";
 
 export interface PrecomputedRecord<T = unknown> {
   payload: T;
