@@ -55,6 +55,27 @@ describe("stripUnsupportedClaims", () => {
     expect(stripUnsupportedClaims(answer, QUESTION)).toEqual({ text: answer, removed: 0 });
   });
 
+  it.each([
+    "EXECUTION: Odds favor a fade, so limit the trade to 1% risk with a stop above 72.",
+    "Historically $175 has held; a close below 170 voids this.",
+    "The odds of a bounce are unclear, so risk 1% of capital.",
+    "Historically $175 has held, so place the stop 2% below it.",
+  ])("keeps levels and sizing that share a sentence with a claim word: %s", (answer) => {
+    expect(stripUnsupportedClaims(answer, QUESTION)).toEqual({ text: answer, removed: 0 });
+  });
+
+  it.each([
+    "The odds of a pullback are about 80%.",
+    "Historically this setup reverses 65% of the time.",
+    "Historically, it fails roughly 60%.",
+    "It worked 7 out of 10 times.",
+    "A study of 500 stocks found 83% rose.",
+    "The win rate is 0.62, so risk 1% of capital.",
+    "BECAUSE: there is an 80% probability of a fade, so risk 1%.",
+  ])("still drops an ungrounded figure tied to a claim: %s", (answer) => {
+    expect(stripUnsupportedClaims(answer, QUESTION).removed).toBe(1);
+  });
+
   it("leaves a clean answer byte for byte", () => {
     const answer = "Momentum is strong.\n\n- Watch volume.  Stop 2% below entry.";
     expect(stripUnsupportedClaims(answer, QUESTION)).toEqual({ text: answer, removed: 0 });

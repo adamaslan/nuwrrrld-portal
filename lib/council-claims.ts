@@ -15,12 +15,42 @@
 const CITATION =
   /\bBloomberg\b|\bFactSet\b|\bRefinitiv\b|\bMorningstar\b|\bReuters\b|\bstudies (?:show|find|found|suggest|indicate)\w*|\bresearch (?:shows?|finds?|found|suggests?|indicates?)/i;
 
-/** A track-record metric: fine to mention, not to put a number on from nowhere. */
-const METRIC = /back-?test\w*|hit[- ]rates?|win[- ]rates?|success rates?|\bstudy\b/i;
+/*
+ * Only the figure tied to a claim is checked. A price level or trade sizing
+ * that happens to share a sentence with "odds" or "historically" is left alone.
+ */
+const NUM = String.raw`\d+(?:\.\d+)?`;
+const UNIT = String.raw`(?:%|percent\b)`;
+/** A percentage or range that is not trade sizing ("1% risk", "2% above entry"). */
+const PCT =
+  String.raw`(?<![\d.])(?<!\b(?:risk|risking|stop|trim|size|allocate)\s(?:of\s|at\s|to\s)?)` +
+  String.raw`${NUM}(?:\s*${UNIT})?(?:\s*(?:-|to)\s*~?\s*${NUM})?\s*${UNIT}` +
+  String.raw`(?!\s*(?:risk\b|stop\b|trailing\b|position\b|above\b|below\b|of\s+(?:your\s+|the\s+)?(?:capital|equity|account|portfolio|position)))`;
+const RATE = String.raw`(?:hit[- ]rates?|win[- ]rates?|success rates?|reliability|accuracy|probability|odds)`;
+/** Up to six words between a rate and its figure, none of them about sizing. */
+const LINK = String.raw`(?:\s+(?!(?:risk|stop|size|trim|cap|limit|buy|sell|enter|entry)\b)[a-z'-]+){0,6}?\s*[:=]?\s*[~>]?\s*`;
 
-/** A percentage or ratio framed as how often something happened. */
-const FREQUENCY_CLAIM =
-  /\bhistorically\b[^.]*\d|\d\s*(?:%|percent)\s+of\s+(?:the\s+)?(?:time|days?|cases|trades|signals|instances|occurrences)|\b(?:reliability|accuracy|probability|odds)\b[^.]*\d+\s*(?:%|percent)|\d+\s*(?:%|percent)\s+(?:reliability|accuracy|probability)/i;
+const TIED_FIGURES = [
+  // "60-65% hit-rate"
+  String.raw`(${PCT})\s*${RATE}`,
+  // "reliability drops to ~45-50%", "win rate of 0.6"
+  String.raw`\b${RATE}\b${LINK}(${PCT}|0\.\d+)`,
+  // "62% of days", "7 out of 10 times"
+  String.raw`(${NUM}(?:\s*-\s*${NUM})?\s*${UNIT})\s+of\s+(?:the\s+)?(?:time|days?|cases|trades|signals|instances|occurrences)\b`,
+  String.raw`(${NUM}(?:\s+times)?\s+out\s+of\s+${NUM})`,
+].map((source) => new RegExp(source, "gi"));
+
+/** Words that make any percentage beside them a track-record claim. */
+const TRACK_RECORD = /\bback-?test\w*|\bstudy\b/i;
+const HISTORICALLY = /\bhistorically\b/i;
+
+function claimedFigures(sentence: string): string[] {
+  const found = TIED_FIGURES.flatMap((pattern) => Array.from(sentence.matchAll(pattern), (m) => m[1]));
+  // "historically" reaches only to the end of its own clause.
+  const scopes = TRACK_RECORD.test(sentence) ? [sentence] : sentence.split(";").filter((c) => HISTORICALLY.test(c));
+  for (const scope of scopes) found.push(...(scope.match(new RegExp(PCT, "gi")) ?? []));
+  return found.flatMap(numbers);
+}
 
 export const UNSUPPORTED_NOTE = "Unsupported statistic removed.";
 
@@ -38,8 +68,7 @@ function unsupported(sentence: string, grounding: string, grounded: Set<number>)
   const s = normalize(sentence);
   const citation = s.match(CITATION)?.[0];
   if (citation && !grounding.includes(citation.toLowerCase())) return true;
-  if (!METRIC.test(s) && !FREQUENCY_CLAIM.test(s)) return false;
-  return numbers(s).some((n) => !grounded.has(Number(n)));
+  return claimedFigures(s).some((n) => !grounded.has(Number(n)));
 }
 
 export function stripUnsupportedClaims(answer: string, grounding: string): { text: string; removed: number } {
