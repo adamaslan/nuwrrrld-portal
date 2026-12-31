@@ -61,3 +61,18 @@
 .signal-deeper-fields dt:first-child { margin-top: 0; }
 .signal-deeper-fields dd { color: var(--text); margin: 2px 0 0; }
 .signal-deeper-error { font-size: .82rem; color: var(--bear); margin-top: .5rem; }
+
+/* Plain-words card summary and daily standouts */
+.signal-summary { font-size: .875rem; color: var(--text); line-height: 1.5; margin: 0 0 .6rem; }
+.signal-summary-line + .signal-summary-line { margin-top: .25rem; }
+.signal-standouts { border: 1px solid var(--border); background: var(--surface); padding: 1rem; margin-bottom: 1.25rem; }
+.signal-standouts-title { font-size: 1rem; margin: 0 0 .75rem; }
+.standout-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+.standout-chart { margin: 0; }
+.standout-chart figcaption { font-size: .8rem; font-weight: 600; color: var(--text); margin-bottom: .35rem; }
+.standout-axis { stroke: var(--border); stroke-width: 1; }
+.standout-label, .standout-value { font-size: 11px; fill: var(--text); }
+.standout-value { font-variant-numeric: tabular-nums; }
+.standout-bar--up { fill: var(--bull); }
+.standout-bar--down { fill: var(--bear); }
+.standout-row:hover .standout-bar { opacity: .75; }
