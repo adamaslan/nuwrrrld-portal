@@ -27,10 +27,14 @@ export interface SeriesInput {
   bars: Bar[]; // ascending by date
 }
 
+/** Closing prices for the mini chart (F22): the last CHART_SESSIONS sessions up to the cutoff. */
+export const CHART_SESSIONS = 60;
+
 export interface TickerScans {
   ticker: string;
   asOf: string | null;
   results: ScanResult[];
+  closes?: { dates: string[]; values: number[] };
   /** True when the ticker had no usable bars or any scan threw. Counted as errored (F18). */
   errored: boolean;
   errors: string[];
@@ -76,7 +80,9 @@ export function scanTicker(
       } satisfies ScanResult;
     }
   });
-  return { ticker: input.ticker, asOf, results, errored: errors.length > 0, errors };
+  const tail = bars.slice(-CHART_SESSIONS).filter((b) => b.close != null);
+  const closes = { dates: tail.map((b) => b.date), values: tail.map((b) => b.close as number) };
+  return { ticker: input.ticker, asOf, results, closes, errored: errors.length > 0, errors };
 }
 
 export interface FastScansPayload {
@@ -84,7 +90,7 @@ export interface FastScansPayload {
   version: string;
   fingerprint: string;
   coverage: { tickers: number; ran: number; errored: number; ok: boolean; errorShare: number };
-  tickers: Record<string, { asOf: string | null; results: ScanResult[] }>;
+  tickers: Record<string, { asOf: string | null; results: ScanResult[]; closes?: { dates: string[]; values: number[] } }>;
 }
 
 /** Scan every ticker. A ticker that throws is counted, and the rest still run. */
@@ -108,7 +114,7 @@ export function runFastScans(
     version: FAST_SCANS_VERSION,
     fingerprint: settingsFingerprint(),
     coverage: { tickers: scans.length, ran: scans.length - errored, errored, ok: health.ok, errorShare: health.errorShare },
-    tickers: Object.fromEntries(scans.map((s) => [s.ticker, { asOf: s.asOf, results: s.results }])),
+    tickers: Object.fromEntries(scans.map((s) => [s.ticker, { asOf: s.asOf, results: s.results, ...(s.closes ? { closes: s.closes } : {}) }])),
   };
   return { payload, scans };
 }

@@ -9,7 +9,7 @@ export interface FastScansPayload {
   version: string;
   fingerprint: string;
   coverage: { tickers: number; ran: number; errored: number; ok: boolean; errorShare: number };
-  tickers: Record<string, { asOf: string | null; results: ScanResult[] }>;
+  tickers: Record<string, { asOf: string | null; results: ScanResult[]; closes?: { dates: string[]; values: number[] } }>;
 }
 
 export interface SignalExtras {
@@ -17,12 +17,15 @@ export interface SignalExtras {
 }
 
 /** The stored scan results for one ticker, or null when none were stored. */
-export function scansForTicker(extras: SignalExtras | null | undefined, ticker: string): { asOf: string; results: ScanResult[] } | null {
+export function scansForTicker(
+  extras: SignalExtras | null | undefined,
+  ticker: string,
+): { asOf: string; results: ScanResult[]; closes: { dates: string[]; values: number[] } | undefined } | null {
   const scans = extras?.scans;
   if (!scans) return null;
   const entry = scans.tickers[ticker];
   if (!entry || !entry.asOf) return null;
-  return { asOf: entry.asOf, results: entry.results };
+  return { asOf: entry.asOf, results: entry.results, closes: entry.closes };
 }
 
 /** F09: the collapsed card shows how many scan groups found something. Zero hides the badge. */

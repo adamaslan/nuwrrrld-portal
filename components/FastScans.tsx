@@ -8,6 +8,7 @@ import {
   type ScanId,
   type ScanResult,
 } from "@/lib/shared/fast-scans";
+import { FastScanChart } from "@/components/FastScanChart";
 
 /**
  * Fast-scan panel for an expanded signal card (F02, F03, F05, F08, F14, F15, F16).
@@ -18,6 +19,7 @@ export interface FastScansProps {
   asOf: string;
   lastSession: string;
   direction: "bullish" | "bearish" | "neutral";
+  closes?: { dates: string[]; values: number[] };
 }
 
 const GROUP_TITLE: Record<keyof typeof SCAN_GROUPS, string> = {
@@ -26,7 +28,7 @@ const GROUP_TITLE: Record<keyof typeof SCAN_GROUPS, string> = {
   gaps: "Gaps",
 };
 
-export function FastScans({ results, asOf, lastSession, direction }: FastScansProps) {
+export function FastScans({ results, asOf, lastSession, direction, closes }: FastScansProps) {
   const stale = isStaleAsOf(asOf, lastSession);
   const found = results.filter((r) => r.outcome === "found");
   const couldNotRun = results.filter((r) => r.outcome === "could_not_run").length;
@@ -72,6 +74,15 @@ export function FastScans({ results, asOf, lastSession, direction }: FastScansPr
             );
           })}
         </ul>
+      )}
+
+      {closes && found[0] && closes.values.length > 1 && (
+        <FastScanChart
+          closes={closes}
+          eventDate={found[0].eventDate}
+          level={found[0].level}
+          label={SCAN_TITLES[found[0].id]}
+        />
       )}
 
       {couldNotRun > 0 && (

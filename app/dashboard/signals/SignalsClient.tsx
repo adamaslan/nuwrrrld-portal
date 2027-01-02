@@ -286,7 +286,7 @@ export function SignalsClient({ signals, extras = null }: Props) {
                   {hasScans && (() => {
                     const entry = scansForTicker(extras, sig.ticker);
                     return entry ? (
-                      <FastScans results={entry.results} asOf={entry.asOf} lastSession={lastSession} direction={sig.direction} />
+                      <FastScans results={entry.results} asOf={entry.asOf} lastSession={lastSession} direction={sig.direction} closes={entry.closes} />
                     ) : null;
                   })()}
 
