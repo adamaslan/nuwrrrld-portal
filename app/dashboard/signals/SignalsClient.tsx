@@ -1,5 +1,8 @@
 "use client";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
+import { FastScans } from "@/components/FastScans";
+import { parseTickerParam } from "@/lib/shared/fast-scans";
+import { hasScanResult, scanBadge, scansForTicker, type SignalExtras } from "@/lib/shared/signals-page-extras";
 import type { SignalPayload } from "@/lib/digest";
 import { SignalShareButton } from "@/components/SignalShareButton";
 import { TrackRecordBadge } from "@/components/TrackRecordBadge";
@@ -17,6 +20,8 @@ const FILTER_PREF_KEY = "signals-filter";
 
 interface Props {
   signals: SignalPayload[];
+  /** Nightly extras. Null or absent when the flags are off, and the page renders as before. */
+  extras?: SignalExtras | null;
 }
 
 interface GoDeeper {
@@ -31,13 +36,28 @@ interface WatchlistAdd {
   error?: string;
 }
 
-export function SignalsClient({ signals }: Props) {
+export function SignalsClient({ signals, extras = null }: Props) {
   const [search, setSearch] = useState("");
   const [direction, setDirection] = useState<Direction>("all");
   const [sort, setSort] = useState<SortKey>("confidence");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [goDeeper, setGoDeeper] = useState<Record<string, GoDeeper>>({});
   const [watchlist, setWatchlist] = useState<Record<string, WatchlistAdd>>({});
+  const [onlyScanned, setOnlyScanned] = useState(false);
+  const deepLinked = useRef(false);
+  const hasScans = !!extras?.scans;
+  const lastSession = extras?.scans?.asOf ?? "";
+
+  // F19: ?ticker=NVDA expands that card and scrolls to it. Unknown or malformed tickers are ignored.
+  useEffect(() => {
+    if (deepLinked.current || typeof window === "undefined") return;
+    deepLinked.current = true;
+    const t = parseTickerParam(new URLSearchParams(window.location.search).get("ticker"));
+    const match = t ? signals.find((x) => x.ticker.toUpperCase() === t) : undefined;
+    if (!match) return;
+    setExpandedId(match.id);
+    requestAnimationFrame(() => document.getElementById(`signal-${match.id}`)?.scrollIntoView({ block: "center" }));
+  }, [signals]);
 
   // Load saved filter once on mount; suppress the save effect until after load.
   const [filterReady, setFilterReady] = useState(false);
@@ -64,7 +84,10 @@ export function SignalsClient({ signals }: Props) {
     () => digestOrder(filterSignals(signals, search, direction), sort),
     [signals, search, direction, sort],
   );
-  const filtered = ordered.signals;
+  // F10: optional "has a scan result" filter, shown only when scan data is present.
+  const filtered = hasScans && onlyScanned
+    ? ordered.signals.filter((sig) => hasScanResult(extras, sig.ticker))
+    : ordered.signals;
 
   const ranking = sort.includes('-') ? returnRanking(filterSignals(signals, search, direction), sort) : null;
 
@@ -139,6 +162,15 @@ export function SignalsClient({ signals }: Props) {
             </button>
           ))}
         </div>
+        {hasScans && (
+          <button
+            className={`signals-filter-btn${onlyScanned ? " signals-filter-btn--active" : ""}`}
+            aria-pressed={onlyScanned}
+            onClick={() => setOnlyScanned((v) => !v)}
+          >
+            Has scan result
+          </button>
+        )}
         <select
           aria-label="Sort signals"
           className="signals-sort"
@@ -174,6 +206,9 @@ export function SignalsClient({ signals }: Props) {
               <div className="signal-card-header">
                 <div>
                   <span className="signal-ticker">{sig.ticker}</span>
+                  {hasScans && scanBadge(extras, sig.ticker) > 0 && (
+                    <span className="signal-chip">{scanBadge(extras, sig.ticker)} scan reading{scanBadge(extras, sig.ticker) === 1 ? "" : "s"}</span>
+                  )}
                   <span className={`signal-direction signal-direction--${sig.direction}`}>
                     {sig.direction === "bullish" ? "↑" : sig.direction === "bearish" ? "↓" : "→"}{" "}
                     {sig.direction}
@@ -247,6 +282,13 @@ export function SignalsClient({ signals }: Props) {
                   {sig.engineVersion && (
                     <p className="signal-provenance">Source: {sig.engineVersion} · {sig.generatedAt}</p>
                   )}
+
+                  {hasScans && (() => {
+                    const entry = scansForTicker(extras, sig.ticker);
+                    return entry ? (
+                      <FastScans results={entry.results} asOf={entry.asOf} lastSession={lastSession} direction={sig.direction} closes={entry.closes} />
+                    ) : null;
+                  })()}
 
                   {isPrimary && (
                     <>
