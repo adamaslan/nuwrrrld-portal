@@ -138,6 +138,7 @@ Cross-cutting patterns and design choices.
 - [[concept-gha-cloud-parity]] — GitHub Actions brought toward Modal/GCP reliability: write-safe retries, an NYSE-calendar gate, CI for the Modal Python code, and what's still missing (on-time start, a shared idempotency ledger)
 - [[concept-free-tier-resilience]] — the layered machinery keeping $0 inference reliable, and the account-wide quota ceiling it wasn't designed for
 - [[concept-three-state-signal]] — absent vs measured-negative vs measured-positive; collapsing the first two emptied the entire top-N ranking
+- [[concept-signals-page-10x]] — signals page 10x: nightly facts and fast scans stored for the page to read, all surfaces behind off flags, AI text guarded with template fallback; the gated items are listed
 - [[concept-signal-engine-host-parity]] — three engines write one `ticker_cards` table; the raw indicators are pinned, but `confluence` drifted (Modal = full signals-app port, JS = pre-port vote) and the portal's re-score absorbs the sign but not the posted direction/magnitude
 - [[concept-wiki-led-development]] — the process where this wiki is the control surface for the work: orient → change → ship → ingest, hook-enforced
 - [[concept-bottleneck-command-suggestion]] — the self-improving loop: `/friction` logs pain, `/suggest-commands` mines it and proposes automation from bottlenecks mined out of `log.md` + incidents
